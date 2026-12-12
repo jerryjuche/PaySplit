@@ -1,7 +1,7 @@
 # PaySplit backend
 
-Go 1.22 API for PaySplit. It receives salary payments from HePaid, splits them
-by the user's rules, and pays out from the HePaid balance.
+Go 1.22 API for PaySplit. It receives salary payments from Paystack, splits them
+by the user's rules, and pays out according to the split allocations.
 
 ## Run locally
 
@@ -41,7 +41,7 @@ remainder to savings) and the ledger (balanced only, append-only, refund sign).
 | GET | `/v1/me` | yes | Current user. |
 | POST | `/v1/kyc/verify` | yes | Verify BVN or NIN. |
 | GET | `/v1/virtual-account` | yes | The user's salary account. |
-| POST | `/v1/virtual-account` | yes | Create the account with HePaid. |
+| POST | `/v1/virtual-account` | yes | Create the account with Paystack. |
 | GET | `/v1/split-rules` | yes | List rules. |
 | PUT | `/v1/split-rules` | yes | Replace all rules. |
 | POST | `/v1/split-rules` | yes | Add one rule. |
@@ -50,26 +50,25 @@ remainder to savings) and the ledger (balanced only, append-only, refund sign).
 | GET | `/v1/statement` | yes | Ledger lines. |
 | GET | `/v1/salary-payments` | yes | Received salaries. |
 | GET | `/v1/split-runs/{id}` | yes | One split with its lines. |
-| POST | `/v1/webhooks/hepaid` | signature | Salary credits and transfer events. |
+| POST | `/v1/webhooks/paystack` | signature | Salary credits and transfer events. |
 | POST | `/v1/webhooks/dojah` | signature | Optional KYC events. |
 
-Full spec: [docs/openapi.yaml](docs/openapi.yaml).
+Full spec: `docs/openapi.yaml`.
 
-Rules use basis points: `value_bps: 2500` is 25% of the original salary. The
-left-over money goes to savings. A rule that no longer fits is skipped, never
-paid in part.
+Rules use basis points: `value_bps: 2500` is 25% of the original salary.
+The left-over money goes to savings. A rule that no longer fits is skipped,
+never paid in part.
 
-## Webhook URL for HePaid
+## Paystack webhook URL
 
 After the first Render deploy, the receiver URL is:
 
-```
-https://<your-service>.onrender.com/v1/webhooks/hepaid
-```
+```https://<your-service>.onrender.com/v1/webhooks/paystack```
 
-Put that URL in the HePaid console (Products → Webhooks) and copy the endpoint
-secret (`whsec_...`) into `HEPAID_WEBHOOK_SECRET`. The secret is needed once
-`APP_ENV=production`: unsigned calls are rejected with `503`.
+Put that URL in the Paystack dashboard (Developers → Webhooks) and set the
+signing secret in the Render dashboard Environment Variables as
+`PAYSTACK_SECRET_KEY`. The secret is needed once `APP_ENV=production`: unsigned
+calls are rejected with `503`.
 
 ## KYC
 
