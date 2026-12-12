@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
+	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/mailer"
@@ -37,13 +37,13 @@ func (FakeVerifier) VerifyNIN(_ context.Context, nin string) (dojah.Result, erro
 
 // API holds the dependencies of every handler.
 type API struct {
-	cfg    config.Config
-	db     *store.Store
-	hepaid *hepaid.Client
+	cfg      config.Config
+	db       *store.Store
+	hepaid   *hepaid.Client
 	paystack *paystack.Client
-	kyc    Verifier
-	mail   *mailer.Client
-	log    *slog.Logger
+	kyc      Verifier
+	mail     *mailer.Client
+	log      *slog.Logger
 }
 
 // New wires the API.
@@ -55,39 +55,130 @@ type ctxKey string
 
 const userIDKey ctxKey = "user_id"
 
+type route struct {
+	pattern string
+	handler http.Handler
+}
+
 // Handler returns the routed handler with middleware.
+// Every route is served under /v1 and /api/v1 so Next.js rewrites and old checks both work.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /readyz", a.ready)
 
-	mux.HandleFunc("POST /v1/auth/register", a.register)
-	mux.HandleFunc("POST /v1/auth/login", a.login)
-	mux.HandleFunc("POST /v1/auth/refresh", a.refresh)
-	mux.HandleFunc("POST /v1/auth/logout", a.logout)
+	for _, prefix := range []string{"/v1", "/api/v1"} {
+		for _, r := range a.routes(prefix) {
+			mux.Handle(r.pattern, r.handler)
+		}
+	}
 
-	mux.Handle("GET /v1/me", a.requireAuth(http.HandlerFunc(a.me)))
-
-	mux.Handle("POST /v1/kyc/verify", a.requireAuth(a.requireDB(http.HandlerFunc(a.verifyKYC))))
-	mux.Handle("GET /v1/virtual-account", a.requireAuth(a.requireDB(http.HandlerFunc(a.getVirtualAccount))))
-	mux.Handle("POST /v1/virtual-account", a.requireAuth(a.requireDB(http.HandlerFunc(a.createVirtualAccount))))
-
-	mux.Handle("GET /v1/split-rules", a.requireAuth(a.requireDB(http.HandlerFunc(a.listRules))))
-	mux.Handle("PUT /v1/split-rules", a.requireAuth(a.requireDB(http.HandlerFunc(a.replaceRules))))
-	mux.Handle("POST /v1/split-rules", a.requireAuth(a.requireDB(http.HandlerFunc(a.addRule))))
-	mux.Handle("DELETE /v1/split-rules/{id}", a.requireAuth(a.requireDB(http.HandlerFunc(a.deleteRule))))
-
-	mux.Handle("GET /v1/balance", a.requireAuth(a.requireDB(http.HandlerFunc(a.balance))))
-	mux.Handle("GET /v1/statement", a.requireAuth(a.requireDB(http.HandlerFunc(a.statement))))
-	mux.Handle("GET /v1/salary-payments", a.requireAuth(a.requireDB(http.HandlerFunc(a.salaryPayments))))
-	mux.Handle("GET /v1/split-runs/{id}", a.requireAuth(a.requireDB(http.HandlerFunc(a.splitRun))))
-
-	mux.HandleFunc("POST /v1/webhooks/hepaid", a.hepaidWebhook)
-	mux.HandleFunc("POST /v1/webhooks/paystack", a.paystackWebhook)
-	mux.HandleFunc("POST /v1/webhooks/dojah", a.dojahWebhook)
+	// Health alias that some checks call.
+	mux.Handle("GET /api/v1/health/ready", http.HandlerFunc(a.ready))
 
 	return a.recoverer(a.cors(a.logRequests(mux)))
+}
+
+func (a *API) routes(prefix string) []route {
+	authed := func(h http.HandlerFunc) http.Handler {
+		return a.requireAuth(a.requireDB(h))
+	}
+	r := func(method, path string, h http.Handler) route {
+		return route{pattern: method + " " + prefix + path, handler: h}
+	}
+
+	return []route{
+		// Auth
+		r("POST", "/auth/register", http.HandlerFunc(a.register)),
+		r("POST", "/auth/login", http.HandlerFunc(a.login)),
+		r("POST", "/auth/refresh", http.HandlerFunc(a.refresh)),
+		r("POST", "/auth/logout", http.HandlerFunc(a.logout)),
+		r("GET", "/me", a.requireAuth(http.HandlerFunc(a.me))),
+
+		// KYC and salary account
+		r("POST", "/kyc/initiate", authed(a.initiateKYC)),
+		r("POST", "/kyc/callback", http.HandlerFunc(a.dojahCallback)),
+		r("POST", "/kyc/verify", authed(a.verifyKYC)),
+		r("GET", "/virtual-account", authed(a.getVirtualAccount)),
+		r("POST", "/virtual-account", authed(a.createVirtualAccount)),
+
+		// Split rules
+		r("GET", "/split-rules", authed(a.listRules)),
+		r("PUT", "/split-rules", authed(a.replaceRules)),
+		r("POST", "/split-rules", authed(a.addRule)),
+		r("GET", "/split-rules/{id}", authed(a.getRule)),
+		r("PATCH", "/split-rules/{id}", authed(a.updateRule)),
+		r("DELETE", "/split-rules/{id}", authed(a.deleteRule)),
+		r("POST", "/split-rules/{id}/activate", authed(a.activateRule)),
+		r("POST", "/split-rules/{id}/pause", authed(a.pauseRule)),
+		r("POST", "/split-rules/{id}/resume", authed(a.resumeRule)),
+
+		// Banks and beneficiaries
+		r("GET", "/banks", authed(a.listBanks)),
+		r("POST", "/banks/resolve", authed(a.resolveBankAccount)),
+		r("GET", "/beneficiaries", authed(a.listBeneficiaries)),
+		r("POST", "/beneficiaries", authed(a.createBeneficiary)),
+		r("GET", "/beneficiaries/{id}", authed(a.getBeneficiary)),
+		r("PATCH", "/beneficiaries/{id}", authed(a.updateBeneficiary)),
+		r("DELETE", "/beneficiaries/{id}", authed(a.deleteBeneficiary)),
+
+		// Splits
+		r("GET", "/splits/run-now/preview", authed(a.previewSplit)),
+		r("POST", "/splits/run-now", authed(a.runNow)),
+		r("GET", "/splits/history", authed(a.splitHistory)),
+		r("GET", "/splits/history/{id}", authed(a.splitHistoryDetail)),
+
+		// Dashboard and transactions
+		r("GET", "/dashboard", authed(a.dashboard)),
+		r("GET", "/transactions", authed(a.listTransactions)),
+		r("GET", "/transactions/{id}", authed(a.getTransaction)),
+		r("GET", "/transactions/{id}/receipt", authed(a.transactionReceipt)),
+		r("GET", "/statements/export", authed(a.exportStatement)),
+
+		// Admin
+		r("POST", "/admin/auth/login", http.HandlerFunc(a.adminLogin)),
+		r("POST", "/admin/auth/forgot-password", http.HandlerFunc(a.adminForgotPassword)),
+		r("POST", "/admin/auth/reset-password", http.HandlerFunc(a.adminResetPassword)),
+		r("GET", "/admin/profile", a.adminAuthed(a.adminProfile)),
+		r("PATCH", "/admin/profile", a.adminAuthed(a.adminProfile)),
+		r("PATCH", "/admin/password", a.adminAuthed(a.adminChangePassword)),
+		r("GET", "/admin/overview", a.adminAuthed(a.adminOverview)),
+		r("GET", "/admin/users", a.adminAuthed(a.adminUsers)),
+		r("GET", "/admin/users/{id}", a.adminAuthed(a.adminUserDetail)),
+		r("GET", "/admin/transactions", a.adminAuthed(a.adminTransactions)),
+		r("GET", "/admin/transactions/{id}", a.adminAuthed(a.adminTransactionDetail)),
+		r("POST", "/admin/pay-ins", a.adminAuthed(a.adminPayInsCreate)),
+		r("GET", "/admin/pay-ins", a.adminAuthed(a.adminPayInsList)),
+		r("GET", "/admin/runs", a.adminAuthed(a.adminRuns)),
+		r("GET", "/admin/runs/{id}", a.adminAuthed(a.adminRunDetail)),
+		r("GET", "/admin/reconciliation", a.adminAuthed(a.adminReconciliation)),
+		r("GET", "/admin/jobs/dead", a.adminAuthed(a.adminDeadJobs)),
+
+		// Docs
+		r("GET", "/openapi.yaml", http.HandlerFunc(a.openapi)),
+		r("GET", "/docs", http.HandlerFunc(a.apiDocs)),
+
+		// Wallets
+		r("GET", "/wallets", authed(a.listWallets)),
+		r("POST", "/wallets", authed(a.createWallet)),
+		r("GET", "/wallets/{id}", authed(a.getWallet)),
+		r("PATCH", "/wallets/{id}", authed(a.updateWallet)),
+		r("DELETE", "/wallets/{id}", authed(a.deleteWallet)),
+		r("POST", "/wallets/{id}/move-to-salary", authed(a.moveToSalary)),
+		r("POST", "/wallets/{id}/allocate", authed(a.fundWallet)),
+
+		// Money views
+		r("GET", "/balance", authed(a.balance)),
+		r("GET", "/statement", authed(a.statement)),
+		r("GET", "/salary-payments", authed(a.salaryPayments)),
+		r("GET", "/split-runs/{id}", authed(a.splitRun)),
+
+		// Webhooks
+		r("POST", "/webhooks/hepaid", http.HandlerFunc(a.hepaidWebhook)),
+		r("POST", "/webhooks/paystack", http.HandlerFunc(a.paystackWebhook)),
+		r("POST", "/webhooks/dojah", http.HandlerFunc(a.handleDojahWebhook)),
+	}
 }
 
 func (a *API) health(w http.ResponseWriter, _ *http.Request) {
@@ -180,7 +271,7 @@ func (a *API) cors(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
 		}
 		if r.Method == http.MethodOptions {

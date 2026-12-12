@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,9 +13,11 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/httpapi"
-	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/mailer"
@@ -57,6 +61,31 @@ func main() {
 
 	mail := mailer.New(cfg.Email.APIToken, cfg.Email.From, cfg.Email.FromName)
 	api := httpapi.New(cfg, db, hp, ps, verifier, mail, log)
+
+	if db != nil && cfg.AdminSeedEmail != "" {
+		password := cfg.AdminSeedPass
+		mustChange := false
+		if password == "" {
+			raw := make([]byte, 12)
+			if _, err := rand.Read(raw); err != nil {
+				log.Error("generate admin password", "error", err)
+			} else {
+				password = base64.RawURLEncoding.EncodeToString(raw)
+				mustChange = true
+				log.Info("generated admin password", "email", cfg.AdminSeedEmail, "password", password, "must_change", true)
+			}
+		}
+		if password != "" {
+			hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+			if err != nil {
+				log.Error("hash admin password", "error", err)
+			} else if _, err := db.SeedAdmin(ctx, cfg.AdminSeedEmail, string(hash), mustChange); err != nil {
+				log.Error("seed admin", "error", err)
+			} else {
+				log.Info("admin seeded", "email", cfg.AdminSeedEmail)
+			}
+		}
+	}
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,

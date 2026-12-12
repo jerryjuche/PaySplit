@@ -19,6 +19,8 @@ var (
 	ErrNotFound          = errors.New("store: not found")
 	ErrDuplicate         = errors.New("store: duplicate")
 	ErrInsufficientFunds = errors.New("store: insufficient funds")
+	ErrWalletNotFound    = errors.New("store: wallet not found")
+	ErrWalletHasBalance  = errors.New("store: wallet has pending balance")
 )
 
 // migrationLockID is a fixed key so two instances never migrate at once.

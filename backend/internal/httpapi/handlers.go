@@ -125,7 +125,7 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "load user", err)
 		return
 	}
-	if user.KYCStatus != "verified" {
+	if user.KYCStatus != store.KYCStatusVerified {
 		writeError(w, http.StatusForbidden, "kyc_required", "Verify your BVN or NIN first.")
 		return
 	}
@@ -201,6 +201,8 @@ type ruleInput struct {
 	AccountNumber string `json:"account_number"`
 	BankCode      string `json:"bank_code"`
 	BankName      string `json:"bank_name"`
+	WalletID      string `json:"wallet_id"`
+	Status        string `json:"status"`
 	Active        *bool  `json:"active"`
 }
 
@@ -209,13 +211,16 @@ type rulesRequest struct {
 }
 
 func (a *API) listRules(w http.ResponseWriter, r *http.Request) {
-	rules, err := a.db.ListRules(r.Context(), userIDFrom(r))
+	status, err := store.NormalizeRuleStatus(r.URL.Query().Get("status"))
+	if errors.Is(err, store.ErrInvalidRuleStatus) {
+		writeError(w, http.StatusBadRequest, "bad_status", "status must be all, active, paused or draft.")
+		return
+	}
+
+	rules, err := a.db.ListRulesFiltered(r.Context(), userIDFrom(r), status)
 	if err != nil {
 		a.fail(w, "list rules", err)
 		return
-	}
-	if rules == nil {
-		rules = []store.SplitRule{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
 }
@@ -277,23 +282,38 @@ func (a *API) addRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	duplicate, err := a.db.RuleDestinationExists(r.Context(), userIDFrom(r), built[0])
+	if err != nil {
+		a.fail(w, "check rule destination", err)
+		return
+	}
+	if duplicate {
+		writeError(w, http.StatusConflict, "RULE_EXISTS_FOR_DESTINATION",
+			"A rule for this destination already exists. Edit or delete it first.")
+		return
+	}
+
 	saved, err := a.db.CreateRule(r.Context(), userIDFrom(r), built[0])
 	if err != nil {
 		a.fail(w, "create rule", err)
 		return
 	}
+	a.audit(r, "rule.create", "split_rule", saved.ID, map[string]any{"status": saved.Status})
 	writeJSON(w, http.StatusCreated, map[string]any{"rule": saved})
 }
 
 func (a *API) deleteRule(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := a.db.DeleteRule(r.Context(), userIDFrom(r), id); errors.Is(err, store.ErrNotFound) {
+	err := a.db.SoftDeleteRule(r.Context(), userIDFrom(r), id)
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "Rule not found.")
 		return
-	} else if err != nil {
+	}
+	if err != nil {
 		a.fail(w, "delete rule", err)
 		return
 	}
+	a.audit(r, "rule.delete", "split_rule", id, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -341,6 +361,15 @@ func buildRules(inputs []ruleInput) ([]store.SplitRule, error) {
 		}
 
 		active := in.Active == nil || *in.Active
+		status := store.RuleStatusFromActive(active)
+		if strings.TrimSpace(in.Status) != "" {
+			normalized, err := store.NormalizeRuleStatus(in.Status)
+			if err != nil || normalized == "" {
+				return nil, errors.New(`status must be "draft", "active" or "paused".`)
+			}
+			status = normalized
+		}
+		active = status == store.RuleStatusActive
 		if active {
 			activeBps = append(activeBps, in.ValueBps)
 		}
@@ -354,6 +383,8 @@ func buildRules(inputs []ruleInput) ([]store.SplitRule, error) {
 			AccountNumber: strings.TrimSpace(in.AccountNumber),
 			BankCode:      strings.TrimSpace(in.BankCode),
 			BankName:      strings.TrimSpace(in.BankName),
+			WalletID:      strings.TrimSpace(in.WalletID),
+			Status:        status,
 			Active:        active,
 		})
 	}

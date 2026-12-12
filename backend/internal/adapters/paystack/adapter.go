@@ -193,7 +193,7 @@ func (c *Client) CreateCustomer(ctx context.Context, in CreateVirtualAccountInpu
 // CreateDedicatedAccount creates a dedicated virtual account for a customer.
 func (c *Client) CreateDedicatedAccount(ctx context.Context, customerCode string, preferredBank string) (VirtualAccount, error) {
 	payload := map[string]any{
-		"customer":     customerCode,
+		"customer":       customerCode,
 		"preferred_bank": preferredBank,
 	}
 
@@ -223,9 +223,9 @@ type InitializeCheckoutResult struct {
 // InitializeCheckout starts a payment checkout.
 func (c *Client) InitializeCheckout(ctx context.Context, in InitializeCheckoutInput) (InitializeCheckoutResult, error) {
 	payload := map[string]any{
-		"amount":      in.AmountKobo,
-		"email":       in.Email,
-		"customer":    in.CustomerCode,
+		"amount":       in.AmountKobo,
+		"email":        in.Email,
+		"customer":     in.CustomerCode,
 		"callback_url": in.CallbackURL,
 	}
 
@@ -244,10 +244,10 @@ type VerifyTransactionInput struct {
 
 // VerifyTransactionResult holds verification result.
 type VerifyTransactionResult struct {
-	Status     string `json:"status"`
-	Amount     int64  `json:"amount"`
-	Currency   string `json:"currency"`
-	PaidAt     string `json:"paid_at"`
+	Status   string `json:"status"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	PaidAt   string `json:"paid_at"`
 }
 
 // VerifyTransaction checks a transaction status.
@@ -270,19 +270,35 @@ type CreateTransferRecipientInput struct {
 
 // CreateTransferRecipientResult holds the recipient result.
 type CreateTransferRecipientResult struct {
-	Reference   string `json:"reference"`
-	Currency    string `json:"currency"`
-	BankCode    string `json:"bank_code"`
-	AccountName string `json:"account_name"`
+	RecipientCode string `json:"recipient_code"`
+	Reference     string `json:"reference"`
+	Currency      string `json:"currency"`
+	BankCode      string `json:"bank_code"`
+	AccountName   string `json:"account_name"`
+}
+
+// Bank is one Paystack bank.
+type Bank struct {
+	Name string `json:"name"`
+	Code string `json:"code"`
+	Slug string `json:"slug"`
+}
+
+// ResolveResult is a resolved bank account.
+type ResolveResult struct {
+	AccountNumber string `json:"account_number"`
+	AccountName   string `json:"account_name"`
+	BankCode      string `json:"bank_code"`
 }
 
 // CreateTransferRecipient creates a transfer recipient (RCP_... code).
 func (c *Client) CreateTransferRecipient(ctx context.Context, in CreateTransferRecipientInput) (CreateTransferRecipientResult, error) {
 	payload := map[string]any{
-		"beneficiary_name": in.BeneficiaryName,
-		"bank_code":        in.BankCode,
-		"account_number":   in.AccountNumber,
-		"currency":         in.Currency,
+		"type":           "nuban",
+		"name":           in.BeneficiaryName,
+		"bank_code":      in.BankCode,
+		"account_number": in.AccountNumber,
+		"currency":       in.Currency,
 	}
 
 	var out CreateTransferRecipientResult
@@ -295,9 +311,9 @@ func (c *Client) CreateTransferRecipient(ctx context.Context, in CreateTransferR
 
 // TransferInput is one payout.
 type TransferInput struct {
-	Reference      string
-	AmountKobo     int64
-	RecipientCode  string
+	Reference       string
+	AmountKobo      int64
+	RecipientCode   string
 	BeneficiaryName string
 }
 
@@ -312,9 +328,9 @@ type Transfer struct {
 // CreateTransfer sends money out. Uses recipient code for idempotency reference.
 func (c *Client) CreateTransfer(ctx context.Context, in TransferInput) (Transfer, error) {
 	payload := map[string]any{
-		"reference":      in.Reference,
-		"amount":         in.AmountKobo,
-		"recipient":      in.RecipientCode,
+		"reference":        in.Reference,
+		"amount":           in.AmountKobo,
+		"recipient":        in.RecipientCode,
 		"beneficiary_name": in.BeneficiaryName,
 	}
 
@@ -328,9 +344,9 @@ func (c *Client) CreateTransfer(ctx context.Context, in TransferInput) (Transfer
 
 // TransferVerifyResult holds transfer verification result.
 type TransferVerifyResult struct {
-	Status     string `json:"status"`
-	Amount     int64  `json:"amount"`
-	Currency   string `json:"currency"`
+	Status   string `json:"status"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
 }
 
 // VerifyTransfer checks a transfer status by reference.
