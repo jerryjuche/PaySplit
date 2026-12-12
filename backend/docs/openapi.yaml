@@ -1,0 +1,527 @@
+openapi: 3.0.3
+info:
+  title: PaySplit API
+  version: 1.0.0
+  description: >
+    Salary splitting API. All amounts are int64 kobo. Rule percentages are
+    basis points of the original salary. The left-over money goes to savings.
+servers:
+  - url: https://paysplit-api.onrender.com
+    description: Render production
+  - url: http://localhost:8080
+    description: Local
+security:
+  - bearerAuth: []
+tags:
+  - name: Health
+  - name: Auth
+  - name: KYC
+  - name: Account
+  - name: Rules
+  - name: Money
+  - name: Webhooks
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      security: []
+      summary: Liveness. 200 while the process runs.
+      responses:
+        "200": {description: OK}
+
+  /readyz:
+    get:
+      tags: [Health]
+      security: []
+      summary: Database and provider state.
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string}
+                  database: {type: string, enum: [ok, down, unconfigured]}
+                  hepaid: {type: string, enum: [configured, missing]}
+                  kyc: {type: string, enum: [dojah, fake]}
+        "503": {description: Database down}
+
+  /v1/auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Create an account and return a token pair.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, full_name]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, minLength: 8}
+                full_name: {type: string}
+                phone: {type: string}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {$ref: "#/components/schemas/User"}
+                  tokens: {$ref: "#/components/schemas/TokenPair"}
+        "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Log in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string}
+                password: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {$ref: "#/components/schemas/User"}
+                  tokens: {$ref: "#/components/schemas/TokenPair"}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /v1/auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Rotate a refresh token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: {type: string}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens: {$ref: "#/components/schemas/TokenPair"}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Revoke a refresh token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: {type: string}
+      responses:
+        "200": {description: Logged out}
+
+  /v1/me:
+    get:
+      tags: [Auth]
+      summary: Current user.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {$ref: "#/components/schemas/User"}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /v1/kyc/verify:
+    post:
+      tags: [KYC]
+      summary: Verify a BVN or NIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_type, id_number]
+              properties:
+                id_type: {type: string, enum: [bvn, nin]}
+                id_number: {type: string, pattern: "^[0-9]{11}$"}
+      responses:
+        "200":
+          description: Verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: verified}
+        "400": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+
+  /v1/virtual-account:
+    get:
+      tags: [Account]
+      summary: The user's salary account.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  virtual_account: {$ref: "#/components/schemas/VirtualAccount"}
+        "404": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Account]
+      summary: Create the salary account with HePaid. KYC must be verified.
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  virtual_account: {$ref: "#/components/schemas/VirtualAccount"}
+        "403": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+
+  /v1/split-rules:
+    get:
+      tags: [Rules]
+      summary: List rules in priority order.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules:
+                    type: array
+                    items: {$ref: "#/components/schemas/SplitRule"}
+    put:
+      tags: [Rules]
+      summary: Replace all rules. The sum of active rules is at most 10000 bps.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rules:
+                  type: array
+                  maxItems: 20
+                  items: {$ref: "#/components/schemas/SplitRuleInput"}
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules:
+                    type: array
+                    items: {$ref: "#/components/schemas/SplitRule"}
+        "400": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Rules]
+      summary: Add one rule.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SplitRuleInput"}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: "#/components/schemas/SplitRule"}
+        "400": {$ref: "#/components/responses/Error"}
+
+  /v1/split-rules/{id}:
+    delete:
+      tags: [Rules]
+      summary: Delete one rule.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /v1/balance:
+    get:
+      tags: [Money]
+      summary: Wallet, savings and total balance.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  balance: {$ref: "#/components/schemas/Balance"}
+
+  /v1/statement:
+    get:
+      tags: [Money]
+      summary: Newest ledger lines.
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, default: 50, maximum: 200}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: {$ref: "#/components/schemas/StatementLine"}
+
+  /v1/salary-payments:
+    get:
+      tags: [Money]
+      summary: Received salaries.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  salary_payments:
+                    type: array
+                    items: {$ref: "#/components/schemas/SalaryPayment"}
+
+  /v1/split-runs/{id}:
+    get:
+      tags: [Money]
+      summary: One split with its allocations.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  split_run: {$ref: "#/components/schemas/SplitRun"}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /v1/webhooks/hepaid:
+    post:
+      tags: [Webhooks]
+      security: []
+      summary: HePaid events. Needs a valid HePaid-Signature in production.
+      parameters:
+        - name: HePaid-Signature
+          in: header
+          schema: {type: string}
+        - name: HePaid-Event-Id
+          in: header
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: {type: string}
+                type: {type: string}
+                data:
+                  type: object
+                  properties:
+                    reference: {type: string}
+                    amount: {type: integer, format: int64}
+                    account_number: {type: string}
+      responses:
+        "200": {description: Processed or duplicate}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /v1/webhooks/dojah:
+    post:
+      tags: [Webhooks]
+      security: []
+      summary: Optional Dojah events. Verified when a secret is set.
+      responses:
+        "200": {description: Received}
+        "401": {$ref: "#/components/responses/Error"}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string}
+        full_name: {type: string}
+        phone: {type: string}
+        kyc_status: {type: string, enum: [unverified, pending, verified, failed]}
+        created_at: {type: string, format: date-time}
+
+    TokenPair:
+      type: object
+      properties:
+        access_token: {type: string}
+        refresh_token: {type: string}
+        token_type: {type: string, example: Bearer}
+        expires_in: {type: integer, example: 900}
+
+    VirtualAccount:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        account_number: {type: string}
+        account_name: {type: string}
+        bank_name: {type: string}
+        status: {type: string}
+
+    SplitRuleInput:
+      type: object
+      required: [name, destination, value_bps]
+      properties:
+        name: {type: string}
+        destination: {type: string, enum: [save, transfer, bills]}
+        value_bps: {type: integer, minimum: 1, maximum: 10000, description: "Percent of the salary in basis points. 2500 = 25%."}
+        priority: {type: integer, minimum: 1}
+        account_name: {type: string}
+        account_number: {type: string}
+        bank_code: {type: string}
+        bank_name: {type: string}
+        active: {type: boolean, default: true}
+
+    SplitRule:
+      allOf:
+        - $ref: "#/components/schemas/SplitRuleInput"
+        - type: object
+          properties:
+            id: {type: string, format: uuid}
+            created_at: {type: string, format: date-time}
+
+    Allocation:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        split_rule_id: {type: string, format: uuid}
+        destination: {type: string, enum: [save, transfer, bills]}
+        name: {type: string}
+        amount_kobo: {type: integer, format: int64}
+        kind: {type: string, enum: [rule, remainder]}
+        priority: {type: integer}
+        account_number: {type: string}
+        bank_code: {type: string}
+
+    SplitRun:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        salary_payment_id: {type: string, format: uuid}
+        total_kobo: {type: integer, format: int64}
+        allocated_kobo: {type: integer, format: int64}
+        remainder_kobo: {type: integer, format: int64}
+        status: {type: string, enum: [completed, reversed]}
+        created_at: {type: string, format: date-time}
+        allocations:
+          type: array
+          items: {$ref: "#/components/schemas/Allocation"}
+
+    Balance:
+      type: object
+      properties:
+        wallet_kobo: {type: integer, format: int64}
+        savings_kobo: {type: integer, format: int64}
+        total_kobo: {type: integer, format: int64}
+
+    StatementLine:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        txn_id: {type: string, format: uuid}
+        account: {type: string}
+        amount_kobo: {type: integer, format: int64, description: "Signed: positive is money in, negative is money out."}
+        memo: {type: string}
+        created_at: {type: string, format: date-time}
+
+    SalaryPayment:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        provider_ref: {type: string}
+        amount_kobo: {type: integer, format: int64}
+        sender_name: {type: string}
+        status: {type: string, enum: [received, split, failed]}
+        received_at: {type: string, format: date-time}
