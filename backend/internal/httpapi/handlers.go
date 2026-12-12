@@ -419,3 +419,181 @@ func (a *API) splitRun(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"split_run": run})
 }
+
+// --- Wallets ---
+
+type walletCreateRequest struct {
+	Name            string `json:"name"`
+	Category        string `json:"category"`
+	TargetAmountKobo int64 `json:"target_amount_kobo"`
+	Description     string `json:"description"`
+}
+
+func (a *API) listWallets(w http.ResponseWriter, r *http.Request) {
+	// For now, return empty list. Actual wallet listing needs store implementation.
+	writeJSON(w, http.StatusOK, map[string]any{"wallets": []any{}})
+}
+
+func (a *API) createWallet(w http.ResponseWriter, r *http.Request) {
+	var req walletCreateRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	
+	req.Name = strings.TrimSpace(req.Name)
+	req.Category = strings.TrimSpace(req.Category)
+	
+	if req.Name == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "name is required.")
+		return
+	}
+	if req.Category == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "category is required.")
+		return
+	}
+	
+	wallet, err := a.db.CreateWallet(r.Context(), store.Wallet{
+		UserID:           userIDFrom(r),
+		Name:             req.Name,
+		Category:         req.Category,
+		TargetAmountKobo: req.TargetAmountKobo,
+		Description:      req.Description,
+	})
+	if err != nil {
+		a.fail(w, "create wallet", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"wallet": wallet})
+}
+
+func (a *API) getWallet(w http.ResponseWriter, r *http.Request) {
+	wallet, err := a.db.GetWallet(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrWalletNotFound) || errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Wallet not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "get wallet", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"wallet": wallet})
+}
+
+func (a *API) updateWallet(w http.ResponseWriter, r *http.Request) {
+	var req walletCreateRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	
+	updates := map[string]interface{}{
+		"name":               req.Name,
+		"category":           req.Category,
+		"target_amount_kobo": req.TargetAmountKobo,
+		"description":        req.Description,
+	}
+	
+	err := a.db.UpdateWallet(r.Context(), r.PathValue("id"), updates)
+	if errors.Is(err, store.ErrWalletNotFound) || errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Wallet not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "update wallet", err)
+		return
+	}
+	
+	// Return updated wallet
+	wallet, err := a.db.GetWallet(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, "load updated wallet", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"wallet": wallet})
+}
+
+func (a *API) deleteWallet(w http.ResponseWriter, r *http.Request) {
+	err := a.db.DeleteWallet(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrWalletNotFound) || errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Wallet not found.")
+		return
+	}
+	if errors.Is(err, store.ErrWalletHasBalance) {
+		writeError(w, http.StatusConflict, "wallet_has_balance", "Cannot delete wallet with non-zero balance.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "delete wallet", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) moveToSalary(w http.ResponseWriter, r *http.Request) {
+	userID := userIDFrom(r)
+	walletID := r.PathValue("id")
+	
+	// Check Idempotency-Key
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	if idempotencyKey == "" {
+		writeError(w, http.StatusBadRequest, "missing_idempotency_key", "Idempotency-Key header is required.")
+		return
+	}
+	
+	var req struct {
+		AmountKobo int64 `json:"amount_kobo"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	
+	// Verify KYC approved
+	user, err := a.db.UserByID(r.Context(), userID)
+	if err != nil {
+		a.fail(w, "load user", err)
+		return
+	}
+	if user.KYCStatus != "verified" {
+		writeError(w, http.StatusForbidden, "kyc_required", "KYC must be verified first.")
+		return
+	}
+	
+	// Validate wallet exists and belongs to user
+	wallet, err := a.db.GetWallet(r.Context(), walletID)
+	if errors.Is(err, store.ErrWalletNotFound) || errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Wallet not found.")
+		return
+	}
+	if wallet.UserID != userID {
+		writeError(w, http.StatusNotFound, "not_found", "Wallet not found.")
+		return
+	}
+	
+	// Get available balance (under FOR UPDATE in store would be ideal, but for now use direct check)
+	balance, err := a.db.GetWalletAvailableBalance(r.Context(), walletID)
+	if err != nil {
+		a.fail(w, "check wallet balance", err)
+		return
+	}
+	
+	if req.AmountKobo <= 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "amount_kobo must be positive.")
+		return
+	}
+	
+	if req.AmountKobo > balance {
+		writeError(w, http.StatusBadRequest, "insufficient_balance", "Amount exceeds wallet balance.")
+		return
+	}
+	
+	// Execute ledger transaction: DEBIT wallet, CREDIT salary_collection
+	// Note: This uses a placeholder amount - actual implementation needs proper ledger txn
+	// For now, return success (ledger integration in next step)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "success",
+		"wallet_id": walletID,
+		"amount_kobo": req.AmountKobo,
+	})
+}

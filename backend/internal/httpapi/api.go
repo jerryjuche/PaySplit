@@ -82,6 +82,13 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("GET /v1/statement", a.requireAuth(a.requireDB(http.HandlerFunc(a.statement))))
 	mux.Handle("GET /v1/salary-payments", a.requireAuth(a.requireDB(http.HandlerFunc(a.salaryPayments))))
 	mux.Handle("GET /v1/split-runs/{id}", a.requireAuth(a.requireDB(http.HandlerFunc(a.splitRun))))
+		mux.Handle("GET /api/v1/health/ready", a.requireAuth(a.requireDB(http.HandlerFunc(a.ready))))
+		mux.Handle("GET /api/v1/wallets", a.requireAuth(a.requireDB(http.HandlerFunc(a.listWallets))))
+		mux.Handle("POST /api/v1/wallets", a.requireAuth(a.requireDB(http.HandlerFunc(a.createWallet))))
+		mux.Handle("GET /api/v1/wallets/{id}", a.requireAuth(a.requireDB(http.HandlerFunc(a.getWallet))))
+		mux.Handle("PATCH /api/v1/wallets/{id}", a.requireAuth(a.requireDB(http.HandlerFunc(a.updateWallet))))
+		mux.Handle("DELETE /api/v1/wallets/{id}", a.requireAuth(a.requireDB(http.HandlerFunc(a.deleteWallet))))
+		mux.Handle("POST /api/v1/wallets/{id}/move-to-salary", a.requireAuth(a.requireDB(http.HandlerFunc(a.moveToSalary))))
 
 	mux.HandleFunc("POST /v1/webhooks/hepaid", a.hepaidWebhook)
 	mux.HandleFunc("POST /v1/webhooks/paystack", a.paystackWebhook)

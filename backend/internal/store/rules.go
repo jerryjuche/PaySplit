@@ -137,3 +137,50 @@ func activeRulesTx(ctx context.Context, tx pgx.Tx, userID string) ([]SplitRule, 
 	}
 	return out, rows.Err()
 }
+
+// GetRule returns a split rule by userID and ruleID.
+func (s *Store) GetRule(ctx context.Context, userID, ruleID string) (SplitRule, error) {
+	var r SplitRule
+	err := s.pool.QueryRow(ctx, `
+		SELECT `+ruleColumns+` FROM split_rules WHERE id = $1::uuid AND user_id = $2::uuid`, ruleID, userID).
+		Scan(&r.ID, &r.Name, &r.Destination, &r.ValueBps, &r.Priority,
+		&r.AccountName, &r.AccountNumber, &r.BankCode, &r.BankName, &r.Active, &r.CreatedAt)
+	if isNotFound(err) || err != nil {
+		return SplitRule{}, ErrNotFound
+	}
+	return r, nil
+}
+
+// UpdateRule updates a split rule by userID and ruleID.
+func (s *Store) UpdateRule(ctx context.Context, userID string, r SplitRule) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE split_rules SET name = COALESCE($1, name),
+			value_bps = COALESCE($2, value_bps),
+			account_name = COALESCE($3, account_name),
+			account_number = COALESCE($4, account_number),
+			bank_code = COALESCE($5, bank_code),
+			bank_name = COALESCE($6, bank_name),
+			active = $7
+		WHERE id = $8::uuid AND user_id = $9::uuid`, r.Name, r.ValueBps,
+		r.AccountName, r.AccountNumber, r.BankCode, r.BankName, r.Active, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SoftDeleteRule marks a rule as deleted (preserves historical split_run_items).
+func (s *Store) SoftDeleteRule(ctx context.Context, userID, ruleID string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE split_rules SET deleted_at = now() WHERE id = $1::uuid AND user_id = $2::uuid`, ruleID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
