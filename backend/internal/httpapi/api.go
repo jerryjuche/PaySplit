@@ -97,6 +97,8 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/me", a.requireAuth(http.HandlerFunc(a.me))),
 
 		// KYC and salary account
+		r("POST", "/kyc/initiate", authed(a.initiateKYC)),
+		r("POST", "/kyc/callback", http.HandlerFunc(a.dojahCallback)),
 		r("POST", "/kyc/verify", authed(a.verifyKYC)),
 		r("GET", "/virtual-account", authed(a.getVirtualAccount)),
 		r("POST", "/virtual-account", authed(a.createVirtualAccount)),
@@ -111,6 +113,32 @@ func (a *API) routes(prefix string) []route {
 		r("POST", "/split-rules/{id}/activate", authed(a.activateRule)),
 		r("POST", "/split-rules/{id}/pause", authed(a.pauseRule)),
 		r("POST", "/split-rules/{id}/resume", authed(a.resumeRule)),
+
+		// Banks and beneficiaries
+		r("GET", "/banks", authed(a.listBanks)),
+		r("POST", "/banks/resolve", authed(a.resolveBankAccount)),
+		r("GET", "/beneficiaries", authed(a.listBeneficiaries)),
+		r("POST", "/beneficiaries", authed(a.createBeneficiary)),
+		r("GET", "/beneficiaries/{id}", authed(a.getBeneficiary)),
+		r("PATCH", "/beneficiaries/{id}", authed(a.updateBeneficiary)),
+		r("DELETE", "/beneficiaries/{id}", authed(a.deleteBeneficiary)),
+
+		// Splits
+		r("GET", "/splits/run-now/preview", authed(a.previewSplit)),
+		r("POST", "/splits/run-now", authed(a.runNow)),
+		r("GET", "/splits/history", authed(a.splitHistory)),
+		r("GET", "/splits/history/{id}", authed(a.splitHistoryDetail)),
+
+		// Dashboard and transactions
+		r("GET", "/dashboard", authed(a.dashboard)),
+		r("GET", "/transactions", authed(a.listTransactions)),
+		r("GET", "/transactions/{id}", authed(a.getTransaction)),
+		r("GET", "/transactions/{id}/receipt", authed(a.transactionReceipt)),
+		r("GET", "/statements/export", authed(a.exportStatement)),
+
+		// Docs
+		r("GET", "/openapi.yaml", http.HandlerFunc(a.openapi)),
+		r("GET", "/docs", http.HandlerFunc(a.apiDocs)),
 
 		// Wallets
 		r("GET", "/wallets", authed(a.listWallets)),
@@ -130,7 +158,7 @@ func (a *API) routes(prefix string) []route {
 		// Webhooks
 		r("POST", "/webhooks/hepaid", http.HandlerFunc(a.hepaidWebhook)),
 		r("POST", "/webhooks/paystack", http.HandlerFunc(a.paystackWebhook)),
-		r("POST", "/webhooks/dojah", http.HandlerFunc(a.dojahWebhook)),
+		r("POST", "/webhooks/dojah", http.HandlerFunc(a.handleDojahWebhook)),
 	}
 }
 

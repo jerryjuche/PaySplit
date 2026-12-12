@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -205,45 +204,6 @@ func transferStatus(eventType string) string {
 	default:
 		return "failed"
 	}
-}
-
-// dojahWebhook only verifies and records. The KYC flow uses direct API calls.
-func (a *API) dojahWebhook(w http.ResponseWriter, r *http.Request) {
-	if a.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database_unconfigured", "DATABASE_URL is not set.")
-		return
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "Cannot read the body.")
-		return
-	}
-
-	secret := a.cfg.Dojah.WebhookSecret
-	if secret != "" {
-		mac := hmac.New(sha256.New, []byte(secret))
-		mac.Write(body)
-		if !strings.EqualFold(hex.EncodeToString(mac.Sum(nil)), r.Header.Get("x-dojah-signature")) {
-			writeError(w, http.StatusUnauthorized, "bad_signature", "Signature check failed.")
-			return
-		}
-	}
-
-	var event struct {
-		ID    string `json:"id"`
-		Event string `json:"event"`
-	}
-	_ = json.Unmarshal(body, &event)
-
-	eventID := firstNonEmpty(event.ID, event.Event, hashBody(body))
-	if _, err := a.db.BeginWebhook(r.Context(), "dojah", eventID, body); err != nil {
-		a.fail(w, "record webhook", err)
-		return
-	}
-	_ = a.db.MarkWebhookProcessed(r.Context(), "dojah", eventID)
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "received"})
 }
 
 func hashBody(body []byte) string {

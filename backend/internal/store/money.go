@@ -269,7 +269,7 @@ func (s *Store) ListSalaryPayments(ctx context.Context, userID string, limit int
 func (s *Store) SplitRunByID(ctx context.Context, userID, runID string) (SplitRun, error) {
 	var run SplitRun
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, salary_payment_id::text, user_id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
+		SELECT id::text, COALESCE(salary_payment_id::text, ''), user_id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
 		FROM split_runs WHERE id = $1::uuid AND user_id = $2::uuid`, runID, userID).
 		Scan(&run.ID, &run.SalaryPayment, &run.UserID, &run.TotalKobo, &run.AllocatedKobo,
 			&run.RemainderKobo, &run.Status, &run.CreatedAt)
