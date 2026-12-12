@@ -16,8 +16,10 @@ type Config struct {
 	DatabaseURL string
 	JWTSecret   string
 	RefreshSalt string
-	KYCProvider string // "dojah" or "fake"
-	CORSOrigins []string
+	KYCProvider    string // "dojah" or "fake"
+	CORSOrigins    []string
+	AdminSeedEmail string
+	AdminSeedPass  string
 
 	Dojah    Dojah
 	HePaid   HePaid
@@ -61,8 +63,10 @@ func Load() (Config, error) {
 		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 		RefreshSalt: os.Getenv("REFRESH_TOKEN_PEPPER"),
-		KYCProvider: strings.ToLower(env("KYC_PROVIDER", "dojah")),
-		CORSOrigins: splitList(env("CORS_ORIGINS", "http://localhost:3000")),
+		KYCProvider:    strings.ToLower(env("KYC_PROVIDER", "dojah")),
+		CORSOrigins:    splitList(env("CORS_ORIGINS", "http://localhost:3000")),
+		AdminSeedEmail: strings.TrimSpace(os.Getenv("ADMIN_SEED_EMAIL")),
+		AdminSeedPass:  os.Getenv("ADMIN_SEED_PASSWORD"),
 		Dojah: Dojah{
 			AppID:         os.Getenv("DOJAH_APP_ID"),
 			SecretKey:     os.Getenv("DOJAH_SECRET_KEY"),

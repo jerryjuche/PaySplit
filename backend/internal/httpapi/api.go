@@ -136,6 +136,25 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/transactions/{id}/receipt", authed(a.transactionReceipt)),
 		r("GET", "/statements/export", authed(a.exportStatement)),
 
+		// Admin
+		r("POST", "/admin/auth/login", http.HandlerFunc(a.adminLogin)),
+		r("POST", "/admin/auth/forgot-password", http.HandlerFunc(a.adminForgotPassword)),
+		r("POST", "/admin/auth/reset-password", http.HandlerFunc(a.adminResetPassword)),
+		r("GET", "/admin/profile", a.adminAuthed(a.adminProfile)),
+		r("PATCH", "/admin/profile", a.adminAuthed(a.adminProfile)),
+		r("PATCH", "/admin/password", a.adminAuthed(a.adminChangePassword)),
+		r("GET", "/admin/overview", a.adminAuthed(a.adminOverview)),
+		r("GET", "/admin/users", a.adminAuthed(a.adminUsers)),
+		r("GET", "/admin/users/{id}", a.adminAuthed(a.adminUserDetail)),
+		r("GET", "/admin/transactions", a.adminAuthed(a.adminTransactions)),
+		r("GET", "/admin/transactions/{id}", a.adminAuthed(a.adminTransactionDetail)),
+		r("POST", "/admin/pay-ins", a.adminAuthed(a.adminPayInsCreate)),
+		r("GET", "/admin/pay-ins", a.adminAuthed(a.adminPayInsList)),
+		r("GET", "/admin/runs", a.adminAuthed(a.adminRuns)),
+		r("GET", "/admin/runs/{id}", a.adminAuthed(a.adminRunDetail)),
+		r("GET", "/admin/reconciliation", a.adminAuthed(a.adminReconciliation)),
+		r("GET", "/admin/jobs/dead", a.adminAuthed(a.adminDeadJobs)),
+
 		// Docs
 		r("GET", "/openapi.yaml", http.HandlerFunc(a.openapi)),
 		r("GET", "/docs", http.HandlerFunc(a.apiDocs)),

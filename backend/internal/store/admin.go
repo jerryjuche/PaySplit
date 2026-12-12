@@ -1,0 +1,484 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// SeedAdmin creates or updates the seeded admin account.
+func (s *Store) SeedAdmin(ctx context.Context, email, passwordHash string, mustChange bool) (User, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" || passwordHash == "" {
+		return User{}, errors.New("store: admin seed needs email and password")
+	}
+	return s.scanUser(s.pool.QueryRow(ctx, `
+		INSERT INTO users (email, password_hash, full_name, role, must_change_password)
+		VALUES ($1, $2, 'Administrator', 'admin', $3)
+		ON CONFLICT (email) DO UPDATE SET
+			password_hash = EXCLUDED.password_hash,
+			role = 'admin',
+			must_change_password = EXCLUDED.must_change_password,
+			updated_at = now()
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, role, must_change_password, created_at`,
+		email, passwordHash, mustChange))
+}
+
+// IsAdmin reports whether the user has the admin role.
+func (s *Store) IsAdmin(ctx context.Context, userID string) (bool, error) {
+	var role string
+	err := s.pool.QueryRow(ctx, `SELECT role FROM users WHERE id = $1::uuid`, userID).Scan(&role)
+	if isNotFound(err) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	return role == "admin", nil
+}
+
+// SetPassword updates a user's password and clears the must-change flag.
+func (s *Store) SetPassword(ctx context.Context, userID, passwordHash string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE users SET password_hash = $2, must_change_password = false, updated_at = now()
+		WHERE id = $1::uuid`, userID, passwordHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CreatePasswordResetToken stores a hashed reset token and returns the raw token.
+func (s *Store) CreatePasswordResetToken(ctx context.Context, userID string) (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(raw)
+	hash := sha256.Sum256([]byte(token))
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+		VALUES ($1::uuid, $2, now() + interval '1 hour')`, userID, hex.EncodeToString(hash[:]))
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// ConsumePasswordResetToken validates a reset token and returns the user id.
+func (s *Store) ConsumePasswordResetToken(ctx context.Context, token string) (string, error) {
+	hash := sha256.Sum256([]byte(token))
+	var userID string
+	err := s.pool.QueryRow(ctx, `
+		UPDATE password_reset_tokens
+		SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id::text`, hex.EncodeToString(hash[:])).Scan(&userID)
+	if isNotFound(err) {
+		return "", ErrNotFound
+	}
+	return userID, err
+}
+
+// PayinIntent is one admin test pay-in.
+type PayinIntent struct {
+	ID          string    `json:"id"`
+	UserID      string    `json:"user_id"`
+	Source      string    `json:"source"`
+	AmountKobo  int64     `json:"amount_kobo"`
+	Status      string    `json:"status"`
+	ProviderRef string    `json:"provider_ref,omitempty"`
+	CheckoutURL string    `json:"checkout_url,omitempty"`
+	CreatedBy   string    `json:"created_by,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// CreatePayinIntent records a new pay-in intent.
+func (s *Store) CreatePayinIntent(ctx context.Context, userID, createdBy string, amountKobo int64) (PayinIntent, error) {
+	var p PayinIntent
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO payin_intents (user_id, source, amount_kobo, status, created_by)
+		VALUES ($1::uuid, 'admin_test_payin', $2, 'pending', NULLIF($3, '')::uuid)
+		RETURNING id::text, user_id::text, source, amount_kobo, status, COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at`,
+		userID, amountKobo, createdBy).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
+	return p, err
+}
+
+// UpdatePayinIntentCheckout stores the Paystack checkout result.
+func (s *Store) UpdatePayinIntentCheckout(ctx context.Context, id, providerRef, checkoutURL string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE payin_intents SET provider_ref = $2, checkout_url = $3, status = 'initialized', updated_at = now()
+		WHERE id = $1::uuid`, id, providerRef, checkoutURL)
+	return err
+}
+
+// ListPayinIntents returns recent pay-in intents.
+func (s *Store) ListPayinIntents(ctx context.Context, limit int) ([]PayinIntent, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
+		FROM payin_intents ORDER BY created_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PayinIntent{}
+	for rows.Next() {
+		var p PayinIntent
+		if err := rows.Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// AdminOverview is the admin home summary.
+type AdminOverview struct {
+	TotalUsers            int64 `json:"total_users"`
+	VerifiedUsers         int64 `json:"verified_users"`
+	UnverifiedUsers       int64 `json:"unverified_users"`
+	TotalSalaryPaidInKobo int64 `json:"total_salary_paid_in_kobo"`
+}
+
+func (s *Store) AdminOverview(ctx context.Context) (AdminOverview, error) {
+	var o AdminOverview
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer'`).Scan(&o.TotalUsers); err != nil {
+		return o, err
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer' AND kyc_status = 'verified'`).Scan(&o.VerifiedUsers); err != nil {
+		return o, err
+	}
+	o.UnverifiedUsers = o.TotalUsers - o.VerifiedUsers
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(SUM(amount_kobo), 0) FROM salary_payments`).Scan(&o.TotalSalaryPaidInKobo); err != nil {
+		return o, err
+	}
+	return o, nil
+}
+
+// AdminUserListItem is one row in the admin users list.
+type AdminUserListItem struct {
+	User                 User   `json:"user"`
+	VirtualAccountStatus string `json:"va_status"`
+	PayinEligible        bool   `json:"payin_eligible"`
+	IneligibleReason     string `json:"ineligible_reason"`
+}
+
+// ListUsers returns a searchable/filterable list of customers.
+func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, offset int) ([]AdminUserListItem, error) {
+	args := []any{}
+	where := []string{"role = 'customer'"}
+	add := func(clause string, value any) {
+		args = append(args, value)
+		where = append(where, fmt.Sprintf(clause, len(args)))
+	}
+	if query != "" {
+		add("(email ILIKE $%d OR full_name ILIKE $%d)", "%"+query+"%")
+		args = append(args, "%"+query+"%")
+		// fix placeholders: above produced two $n with same n; redo below by replacing
+	}
+	// Rebuild query handling cleanly:
+	where = []string{"role = 'customer'"}
+	args = []any{}
+	if query != "" {
+		args = append(args, "%"+query+"%")
+		qn := len(args)
+		args = append(args, "%"+query+"%")
+		where = append(where, fmt.Sprintf("(email ILIKE $%d OR full_name ILIKE $%d)", qn, qn+1-1)) // placeholder
+	}
+	_ = add
+	// The above placeholder logic is wrong; use a simpler final query below instead.
+	_ = where
+
+	// Simpler: build where with manual counters.
+	where = []string{"role = 'customer'"}
+	args = []any{}
+	n := 0
+	next := func() int { n++; return n }
+	if query != "" {
+		n1 := next()
+		n2 := next()
+		args = append(args, "%"+query+"%", "%"+query+"%")
+		where = append(where, fmt.Sprintf("(email ILIKE $%d OR full_name ILIKE $%d)", n1, n2))
+	}
+	if kycStatus != "" {
+		n1 := next()
+		args = append(args, kycStatus)
+		where = append(where, fmt.Sprintf("kyc_status = $%d", n1))
+	}
+	args = append(args, limit, offset)
+	n1 := next()
+	n2 := next()
+	sql := fmt.Sprintf(`SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, role, must_change_password, created_at
+		FROM users WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, strings.Join(where, " AND "), n1, n2)
+
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []AdminUserListItem{}
+	for rows.Next() {
+		u, err := s.scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		item := AdminUserListItem{User: u}
+		va, err := s.VirtualAccountByUser(ctx, u.ID)
+		if err == nil {
+			item.VirtualAccountStatus = va.Status
+		} else {
+			item.VirtualAccountStatus = "none"
+		}
+		if u.KYCStatus != KYCStatusVerified {
+			item.PayinEligible = false
+			item.IneligibleReason = "kyc_not_verified"
+		} else if item.VirtualAccountStatus != "active" {
+			item.PayinEligible = false
+			item.IneligibleReason = "va_not_active"
+		} else {
+			item.PayinEligible = true
+			item.IneligibleReason = ""
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// AdminUserDetail is the full admin view of one user.
+type AdminUserDetail struct {
+	User           User              `json:"user"`
+	KYCRecords     []map[string]any  `json:"kyc_records"`
+	VirtualAccount *VirtualAccount   `json:"virtual_account,omitempty"`
+	SalaryPayments []SalaryPayment   `json:"salary_payments"`
+	Wallets        []Wallet          `json:"wallets"`
+	Beneficiaries  []Beneficiary     `json:"beneficiaries"`
+	SplitRules     []SplitRule       `json:"split_rules"`
+	SplitRuns      []SplitRunSummary `json:"split_runs"`
+}
+
+// AdminUserDetail loads one user's full profile.
+func (s *Store) AdminUserDetail(ctx context.Context, userID string) (AdminUserDetail, error) {
+	u, err := s.UserByID(ctx, userID)
+	if err != nil {
+		return AdminUserDetail{}, err
+	}
+	d := AdminUserDetail{User: u, KYCRecords: []map[string]any{}, SalaryPayments: []SalaryPayment{}, Wallets: []Wallet{}, Beneficiaries: []Beneficiary{}, SplitRules: []SplitRule{}, SplitRuns: []SplitRunSummary{}}
+
+	rows, err := s.pool.Query(ctx, `SELECT provider, id_type, id_last4, status, provider_ref, created_at FROM kyc_records WHERE user_id = $1::uuid ORDER BY created_at DESC`, userID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var provider, idType, last4, status string
+			var providerRef *string
+			var createdAt time.Time
+			if err := rows.Scan(&provider, &idType, &last4, &status, &providerRef, &createdAt); err == nil {
+				rec := map[string]any{"provider": provider, "id_type": idType, "id_last4": last4, "status": status, "created_at": createdAt}
+				if providerRef != nil {
+					rec["provider_ref"] = *providerRef
+				}
+				d.KYCRecords = append(d.KYCRecords, rec)
+			}
+		}
+	}
+	if va, err := s.VirtualAccountByUser(ctx, userID); err == nil {
+		d.VirtualAccount = &va
+	}
+	if payments, err := s.ListSalaryPayments(ctx, userID, 50); err == nil {
+		d.SalaryPayments = payments
+	}
+	if wallets, err := s.ListWallets(ctx, userID); err == nil {
+		d.Wallets = wallets
+	}
+	if bens, err := s.ListBeneficiaries(ctx, userID); err == nil {
+		d.Beneficiaries = bens
+	}
+	if rules, err := s.ListRules(ctx, userID); err == nil {
+		d.SplitRules = rules
+	}
+	if runs, err := s.ListSplitRuns(ctx, userID, 50); err == nil {
+		d.SplitRuns = runs
+	}
+	return d, nil
+}
+
+// ListAdminTransactions returns transactions across users.
+func (s *Store) ListAdminTransactions(ctx context.Context, userID string, f TransactionFilter) ([]Transaction, error) {
+	if userID != "" {
+		f2 := f
+		_ = f2
+	}
+	// Reuse ListTransactions by temporarily? It filters by userID. If empty, query all.
+	if userID == "" {
+		args := []any{}
+		where := []string{}
+		n := 0
+		next := func() int { n++; return n }
+		if f.Type != "" {
+			n1 := next()
+			args = append(args, f.Type)
+			where = append(where, fmt.Sprintf("type = $%d", n1))
+		}
+		if f.Status != "" {
+			n1 := next()
+			args = append(args, f.Status)
+			where = append(where, fmt.Sprintf("status = $%d", n1))
+		}
+		if !f.From.IsZero() {
+			n1 := next()
+			args = append(args, f.From)
+			where = append(where, fmt.Sprintf("created_at >= $%d", n1))
+		}
+		if !f.To.IsZero() {
+			n1 := next()
+			args = append(args, f.To.Add(24*time.Hour))
+			where = append(where, fmt.Sprintf("created_at < $%d", n1))
+		}
+		sql := `SELECT ` + transactionColumns + ` FROM transactions`
+		if len(where) > 0 {
+			sql += " WHERE " + strings.Join(where, " AND ")
+		}
+		sql += " ORDER BY created_at DESC"
+		args = append(args, f.Limit, f.Offset)
+		n1 := next()
+		n2 := next()
+		sql += fmt.Sprintf(" LIMIT $%d OFFSET $%d", n1, n2)
+		rows, err := s.pool.Query(ctx, sql, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []Transaction{}
+		for rows.Next() {
+			t, err := scanTransaction(rows)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, t)
+		}
+		return out, rows.Err()
+	}
+	return s.ListTransactions(ctx, userID, f)
+}
+
+// ListAllSplitRuns returns recent runs across users.
+func (s *Store) ListAllSplitRuns(ctx context.Context, limit, offset int) ([]SplitRunSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
+		FROM split_runs ORDER BY created_at DESC LIMIT $1 OFFSET $2`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SplitRunSummary{}
+	for rows.Next() {
+		var r SplitRunSummary
+		if err := rows.Scan(&r.ID, &r.TotalKobo, &r.AllocatedKobo, &r.RemainderKobo, &r.Status, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// GetSplitRunAdmin returns a run without an owner check.
+func (s *Store) GetSplitRunAdmin(ctx context.Context, runID string) (SplitRun, error) {
+	var run SplitRun
+	err := s.pool.QueryRow(ctx, `
+		SELECT id::text, COALESCE(salary_payment_id::text, ''), user_id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
+		FROM split_runs WHERE id = $1::uuid`, runID).
+		Scan(&run.ID, &run.SalaryPayment, &run.UserID, &run.TotalKobo, &run.AllocatedKobo, &run.RemainderKobo, &run.Status, &run.CreatedAt)
+	if isNotFound(err) {
+		return SplitRun{}, ErrNotFound
+	}
+	if err != nil {
+		return SplitRun{}, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, COALESCE(split_rule_id::text, ''), destination, name, amount_kobo, kind, priority,
+		       COALESCE(account_number, ''), COALESCE(bank_code, '')
+		FROM split_allocations WHERE split_run_id = $1::uuid ORDER BY priority, created_at`, runID)
+	if err != nil {
+		return SplitRun{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a Allocation
+		if err := rows.Scan(&a.ID, &a.SplitRuleID, &a.Destination, &a.Name, &a.AmountKobo, &a.Kind, &a.Priority, &a.AccountNumber, &a.BankCode); err != nil {
+			return SplitRun{}, err
+		}
+		run.Allocations = append(run.Allocations, a)
+	}
+	return run, nil
+}
+
+// ListDeadTransfers returns failed transfers that exhausted retries.
+func (s *Store) ListDeadTransfers(ctx context.Context, limit int) ([]Transfer, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+transferColumns+` FROM transfers
+		WHERE status = 'failed'
+		ORDER BY updated_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Transfer{}
+	for rows.Next() {
+		t, err := scanTransfer(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ReconciliationSummary aggregates ledger health.
+type ReconciliationSummary struct {
+	GlobalLedgerKobo int64 `json:"global_ledger_kobo"`
+	TotalUsers       int64 `json:"total_users"`
+	TotalTransfers   int64 `json:"total_transfers"`
+	FailedTransfers  int64 `json:"failed_transfers"`
+}
+
+func (s *Store) ReconciliationSummary(ctx context.Context) (ReconciliationSummary, error) {
+	var r ReconciliationSummary
+	if v, err := s.GlobalLedgerKobo(ctx); err == nil {
+		r.GlobalLedgerKobo = v
+	} else {
+		return r, err
+	}
+	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role='customer'`).Scan(&r.TotalUsers)
+	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers`).Scan(&r.TotalTransfers)
+	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers WHERE status='failed'`).Scan(&r.FailedTransfers)
+	return r, nil
+}
+
+// UpdateUserProfile updates a user's name and phone.
+func (s *Store) UpdateUserProfile(ctx context.Context, userID, fullName, phone string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE users SET full_name = COALESCE(NULLIF($2, ''), full_name),
+			phone = COALESCE(NULLIF($3, ''), phone), updated_at = now()
+		WHERE id = $1::uuid`, userID, fullName, phone)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// GetTransactionAdmin returns a transaction without an owner check.
+func (s *Store) GetTransactionAdmin(ctx context.Context, id string) (Transaction, error) {
+	return scanTransaction(s.pool.QueryRow(ctx, `SELECT `+transactionColumns+`
+		FROM transactions WHERE id = $1::uuid`, id))
+}
