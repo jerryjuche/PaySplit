@@ -129,5 +129,9 @@ const (
 // WalletAccount is the account that receives salary.
 func WalletAccount(userID string) string { return "USER:" + userID + ":WALLET" }
 
+// ReturnedSalaryAccount holds wallet money moved back to salary. It is not
+// counted as fresh salary, so Run Now does not spend it.
+func ReturnedSalaryAccount(userID string) string { return "USER:" + userID + ":RETURNED" }
+
 // SavingsAccount holds money the user keeps.
 func SavingsAccount(userID string) string { return "USER:" + userID + ":SAVE" }

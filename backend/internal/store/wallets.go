@@ -304,8 +304,9 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 
 	walletAccount := WalletLedgerAccount(userID, walletID)
 	salaryAccount := SalaryCollectionAccount(userID)
+	returnedAccount := ReturnedSalaryAccount(userID)
 
-	for _, code := range []string{walletAccount, salaryAccount} {
+	for _, code := range []string{walletAccount, salaryAccount, returnedAccount} {
 		kind, owner, allowNegative := describeAccount(code)
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO ledger_accounts (code, kind, user_id, allow_negative)
@@ -320,7 +321,7 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 		SELECT id FROM ledger_accounts
 		WHERE code = ANY($1::text[])
 		ORDER BY id
-		FOR UPDATE`, []string{walletAccount, salaryAccount}); err != nil {
+		FOR UPDATE`, []string{walletAccount, salaryAccount, returnedAccount}); err != nil {
 		return MovementResult{}, err
 	}
 
@@ -342,7 +343,7 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 
 	entries := []ledgerEntry{
 		{AccountCode: walletAccount, AmountKobo: -amountKobo, Memo: "Wallet debit " + key},
-		{AccountCode: salaryAccount, AmountKobo: amountKobo, Memo: "Salary credit " + key},
+		{AccountCode: returnedAccount, AmountKobo: amountKobo, Memo: "Salary credit " + key},
 	}
 	if !toSalary {
 		entries = []ledgerEntry{

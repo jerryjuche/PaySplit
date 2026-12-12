@@ -173,33 +173,9 @@ type AdminUserListItem struct {
 
 // ListUsers returns a searchable/filterable list of customers.
 func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, offset int) ([]AdminUserListItem, error) {
-	args := []any{}
+	// Build where with manual counters.
 	where := []string{"role = 'customer'"}
-	add := func(clause string, value any) {
-		args = append(args, value)
-		where = append(where, fmt.Sprintf(clause, len(args)))
-	}
-	if query != "" {
-		add("(email ILIKE $%d OR full_name ILIKE $%d)", "%"+query+"%")
-		args = append(args, "%"+query+"%")
-		// fix placeholders: above produced two $n with same n; redo below by replacing
-	}
-	// Rebuild query handling cleanly:
-	where = []string{"role = 'customer'"}
-	args = []any{}
-	if query != "" {
-		args = append(args, "%"+query+"%")
-		qn := len(args)
-		args = append(args, "%"+query+"%")
-		where = append(where, fmt.Sprintf("(email ILIKE $%d OR full_name ILIKE $%d)", qn, qn+1-1)) // placeholder
-	}
-	_ = add
-	// The above placeholder logic is wrong; use a simpler final query below instead.
-	_ = where
-
-	// Simpler: build where with manual counters.
-	where = []string{"role = 'customer'"}
-	args = []any{}
+	args := []any{}
 	n := 0
 	next := func() int { n++; return n }
 	if query != "" {

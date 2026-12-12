@@ -42,6 +42,19 @@ func (a *API) requireAdmin(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "FORBIDDEN", "Admin access is required.")
 			return
 		}
+		user, err := a.db.UserByID(r.Context(), claims.Subject)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "invalid_token", "The access token is not valid.")
+			return
+		}
+		if user.MustChangePassword {
+			path := r.URL.Path
+			allowed := strings.HasSuffix(path, "/admin/password") || strings.HasSuffix(path, "/admin/profile")
+			if !allowed {
+				writeError(w, http.StatusForbidden, "MUST_CHANGE_PASSWORD", "Change the seeded password first.")
+				return
+			}
+		}
 		next.ServeHTTP(w, r.WithContext(withUserID(r.Context(), claims.Subject)))
 	})
 }
