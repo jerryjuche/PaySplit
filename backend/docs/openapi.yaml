@@ -401,6 +401,379 @@ paths:
         "200": {description: Received}
         "401": {$ref: "#/components/responses/Error"}
 
+
+  /v1/kyc/initiate:
+    post:
+      tags: [KYC]
+      summary: Start Dojah EasyOnboard and return widget config.
+      responses:
+        "201": {description: Created}
+
+  /v1/kyc/callback:
+    post:
+      tags: [KYC]
+      security: []
+      summary: Dojah widget callback. Never marks a user verified.
+      responses:
+        "202": {description: Pending}
+
+  /v1/wallets:
+    get:
+      tags: [Money]
+      summary: List wallets with derived balances.
+      responses:
+        "200": {description: Wallets}
+    post:
+      tags: [Money]
+      summary: Create a wallet.
+      responses:
+        "201": {description: Created}
+
+  /v1/wallets/{id}:
+    get:
+      tags: [Money]
+      summary: Get a wallet.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Wallet}
+    patch:
+      tags: [Money]
+      summary: Update a wallet.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Updated}
+    delete:
+      tags: [Money]
+      summary: Delete a wallet with zero balance.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Deleted}
+
+  /v1/wallets/{id}/move-to-salary:
+    post:
+      tags: [Money]
+      summary: Move wallet money back to salary. Funds are not eligible for Run Now.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: Movement}
+
+  /v1/wallets/{id}/allocate:
+    post:
+      tags: [Money]
+      summary: Fund a wallet from unallocated salary.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Movement}
+
+  /v1/banks:
+    get:
+      tags: [Account]
+      summary: List Nigerian banks.
+      responses:
+        "200": {description: Banks}
+
+  /v1/banks/resolve:
+    post:
+      tags: [Account]
+      summary: Resolve an account number.
+      responses:
+        "200": {description: Account name}
+
+  /v1/beneficiaries:
+    get:
+      tags: [Account]
+      summary: List beneficiaries.
+      responses:
+        "200": {description: Beneficiaries}
+    post:
+      tags: [Account]
+      summary: Add a beneficiary.
+      responses:
+        "201": {description: Created}
+
+  /v1/beneficiaries/{id}:
+    get:
+      tags: [Account]
+      summary: Get a beneficiary.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Beneficiary}
+    patch:
+      tags: [Account]
+      summary: Update a beneficiary.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Updated}
+    delete:
+      tags: [Account]
+      summary: Soft-delete a beneficiary.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Deleted}
+
+  /v1/dashboard:
+    get:
+      tags: [Money]
+      summary: Customer home view.
+      responses:
+        "200": {description: Dashboard}
+
+  /v1/transactions:
+    get:
+      tags: [Money]
+      summary: List transactions.
+      responses:
+        "200": {description: Transactions}
+
+  /v1/transactions/{id}:
+    get:
+      tags: [Money]
+      summary: Get a transaction.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Transaction}
+
+  /v1/transactions/{id}/receipt:
+    get:
+      tags: [Money]
+      summary: PDF receipt for a successful transaction.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: PDF}
+
+  /v1/statements/export:
+    get:
+      tags: [Money]
+      summary: CSV or PDF statement.
+      parameters:
+        - in: query
+          name: format
+          schema: {type: string, enum: [csv, pdf]}
+        - in: query
+          name: from
+          schema: {type: string, format: date}
+        - in: query
+          name: to
+          schema: {type: string, format: date}
+      responses:
+        "200": {description: File}
+
+  /v1/splits/run-now/preview:
+    get:
+      tags: [Money]
+      summary: Simulate run-now without moving money.
+      responses:
+        "200": {description: Preview}
+
+  /v1/splits/run-now:
+    post:
+      tags: [Money]
+      summary: Split unallocated salary now.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: Run}
+
+  /v1/splits/history:
+    get:
+      tags: [Money]
+      summary: Split run history.
+      responses:
+        "200": {description: Runs}
+
+  /v1/splits/history/{id}:
+    get:
+      tags: [Money]
+      summary: Split run detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Run}
+
+  /v1/admin/auth/login:
+    post:
+      tags: [Admin]
+      security: []
+      summary: Admin login.
+      responses:
+        "200": {description: Tokens}
+
+  /v1/admin/auth/forgot-password:
+    post:
+      tags: [Admin]
+      security: []
+      summary: Request an admin password reset.
+      responses:
+        "200": {description: Sent}
+
+  /v1/admin/auth/reset-password:
+    post:
+      tags: [Admin]
+      security: []
+      summary: Reset an admin password.
+      responses:
+        "200": {description: Reset}
+
+  /v1/admin/profile:
+    get:
+      tags: [Admin]
+      summary: Admin profile.
+      responses:
+        "200": {description: Profile}
+    patch:
+      tags: [Admin]
+      summary: Update admin profile.
+      responses:
+        "200": {description: Updated}
+
+  /v1/admin/password:
+    patch:
+      tags: [Admin]
+      summary: Change admin password.
+      responses:
+        "200": {description: Changed}
+
+  /v1/admin/overview:
+    get:
+      tags: [Admin]
+      summary: Admin overview counts.
+      responses:
+        "200": {description: Overview}
+
+  /v1/admin/users:
+    get:
+      tags: [Admin]
+      summary: List customers.
+      responses:
+        "200": {description: Users}
+
+  /v1/admin/users/{id}:
+    get:
+      tags: [Admin]
+      summary: Customer detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: User}
+
+  /v1/admin/transactions:
+    get:
+      tags: [Admin]
+      summary: List transactions.
+      responses:
+        "200": {description: Transactions}
+
+  /v1/admin/transactions/{id}:
+    get:
+      tags: [Admin]
+      summary: Transaction detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Transaction}
+
+  /v1/admin/pay-ins:
+    post:
+      tags: [Admin]
+      summary: Create a pay-in for an eligible user.
+      responses:
+        "201": {description: Created}
+    get:
+      tags: [Admin]
+      summary: List pay-ins.
+      responses:
+        "200": {description: Pay-ins}
+
+  /v1/admin/runs:
+    get:
+      tags: [Admin]
+      summary: List split runs.
+      responses:
+        "200": {description: Runs}
+
+  /v1/admin/runs/{id}:
+    get:
+      tags: [Admin]
+      summary: Split run detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Run}
+
+  /v1/admin/reconciliation:
+    get:
+      tags: [Admin]
+      summary: Reconciliation report.
+      responses:
+        "200": {description: Report}
+
+  /v1/admin/jobs/dead:
+    get:
+      tags: [Admin]
+      summary: Dead jobs.
+      responses:
+        "200": {description: Jobs}
+
+
 components:
   securitySchemes:
     bearerAuth:

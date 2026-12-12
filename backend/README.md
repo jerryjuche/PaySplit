@@ -87,3 +87,17 @@ machine, never on Render.
 - A database trigger rejects an unbalanced transaction and an overdraft.
 - Salary payments are unique by provider reference, so a webhook retry cannot
   split the same salary twice.
+## Route groups
+
+- Auth and profile: register, login, refresh, logout, me.
+- KYC: initiate, callback, verify.
+- Account: virtual account, banks, beneficiaries.
+- Wallets: list, create, get, update, delete, move-to-salary, fund.
+- Rules: list, replace, add, get, update, delete, activate, pause, resume.
+- Money: balance, statement, salary payments, split runs, run-now preview and execution, history.
+- Dashboard and transactions: dashboard, list, detail, PDF receipt.
+- Statements: CSV or PDF export.
+- Admin: login, profile, password, overview, users, transactions, pay-ins, runs, reconciliation, dead jobs.
+- Webhooks: Paystack, Dojah, HePaid.
+
+Full request and response shapes: `/docs` or `/openapi.yaml`.
