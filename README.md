@@ -47,6 +47,16 @@ go test -race ./...
 
 The core tests need no database. Set `TEST_DATABASE_URL` to run the integration tests.
 
+## Project structure
+
+```
+backend/
+  cmd/api          entry point and wiring
+  internal/        handlers, store, core, providers, worker
+  migrations/      embedded SQL migrations
+  docs/            OpenAPI specification
+```
+
 ## API docs
 
 - Interactive docs: `/docs`
