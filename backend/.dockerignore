@@ -1,0 +1,8 @@
+# Never put the real .env in the image. It is copied only when listed here.
+.env
+.env.*
+!.env.example
+bin/
+tmp/
+*.test
+*.out

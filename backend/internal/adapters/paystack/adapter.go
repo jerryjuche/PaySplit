@@ -1,0 +1,344 @@
+// Package paystack talks to the Paystack payments API.
+// Money is always int64 kobo. Uses HMAC-SHA512 webhook signatures.
+package paystack
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha512"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Client is a small, typed Paystack API client.
+type Client struct {
+	baseURL string
+	secret  string
+	hmacKey string
+	http    *http.Client
+}
+
+// New builds a client. baseURL must not end in /v1; paths add it.
+func New(baseURL, secret, hmacKey string) *Client {
+	return &Client{
+		baseURL: strings.TrimRight(baseURL, "/"),
+		secret:  secret,
+		hmacKey: hmacKey,
+		http:    &http.Client{Timeout: 20 * time.Second},
+	}
+}
+
+// APIError is a provider error with its code.
+type APIError struct {
+	Status  int
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("paystack: %d %s: %s", e.Status, e.Code, e.Message)
+}
+
+// IsCode reports a provider error code.
+func IsCode(err error, code string) bool {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.Code == code
+	}
+	return false
+}
+
+type envelope struct {
+	Success bool            `json:"status"`
+	Data    json.RawMessage `json:"data"`
+	Error   *APIError       `json:"error"`
+}
+
+// do makes an HTTP request and decodes the response.
+func (c *Client) do(ctx context.Context, method, path, idempotencyKey string, in any, out any) error {
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.secret)
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
+
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("paystack: request: %w", err)
+	}
+	defer res.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+
+	if res.StatusCode >= 300 {
+		apiErr := &APIError{Status: res.StatusCode, Code: "http_error", Message: strings.TrimSpace(string(raw))}
+		var env envelope
+		if json.Unmarshal(raw, &env) == nil && env.Error != nil {
+			apiErr.Code, apiErr.Message = env.Error.Code, env.Error.Message
+		}
+		return apiErr
+	}
+
+	if out == nil {
+		return nil
+	}
+
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return fmt.Errorf("paystack: decode: %w", err)
+	}
+	if !env.Success && env.Error != nil {
+		env.Error.Status = res.StatusCode
+		return env.Error
+	}
+	if len(env.Data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(env.Data, out)
+}
+
+// VerifyWebhookSignature checks the Paystack webhook signature.
+// Paystack sends: x-paystack-signature = HMAC-SHA512(secret, raw_body)
+func VerifyWebhookSignature(secret, rawBody string, signatureHeader string) bool {
+	if signatureHeader == "" {
+		return false
+	}
+	// Signature format: "v1=<hex_hmac>"
+	parts := strings.SplitN(signatureHeader, "=", 2)
+	if len(parts) != 2 || parts[0] != "v1" {
+		return false
+	}
+	sigHex := parts[1]
+
+	mac := hmac.New(sha512.New, []byte(secret))
+	mac.Write([]byte(rawBody))
+	expected := hex.EncodeToString(mac.Sum(nil))
+
+	return hmac.Equal([]byte(expected), []byte(sigHex))
+}
+
+// --- Types ---
+
+// CreateVirtualAccountInput holds customer details for dedicated account.
+type CreateVirtualAccountInput struct {
+	CustomerRef string
+	FirstName   string
+	LastName    string
+	Email       string
+	Phone       string
+}
+
+// VirtualAccount is the Paystack result for dedicated account.
+type VirtualAccount struct {
+	Reference     string `json:"reference"`
+	AccountNumber string `json:"account_number"`
+	AccountName   string `json:"account_name"`
+	BankName      string `json:"bank_name"`
+}
+
+// CreateCustomer creates a customer in Paystack.
+func (c *Client) CreateCustomer(ctx context.Context, in CreateVirtualAccountInput) (string, error) {
+	type customerPayload struct {
+		Reference string `json:"reference"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+		Email     string `json:"email"`
+		Phone     string `json:"phone"`
+	}
+	payload := customerPayload{
+		Reference: in.CustomerRef,
+		FirstName: in.FirstName,
+		LastName:  in.LastName,
+		Email:     in.Email,
+		Phone:     in.Phone,
+	}
+
+	var out struct {
+		Data struct {
+			CustomerCode string `json:"customer_code"`
+		} `json:"data"`
+	}
+
+	err := c.do(ctx, http.MethodPost, "/customer", "cust-"+in.CustomerRef, payload, &out)
+	if err != nil {
+		return "", err
+	}
+	return out.Data.CustomerCode, nil
+}
+
+// CreateDedicatedAccount creates a dedicated virtual account for a customer.
+func (c *Client) CreateDedicatedAccount(ctx context.Context, customerCode string, preferredBank string) (VirtualAccount, error) {
+	payload := map[string]any{
+		"customer":     customerCode,
+		"preferred_bank": preferredBank,
+	}
+
+	var out VirtualAccount
+	err := c.do(ctx, http.MethodPost, "/dedicated-account", "va-"+customerCode, payload, &out)
+	if err != nil {
+		return VirtualAccount{}, err
+	}
+	return out, nil
+}
+
+// InitializeCheckoutInput holds the checkout parameters.
+type InitializeCheckoutInput struct {
+	AmountKobo   int64
+	Email        string
+	CustomerCode string
+	CallbackURL  string
+}
+
+// InitializeCheckoutResult holds the checkout result.
+type InitializeCheckoutResult struct {
+	AuthorizationURL string `json:"authorization_url"`
+	AccessCode       string `json:"access_code"`
+	Reference        string `json:"reference"`
+}
+
+// InitializeCheckout starts a payment checkout.
+func (c *Client) InitializeCheckout(ctx context.Context, in InitializeCheckoutInput) (InitializeCheckoutResult, error) {
+	payload := map[string]any{
+		"amount":      in.AmountKobo,
+		"email":       in.Email,
+		"customer":    in.CustomerCode,
+		"callback_url": in.CallbackURL,
+	}
+
+	var out InitializeCheckoutResult
+	err := c.do(ctx, http.MethodPost, "/transaction/initialize", "chk-"+fmt.Sprintf("%d", in.AmountKobo), payload, &out)
+	if err != nil {
+		return InitializeCheckoutResult{}, err
+	}
+	return out, nil
+}
+
+// VerifyTransactionInput holds the transaction reference.
+type VerifyTransactionInput struct {
+	Reference string
+}
+
+// VerifyTransactionResult holds verification result.
+type VerifyTransactionResult struct {
+	Status     string `json:"status"`
+	Amount     int64  `json:"amount"`
+	Currency   string `json:"currency"`
+	PaidAt     string `json:"paid_at"`
+}
+
+// VerifyTransaction checks a transaction status.
+func (c *Client) VerifyTransaction(ctx context.Context, in VerifyTransactionInput) (VerifyTransactionResult, error) {
+	var out VerifyTransactionResult
+	err := c.do(ctx, http.MethodGet, "/transaction/verify/"+in.Reference, "", nil, &out)
+	if err != nil {
+		return VerifyTransactionResult{}, err
+	}
+	return out, nil
+}
+
+// CreateTransferRecipientInput creates a transfer recipient.
+type CreateTransferRecipientInput struct {
+	BeneficiaryName string
+	BankCode        string
+	AccountNumber   string
+	Currency        string
+}
+
+// CreateTransferRecipientResult holds the recipient result.
+type CreateTransferRecipientResult struct {
+	Reference   string `json:"reference"`
+	Currency    string `json:"currency"`
+	BankCode    string `json:"bank_code"`
+	AccountName string `json:"account_name"`
+}
+
+// CreateTransferRecipient creates a transfer recipient (RCP_... code).
+func (c *Client) CreateTransferRecipient(ctx context.Context, in CreateTransferRecipientInput) (CreateTransferRecipientResult, error) {
+	payload := map[string]any{
+		"beneficiary_name": in.BeneficiaryName,
+		"bank_code":        in.BankCode,
+		"account_number":   in.AccountNumber,
+		"currency":         in.Currency,
+	}
+
+	var out CreateTransferRecipientResult
+	err := c.do(ctx, http.MethodPost, "/transferrecipient", "recip-"+in.BeneficiaryName+in.BankCode, payload, &out)
+	if err != nil {
+		return CreateTransferRecipientResult{}, err
+	}
+	return out, nil
+}
+
+// TransferInput is one payout.
+type TransferInput struct {
+	Reference      string
+	AmountKobo     int64
+	RecipientCode  string
+	BeneficiaryName string
+}
+
+// Transfer is the provider result.
+type Transfer struct {
+	ID            string `json:"id"`
+	Reference     string `json:"reference"`
+	Status        string `json:"status"`
+	FailureReason string `json:"failure_reason"`
+}
+
+// CreateTransfer sends money out. Uses recipient code for idempotency reference.
+func (c *Client) CreateTransfer(ctx context.Context, in TransferInput) (Transfer, error) {
+	payload := map[string]any{
+		"reference":      in.Reference,
+		"amount":         in.AmountKobo,
+		"recipient":      in.RecipientCode,
+		"beneficiary_name": in.BeneficiaryName,
+	}
+
+	var out Transfer
+	err := c.do(ctx, http.MethodPost, "/transfer", in.Reference, payload, &out)
+	if err != nil {
+		return Transfer{}, err
+	}
+	return out, nil
+}
+
+// TransferVerifyResult holds transfer verification result.
+type TransferVerifyResult struct {
+	Status     string `json:"status"`
+	Amount     int64  `json:"amount"`
+	Currency   string `json:"currency"`
+}
+
+// VerifyTransfer checks a transfer status by reference.
+func (c *Client) VerifyTransfer(ctx context.Context, reference string) (TransferVerifyResult, error) {
+	var out TransferVerifyResult
+	err := c.do(ctx, http.MethodGet, "/transfer/verify/"+reference, "", nil, &out)
+	if err != nil {
+		return TransferVerifyResult{}, err
+	}
+	return out, nil
+}
