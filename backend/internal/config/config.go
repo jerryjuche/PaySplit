@@ -1,0 +1,148 @@
+// Package config reads and checks environment variables.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+// Config is the whole runtime configuration.
+type Config struct {
+	AppEnv      string
+	AppBaseURL  string
+	Port        string
+	DatabaseURL string
+	JWTSecret   string
+	RefreshSalt string
+	KYCProvider string // "dojah" or "fake"
+	CORSOrigins []string
+
+	Dojah  Dojah
+	HePaid HePaid
+	Email  Email
+}
+
+type Dojah struct {
+	AppID         string
+	SecretKey     string
+	PublicKey     string
+	BaseURL       string
+	WebhookSecret string
+}
+
+type HePaid struct {
+	SecretKey     string
+	BaseURL       string
+	WebhookSecret string
+}
+
+type Email struct {
+	APIToken string
+	From     string
+	FromName string
+}
+
+// Load reads the environment. A missing database is allowed so the service can
+// boot and report its state; money endpoints return 503 until it is set.
+func Load() (Config, error) {
+	c := Config{
+		AppEnv:      env("APP_ENV", "development"),
+		AppBaseURL:  strings.TrimRight(env("APP_BASE_URL", "http://localhost:8080"), "/"),
+		Port:        env("PORT", "8080"),
+		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		JWTSecret:   os.Getenv("JWT_SECRET"),
+		RefreshSalt: os.Getenv("REFRESH_TOKEN_PEPPER"),
+		KYCProvider: strings.ToLower(env("KYC_PROVIDER", "dojah")),
+		CORSOrigins: splitList(env("CORS_ORIGINS", "http://localhost:3000")),
+		Dojah: Dojah{
+			AppID:         os.Getenv("DOJAH_APP_ID"),
+			SecretKey:     os.Getenv("DOJAH_SECRET_KEY"),
+			PublicKey:     os.Getenv("DOJAH_PUBLIC_KEY"),
+			BaseURL:       strings.TrimRight(env("DOJAH_BASE_URL", "https://sandbox.dojah.io"), "/"),
+			WebhookSecret: os.Getenv("DOJAH_WEBHOOK_SECRET"),
+		},
+		HePaid: HePaid{
+			SecretKey:     os.Getenv("HEPAID_SECRET_KEY"),
+			BaseURL:       strings.TrimRight(env("HEPAID_BASE_URL", ""), "/"),
+			WebhookSecret: os.Getenv("HEPAID_WEBHOOK_SECRET"),
+		},
+		Email: Email{
+			APIToken: os.Getenv("EMAIL_API_TOKEN"),
+			From:     os.Getenv("EMAIL_FROM"),
+			FromName: env("EMAIL_FROM_NAME", "PaySplit"),
+		},
+	}
+
+	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+
+	return c, nil
+}
+
+func (c Config) validate() error {
+	var problems []string
+
+	if len(c.JWTSecret) < 32 {
+		problems = append(problems, "JWT_SECRET must be at least 32 characters")
+	}
+	if len(c.RefreshSalt) < 32 {
+		problems = append(problems, "REFRESH_TOKEN_PEPPER must be at least 32 characters")
+	}
+	if c.Port == "" {
+		problems = append(problems, "PORT must not be empty")
+	}
+	if c.KYCProvider != "dojah" && c.KYCProvider != "fake" {
+		problems = append(problems, `KYC_PROVIDER must be "dojah" or "fake"`)
+	}
+
+	if len(problems) > 0 {
+		return errors.New("config: " + strings.Join(problems, "; "))
+	}
+
+	return nil
+}
+
+// IsProduction tells the HTTP layer to use strict cookies and no test helpers.
+func (c Config) IsProduction() bool { return c.AppEnv == "production" }
+
+// DatabaseReady reports if the database URL is set.
+func (c Config) DatabaseReady() bool { return c.DatabaseURL != "" }
+
+// ValidateForMoney is a last check before provider calls.
+func (c Config) ValidateForMoney() error {
+	var problems []string
+	if c.HePaid.SecretKey == "" {
+		problems = append(problems, "HEPAID_SECRET_KEY is not set")
+	}
+	if c.HePaid.BaseURL == "" {
+		problems = append(problems, "HEPAID_BASE_URL is not set")
+	}
+	if c.KYCProvider == "dojah" && (c.Dojah.AppID == "" || c.Dojah.SecretKey == "") {
+		problems = append(problems, "DOJAH_APP_ID and DOJAH_SECRET_KEY are needed for KYC")
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("config: %s", strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+func env(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func splitList(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
