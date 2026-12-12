@@ -19,9 +19,10 @@ type Config struct {
 	KYCProvider string // "dojah" or "fake"
 	CORSOrigins []string
 
-	Dojah  Dojah
-	HePaid HePaid
-	Email  Email
+	Dojah    Dojah
+	HePaid   HePaid
+	Paystack Paystack
+	Email    Email
 }
 
 type Dojah struct {
@@ -36,6 +37,12 @@ type HePaid struct {
 	SecretKey     string
 	BaseURL       string
 	WebhookSecret string
+}
+
+type Paystack struct {
+	SecretKey string
+	PublicKey string
+	BaseURL   string
 }
 
 type Email struct {
@@ -67,6 +74,11 @@ func Load() (Config, error) {
 			SecretKey:     os.Getenv("HEPAID_SECRET_KEY"),
 			BaseURL:       strings.TrimRight(env("HEPAID_BASE_URL", ""), "/"),
 			WebhookSecret: os.Getenv("HEPAID_WEBHOOK_SECRET"),
+		},
+		Paystack: Paystack{
+			SecretKey: os.Getenv("PAYSTACK_SECRET_KEY"),
+			PublicKey: os.Getenv("PAYSTACK_PUBLIC_KEY"),
+			BaseURL:   strings.TrimRight(env("PAYSTACK_BASE_URL", "https://api.paystack.co"), "/"),
 		},
 		Email: Email{
 			APIToken: os.Getenv("EMAIL_API_TOKEN"),

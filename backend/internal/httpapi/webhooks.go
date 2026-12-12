@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
@@ -248,6 +249,159 @@ func (a *API) dojahWebhook(w http.ResponseWriter, r *http.Request) {
 func hashBody(body []byte) string {
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:])
+}
+
+// paystackWebhook handles Paystack events.
+func (a *API) paystackWebhook(w http.ResponseWriter, r *http.Request) {
+	if a.db == nil {
+		writeError(w, http.StatusServiceUnavailable, "database_unconfigured", "DATABASE_URL is not set.")
+		return
+	}
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "Cannot read the body.")
+		return
+	}
+
+	secret := a.cfg.Paystack.SecretKey
+	if secret == "" {
+		if a.cfg.IsProduction() {
+			writeError(w, http.StatusServiceUnavailable, "webhook_unconfigured", "The Paystack secret key is not set.")
+			return
+		}
+	} else {
+		if !paystack.VerifyWebhookSignature(secret, string(body), r.Header.Get("x-paystack-signature")) {
+			writeError(w, http.StatusUnauthorized, "bad_signature", "Signature check failed.")
+			return
+		}
+	}
+
+	type paystackEvent struct {
+		Event string `json:"event"`
+		Data  struct {
+			ID        int64  `json:"id"`
+			Reference string `json:"reference"`
+			Amount    int64  `json:"amount"`
+			Channel   string `json:"channel"`
+			Customer  struct {
+				CustomerCode string `json:"customer_code"`
+			} `json:"customer"`
+		} `json:"data"`
+	}
+
+	var event paystackEvent
+	if err := json.Unmarshal(body, &event); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "The body is not JSON.")
+		return
+	}
+
+	eventID := firstNonEmpty(event.Data.Reference, fmt.Sprintf("%d", event.Data.ID))
+	if eventID == "" {
+		eventID = hashBody(body)
+	}
+
+	fresh, err := a.db.BeginWebhook(r.Context(), "paystack", eventID, body)
+	if err != nil {
+		a.fail(w, "record webhook", err)
+		return
+	}
+	if !fresh {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "duplicate_ignored"})
+		return
+	}
+
+	if err := a.handlePaystackEvent(r, event); err != nil {
+		a.log.Error("paystack event failed", "id", eventID, "type", event.Event, "error", err)
+		writeError(w, http.StatusInternalServerError, "event_failed", "The event could not be processed.")
+		return
+	}
+
+	if err := a.db.MarkWebhookProcessed(r.Context(), "paystack", eventID); err != nil {
+		a.log.Error("mark webhook processed", "id", eventID, "error", err)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "processed"})
+}
+
+func (a *API) handlePaystackEvent(r *http.Request, event struct {
+	Event string `json:"event"`
+	Data  struct {
+		ID        int64  `json:"id"`
+		Reference string `json:"reference"`
+		Amount    int64  `json:"amount"`
+		Channel   string `json:"channel"`
+		Customer  struct {
+			CustomerCode string `json:"customer_code"`
+		} `json:"customer"`
+	} `json:"data"`
+}) error {
+	switch event.Event {
+	case "charge.success":
+		if event.Data.Channel == "dedicated_nuban" {
+			return a.handlePaystackSalaryCredit(r, event)
+		}
+		return nil
+	case "transfer.success", "transfer.failed", "transfer.reversed":
+		status := "succeeded"
+		if event.Event == "transfer.failed" {
+			status = "failed"
+		} else if event.Event == "transfer.reversed" {
+			status = "reversed"
+		}
+		return a.db.SettleTransferByRef(r.Context(), event.Data.Reference, status, "")
+	default:
+		a.log.Info("paystack event ignored", "type", event.Event)
+		return nil
+	}
+}
+
+func (a *API) handlePaystackSalaryCredit(r *http.Request, event struct {
+	Event string `json:"event"`
+	Data  struct {
+		ID        int64  `json:"id"`
+		Reference string `json:"reference"`
+		Amount    int64  `json:"amount"`
+		Channel   string `json:"channel"`
+		Customer  struct {
+			CustomerCode string `json:"customer_code"`
+		} `json:"customer"`
+	} `json:"data"`
+}) error {
+	if event.Data.Amount <= 0 {
+		return errors.New("webhook: amount must be positive")
+	}
+	if event.Data.Customer.CustomerCode == "" {
+		return errors.New("webhook: no customer code")
+	}
+
+	// Find user by customer code (stored in virtual_accounts)
+	va, err := a.db.VirtualAccountByCustomerCode(r.Context(), "paystack", event.Data.Customer.CustomerCode)
+	if errors.Is(err, store.ErrNotFound) {
+		return errors.New("webhook: unknown customer " + event.Data.Customer.CustomerCode)
+	}
+	if err != nil {
+		return err
+	}
+
+	run, err := a.db.ProcessSalary(r.Context(), store.SalaryInput{
+		UserID:           va.UserID,
+		VirtualAccountID: va.ID,
+		Provider:         "paystack",
+		ProviderRef:      event.Data.Reference,
+		AmountKobo:       event.Data.Amount,
+		SenderName:       "Paystack customer",
+	})
+	if errors.Is(err, store.ErrDuplicate) {
+		a.log.Info("salary already processed", "reference", event.Data.Reference)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	a.log.Info("salary split", "run", run.ID, "amount_kobo", run.TotalKobo, "allocations", len(run.Allocations))
+	return nil
 }
 
 func firstNonEmpty(values ...string) string {

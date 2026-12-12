@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jerryjuche/paysplit/backend/internal/config"
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/mailer"
@@ -39,14 +40,15 @@ type API struct {
 	cfg    config.Config
 	db     *store.Store
 	hepaid *hepaid.Client
+	paystack *paystack.Client
 	kyc    Verifier
 	mail   *mailer.Client
 	log    *slog.Logger
 }
 
 // New wires the API.
-func New(cfg config.Config, db *store.Store, hp *hepaid.Client, kyc Verifier, mail *mailer.Client, log *slog.Logger) *API {
-	return &API{cfg: cfg, db: db, hepaid: hp, kyc: kyc, mail: mail, log: log}
+func New(cfg config.Config, db *store.Store, hp *hepaid.Client, ps *paystack.Client, kyc Verifier, mail *mailer.Client, log *slog.Logger) *API {
+	return &API{cfg: cfg, db: db, hepaid: hp, paystack: ps, kyc: kyc, mail: mail, log: log}
 }
 
 type ctxKey string
@@ -82,6 +84,7 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("GET /v1/split-runs/{id}", a.requireAuth(a.requireDB(http.HandlerFunc(a.splitRun))))
 
 	mux.HandleFunc("POST /v1/webhooks/hepaid", a.hepaidWebhook)
+	mux.HandleFunc("POST /v1/webhooks/paystack", a.paystackWebhook)
 	mux.HandleFunc("POST /v1/webhooks/dojah", a.dojahWebhook)
 
 	return a.recoverer(a.cors(a.logRequests(mux)))

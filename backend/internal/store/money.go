@@ -52,6 +52,13 @@ func (s *Store) VirtualAccountByNumber(ctx context.Context, provider, number str
 		FROM virtual_accounts WHERE provider = $1 AND account_number = $2`, provider, number))
 }
 
+// VirtualAccountByCustomerCode finds the account by Paystack customer code.
+func (s *Store) VirtualAccountByCustomerCode(ctx context.Context, provider, customerCode string) (VirtualAccount, error) {
+	return s.scanVirtualAccount(s.pool.QueryRow(ctx, `
+		SELECT id::text, user_id::text, provider, COALESCE(provider_ref, ''), account_number, account_name, bank_name, status, created_at
+		FROM virtual_accounts WHERE provider = $1 AND provider_ref = $2`, provider, customerCode))
+}
+
 func (s *Store) scanVirtualAccount(row rowScanner) (VirtualAccount, error) {
 	var va VirtualAccount
 	err := row.Scan(&va.ID, &va.UserID, &va.Provider, &va.ProviderRef, &va.AccountNumber,

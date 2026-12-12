@@ -13,6 +13,7 @@ import (
 
 	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/httpapi"
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/mailer"
@@ -47,13 +48,15 @@ func main() {
 
 	hp := hepaid.New(cfg.HePaid.BaseURL, cfg.HePaid.SecretKey)
 
+	ps := paystack.New(cfg.Paystack.BaseURL, cfg.Paystack.SecretKey, cfg.Paystack.PublicKey)
+
 	var verifier httpapi.Verifier = dojah.New(cfg.Dojah.BaseURL, cfg.Dojah.AppID, cfg.Dojah.SecretKey)
 	if cfg.KYCProvider == "fake" {
 		verifier = httpapi.FakeVerifier{}
 	}
 
 	mail := mailer.New(cfg.Email.APIToken, cfg.Email.From, cfg.Email.FromName)
-	api := httpapi.New(cfg, db, hp, verifier, mail, log)
+	api := httpapi.New(cfg, db, hp, ps, verifier, mail, log)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
