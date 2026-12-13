@@ -200,7 +200,7 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 			return RunNowResult{}, err
 		}
 
-		reference := runID + ":" + allocID
+		reference := transferReference(allocID)
 		if item.Destination == "save" {
 			account := SavingsAccount(userID)
 			if item.WalletID != "" {
@@ -243,10 +243,10 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO transfers (split_run_id, allocation_id, user_id, idempotency_ref, provider,
-				amount_kobo, account_number, bank_code, account_name)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 'paystack', $5, $6, $7, NULLIF($8, ''))`,
+				amount_kobo, account_number, bank_code, account_name, recipient_code, source_account)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 'paystack', $5, $6, $7, NULLIF($8, ''), $9, $10)`,
 			runID, allocID, userID, reference, item.AmountKobo,
-			item.AccountNumber, item.BankCode, accountName); err != nil {
+			item.AccountNumber, item.BankCode, accountName, recipientCode, salaryAccount); err != nil {
 			return RunNowResult{}, err
 		}
 

@@ -57,8 +57,26 @@ func IsCode(err error, code string) bool {
 
 type envelope struct {
 	Success bool            `json:"status"`
+	Message string          `json:"message"`
+	Code    json.RawMessage `json:"code"`
+	Type    string          `json:"type"`
 	Data    json.RawMessage `json:"data"`
-	Error   *APIError       `json:"error"`
+}
+
+// decodeCode accepts both string and numeric provider codes.
+func decodeCode(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var n json.Number
+	if json.Unmarshal(raw, &n) == nil {
+		return n.String()
+	}
+	return ""
 }
 
 // do makes an HTTP request and decodes the response.
@@ -95,10 +113,14 @@ func (c *Client) do(ctx context.Context, method, path, idempotencyKey string, in
 	}
 
 	if res.StatusCode >= 300 {
-		apiErr := &APIError{Status: res.StatusCode, Code: "http_error", Message: strings.TrimSpace(string(raw))}
 		var env envelope
-		if json.Unmarshal(raw, &env) == nil && env.Error != nil {
-			apiErr.Code, apiErr.Message = env.Error.Code, env.Error.Message
+		_ = json.Unmarshal(raw, &env)
+		apiErr := &APIError{Status: res.StatusCode, Code: decodeCode(env.Code), Message: env.Message}
+		if apiErr.Code == "" {
+			apiErr.Code = "http_error"
+		}
+		if apiErr.Message == "" {
+			apiErr.Message = strings.TrimSpace(string(raw))
 		}
 		return apiErr
 	}
@@ -111,9 +133,15 @@ func (c *Client) do(ctx context.Context, method, path, idempotencyKey string, in
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return fmt.Errorf("paystack: decode: %w", err)
 	}
-	if !env.Success && env.Error != nil {
-		env.Error.Status = res.StatusCode
-		return env.Error
+	if !env.Success {
+		apiErr := &APIError{Status: res.StatusCode, Code: decodeCode(env.Code), Message: env.Message}
+		if apiErr.Code == "" {
+			apiErr.Code = "api_error"
+		}
+		if apiErr.Message == "" {
+			apiErr.Message = "paystack request failed"
+		}
+		return apiErr
 	}
 	if len(env.Data) == 0 {
 		return nil
@@ -122,17 +150,12 @@ func (c *Client) do(ctx context.Context, method, path, idempotencyKey string, in
 }
 
 // VerifyWebhookSignature checks the Paystack webhook signature.
-// Paystack sends: x-paystack-signature = HMAC-SHA512(secret, raw_body)
+// Paystack sends x-paystack-signature = lowercase hex HMAC-SHA512(secret, raw_body).
 func VerifyWebhookSignature(secret, rawBody string, signatureHeader string) bool {
-	if signatureHeader == "" {
+	sigHex := strings.ToLower(strings.TrimSpace(signatureHeader))
+	if secret == "" || sigHex == "" {
 		return false
 	}
-	// Signature format: "v1=<hex_hmac>"
-	parts := strings.SplitN(signatureHeader, "=", 2)
-	if len(parts) != 2 || parts[0] != "v1" {
-		return false
-	}
-	sigHex := parts[1]
 
 	mac := hmac.New(sha512.New, []byte(secret))
 	mac.Write([]byte(rawBody))
@@ -152,12 +175,37 @@ type CreateVirtualAccountInput struct {
 	Phone       string
 }
 
-// VirtualAccount is the Paystack result for dedicated account.
+// VirtualAccount is the Paystack result for a dedicated account.
 type VirtualAccount struct {
-	Reference     string `json:"reference"`
-	AccountNumber string `json:"account_number"`
-	AccountName   string `json:"account_name"`
-	BankName      string `json:"bank_name"`
+	ID            string
+	AccountNumber string
+	AccountName   string
+	BankName      string
+	CustomerCode  string
+}
+
+// UnmarshalJSON reads Paystack's nested bank/customer shape.
+func (v *VirtualAccount) UnmarshalJSON(raw []byte) error {
+	var out struct {
+		ID            string `json:"id"`
+		AccountNumber string `json:"account_number"`
+		AccountName   string `json:"account_name"`
+		Bank          struct {
+			Name string `json:"name"`
+		} `json:"bank"`
+		Customer struct {
+			CustomerCode string `json:"customer_code"`
+		} `json:"customer"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err
+	}
+	v.ID = out.ID
+	v.AccountNumber = out.AccountNumber
+	v.AccountName = out.AccountName
+	v.BankName = out.Bank.Name
+	v.CustomerCode = out.Customer.CustomerCode
+	return nil
 }
 
 // CreateCustomer creates a customer in Paystack.
@@ -198,7 +246,7 @@ func (c *Client) CreateDedicatedAccount(ctx context.Context, customerCode string
 	}
 
 	var out VirtualAccount
-	err := c.do(ctx, http.MethodPost, "/dedicated-account", "va-"+customerCode, payload, &out)
+	err := c.do(ctx, http.MethodPost, "/dedicated-account", "", payload, &out)
 	if err != nil {
 		return VirtualAccount{}, err
 	}
@@ -211,6 +259,7 @@ type InitializeCheckoutInput struct {
 	Email        string
 	CustomerCode string
 	CallbackURL  string
+	Reference    string
 }
 
 // InitializeCheckoutResult holds the checkout result.
@@ -225,12 +274,17 @@ func (c *Client) InitializeCheckout(ctx context.Context, in InitializeCheckoutIn
 	payload := map[string]any{
 		"amount":       in.AmountKobo,
 		"email":        in.Email,
-		"customer":     in.CustomerCode,
 		"callback_url": in.CallbackURL,
+	}
+	if in.CustomerCode != "" {
+		payload["customer"] = in.CustomerCode
+	}
+	if in.Reference != "" {
+		payload["reference"] = in.Reference
 	}
 
 	var out InitializeCheckoutResult
-	err := c.do(ctx, http.MethodPost, "/transaction/initialize", "chk-"+fmt.Sprintf("%d", in.AmountKobo), payload, &out)
+	err := c.do(ctx, http.MethodPost, "/transaction/initialize", in.Reference, payload, &out)
 	if err != nil {
 		return InitializeCheckoutResult{}, err
 	}
@@ -302,7 +356,7 @@ func (c *Client) CreateTransferRecipient(ctx context.Context, in CreateTransferR
 	}
 
 	var out CreateTransferRecipientResult
-	err := c.do(ctx, http.MethodPost, "/transferrecipient", "recip-"+in.BeneficiaryName+in.BankCode, payload, &out)
+	err := c.do(ctx, http.MethodPost, "/transferrecipient", "", payload, &out)
 	if err != nil {
 		return CreateTransferRecipientResult{}, err
 	}
@@ -319,19 +373,19 @@ type TransferInput struct {
 
 // Transfer is the provider result.
 type Transfer struct {
-	ID            string `json:"id"`
+	ID            int64  `json:"id"`
 	Reference     string `json:"reference"`
 	Status        string `json:"status"`
 	FailureReason string `json:"failure_reason"`
 }
 
-// CreateTransfer sends money out. Uses recipient code for idempotency reference.
+// CreateTransfer sends money out. The reference is the idempotency key.
 func (c *Client) CreateTransfer(ctx context.Context, in TransferInput) (Transfer, error) {
 	payload := map[string]any{
-		"reference":        in.Reference,
-		"amount":           in.AmountKobo,
-		"recipient":        in.RecipientCode,
-		"beneficiary_name": in.BeneficiaryName,
+		"source":    "balance",
+		"reference": in.Reference,
+		"amount":    in.AmountKobo,
+		"recipient": in.RecipientCode,
 	}
 
 	var out Transfer

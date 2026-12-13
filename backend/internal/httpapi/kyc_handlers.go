@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
 
@@ -172,36 +171,14 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 
 // provisionSalaryAccount creates the virtual account after KYC passes.
 func (a *API) provisionSalaryAccount(ctx context.Context, user store.User) {
-	if a.hepaid == nil || a.cfg.ValidateForMoney() != nil {
+	if a.cfg.ValidateForMoney() != nil {
 		return
 	}
 	if _, err := a.db.VirtualAccountByUser(ctx, user.ID); err == nil {
 		return
 	}
 
-	firstName, lastName := splitName(user.FullName)
-	created, err := a.hepaid.CreateVirtualAccount(ctx, hepaid.CreateVirtualAccountInput{
-		CustomerRef: user.ID,
-		FirstName:   firstName,
-		LastName:    lastName,
-		Email:       user.Email,
-		Phone:       user.Phone,
-	})
-	if err != nil {
+	if _, err := a.ensureVirtualAccount(ctx, user); err != nil {
 		a.log.Warn("provision salary account", "user", user.ID, "error", err)
-		return
-	}
-
-	_, err = a.db.SaveVirtualAccount(ctx, store.VirtualAccount{
-		UserID:        user.ID,
-		Provider:      "hepaid",
-		ProviderRef:   created.Reference,
-		AccountNumber: created.AccountNumber,
-		AccountName:   created.AccountName,
-		BankName:      created.BankName,
-		Status:        "active",
-	})
-	if err != nil && !errors.Is(err, store.ErrDuplicate) {
-		a.log.Warn("save salary account", "user", user.ID, "error", err)
 	}
 }

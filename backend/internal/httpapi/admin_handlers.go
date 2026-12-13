@@ -389,9 +389,10 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := a.paystack.InitializeCheckout(r.Context(), paystack.InitializeCheckoutInput{
-		AmountKobo: req.AmountKobo,
-		Email:      user.Email,
+		AmountKobo:  req.AmountKobo,
+		Email:       user.Email,
 		CallbackURL: a.cfg.AppBaseURL + "/paystack/callback",
+		Reference:   intent.Reference,
 	})
 	if err != nil {
 		a.log.Warn("initialize checkout", "error", err)

@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jerryjuche/paysplit/backend/internal/core/splitter"
@@ -41,7 +43,7 @@ func (s *Store) SaveVirtualAccount(ctx context.Context, va VirtualAccount) (Virt
 func (s *Store) VirtualAccountByUser(ctx context.Context, userID string) (VirtualAccount, error) {
 	return s.scanVirtualAccount(s.pool.QueryRow(ctx, `
 		SELECT id::text, user_id::text, provider, COALESCE(provider_ref, ''), account_number, account_name, bank_name, status, created_at
-		FROM virtual_accounts WHERE user_id = $1::uuid
+		FROM virtual_accounts WHERE user_id = $1::uuid AND status = 'active'
 		ORDER BY created_at DESC LIMIT 1`, userID))
 }
 
@@ -49,14 +51,14 @@ func (s *Store) VirtualAccountByUser(ctx context.Context, userID string) (Virtua
 func (s *Store) VirtualAccountByNumber(ctx context.Context, provider, number string) (VirtualAccount, error) {
 	return s.scanVirtualAccount(s.pool.QueryRow(ctx, `
 		SELECT id::text, user_id::text, provider, COALESCE(provider_ref, ''), account_number, account_name, bank_name, status, created_at
-		FROM virtual_accounts WHERE provider = $1 AND account_number = $2`, provider, number))
+		FROM virtual_accounts WHERE provider = $1 AND account_number = $2 AND status = 'active'`, provider, number))
 }
 
 // VirtualAccountByCustomerCode finds the account by Paystack customer code.
 func (s *Store) VirtualAccountByCustomerCode(ctx context.Context, provider, customerCode string) (VirtualAccount, error) {
 	return s.scanVirtualAccount(s.pool.QueryRow(ctx, `
 		SELECT id::text, user_id::text, provider, COALESCE(provider_ref, ''), account_number, account_name, bank_name, status, created_at
-		FROM virtual_accounts WHERE provider = $1 AND provider_ref = $2`, provider, customerCode))
+		FROM virtual_accounts WHERE provider = $1 AND provider_ref = $2 AND status = 'active'`, provider, customerCode))
 }
 
 func (s *Store) scanVirtualAccount(row rowScanner) (VirtualAccount, error) {
@@ -164,7 +166,14 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 	}
 
 	credits := make(map[string]int64, 4)
+	salaryAccount := SalaryCollectionAccount(in.UserID)
 	for _, a := range plan.Allocations {
+		// The remainder stays in the salary account; it is not an allocation row.
+		if a.Kind == "remainder" {
+			credits[salaryAccount] += a.AmountKobo
+			continue
+		}
+
 		var allocID string
 		err := tx.QueryRow(ctx, `
 			INSERT INTO split_allocations (split_run_id, split_rule_id, destination, name, amount_kobo, kind, priority, account_number, bank_code)
@@ -191,12 +200,18 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		account := SavingsAccount(in.UserID)
 		if a.Type != splitter.Save {
 			account = AccountPayoutPending
+			recipientCode, accountName := "", ""
+			if b, err := findBeneficiaryTx(ctx, tx, in.UserID, a.AccountNumber, a.BankCode); err == nil {
+				recipientCode, accountName = b.RecipientCode, b.AccountName
+			} else if !errors.Is(err, ErrNotFound) {
+				return SplitRun{}, err
+			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO transfers (split_run_id, allocation_id, user_id, idempotency_ref, provider,
-					amount_kobo, account_number, bank_code, account_name)
-				VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 'hepaid', $5, $6, $7, NULLIF($8, ''))`,
-				run.ID, allocID, in.UserID, run.ID+":"+allocID, a.AmountKobo,
-				a.AccountNumber, a.BankCode, a.AccountName); err != nil {
+					amount_kobo, account_number, bank_code, account_name, recipient_code, source_account)
+				VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 'paystack', $5, $6, $7, NULLIF($8, ''), $9, $10)`,
+				run.ID, allocID, in.UserID, transferReference(allocID), a.AmountKobo,
+				a.AccountNumber, a.BankCode, accountName, recipientCode, salaryAccount); err != nil {
 				return SplitRun{}, err
 			}
 		}
@@ -310,17 +325,23 @@ type Transfer struct {
 	AccountNumber string
 	BankCode      string
 	AccountName   string
+	RecipientCode string
+	SourceAccount string
 	Status        string
 	Attempts      int
 }
 
 const transferColumns = `id::text, user_id::text, idempotency_ref, amount_kobo, account_number, bank_code,
-	COALESCE(account_name, ''), status, attempts`
+	COALESCE(account_name, ''), COALESCE(recipient_code, ''), COALESCE(source_account, ''), status, attempts`
+
+func transferReference(allocationID string) string {
+	return "ps_tr_" + strings.ReplaceAll(allocationID, "-", "")
+}
 
 func scanTransfer(row rowScanner) (Transfer, error) {
 	var t Transfer
 	err := row.Scan(&t.ID, &t.UserID, &t.Reference, &t.AmountKobo, &t.AccountNumber,
-		&t.BankCode, &t.AccountName, &t.Status, &t.Attempts)
+		&t.BankCode, &t.AccountName, &t.RecipientCode, &t.SourceAccount, &t.Status, &t.Attempts)
 	if isNotFound(err) {
 		return Transfer{}, ErrNotFound
 	}
@@ -349,6 +370,35 @@ func (s *Store) PendingTransfers(ctx context.Context, limit int) ([]Transfer, er
 	return out, rows.Err()
 }
 
+// ProcessingTransfers returns accepted transfers still waiting for a provider
+// answer, so the worker can re-verify when a webhook is lost.
+func (s *Store) ProcessingTransfers(ctx context.Context, minAge time.Duration, limit int) ([]Transfer, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+transferColumns+` FROM transfers
+		WHERE status = 'processing' AND updated_at <= now() - make_interval(secs => $1)
+		ORDER BY updated_at LIMIT $2`, int64(minAge/time.Second), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Transfer
+	for rows.Next() {
+		t, err := scanTransfer(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// TouchTransfer moves a processing transfer to the back of the re-check queue.
+func (s *Store) TouchTransfer(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE transfers SET updated_at = now() WHERE id = $1::uuid`, id)
+	return err
+}
+
 // ClaimTransfer moves a pending transfer to processing.
 func (s *Store) ClaimTransfer(ctx context.Context, id string) (Transfer, error) {
 	return scanTransfer(s.pool.QueryRow(ctx, `
@@ -366,13 +416,28 @@ func (s *Store) CompleteTransfer(ctx context.Context, id, providerRef string) er
 	}
 	defer tx.Rollback(ctx)
 
+	var current string
+	if err := tx.QueryRow(ctx, `SELECT status FROM transfers WHERE id = $1::uuid FOR UPDATE`, id).Scan(&current); err != nil {
+		if isNotFound(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if current == "succeeded" {
+		return nil
+	}
+	if current != "pending" && current != "processing" {
+		return ErrNotFound
+	}
+
 	var transfer Transfer
 	err = tx.QueryRow(ctx, `
 		UPDATE transfers SET status = 'succeeded', provider_ref = NULLIF($2, ''), updated_at = now()
-		WHERE id = $1::uuid AND status = 'processing'
+		WHERE id = $1::uuid AND status IN ('pending', 'processing')
 		RETURNING `+transferColumns, id, providerRef).Scan(
 		&transfer.ID, &transfer.UserID, &transfer.Reference, &transfer.AmountKobo,
-		&transfer.AccountNumber, &transfer.BankCode, &transfer.AccountName, &transfer.Status, &transfer.Attempts)
+		&transfer.AccountNumber, &transfer.BankCode, &transfer.AccountName,
+		&transfer.RecipientCode, &transfer.SourceAccount, &transfer.Status, &transfer.Attempts)
 	if isNotFound(err) {
 		return ErrNotFound
 	}
@@ -402,6 +467,18 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 	}
 	defer tx.Rollback(ctx)
 
+	var current string
+	if err := tx.QueryRow(ctx, `SELECT status FROM transfers WHERE id = $1::uuid FOR UPDATE`, id).Scan(&current); err != nil {
+		if isNotFound(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	// A paid transfer is never refunded. A terminal failure is never repeated.
+	if current == "succeeded" || current == "failed" || current == "reversed" {
+		return nil
+	}
+
 	if retryIn > 0 {
 		tag, err := tx.Exec(ctx, `
 			UPDATE transfers SET status = 'pending', failure_reason = $2,
@@ -420,10 +497,11 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 	var transfer Transfer
 	err = tx.QueryRow(ctx, `
 		UPDATE transfers SET status = 'failed', failure_reason = $2, updated_at = now()
-		WHERE id = $1::uuid AND status = 'processing'
+		WHERE id = $1::uuid AND status IN ('pending', 'processing')
 		RETURNING `+transferColumns, id, reason).Scan(
 		&transfer.ID, &transfer.UserID, &transfer.Reference, &transfer.AmountKobo,
-		&transfer.AccountNumber, &transfer.BankCode, &transfer.AccountName, &transfer.Status, &transfer.Attempts)
+		&transfer.AccountNumber, &transfer.BankCode, &transfer.AccountName,
+		&transfer.RecipientCode, &transfer.SourceAccount, &transfer.Status, &transfer.Attempts)
 	if isNotFound(err) {
 		return ErrNotFound
 	}
@@ -431,13 +509,18 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 		return err
 	}
 
-	// Give the money back to the wallet.
+	refundAccount := transfer.SourceAccount
+	if refundAccount == "" {
+		refundAccount = WalletAccount(transfer.UserID)
+	}
+
+	// Give the money back to the account it came from.
 	if err := applyLedgerTx(ctx, tx, ledgerTxn{
 		Ref:  "refund:" + transfer.ID,
 		Memo: "Transfer failed, refunded: " + reason,
 		Entries: []ledgerEntry{
 			{AccountCode: AccountPayoutPending, AmountKobo: -transfer.AmountKobo},
-			{AccountCode: WalletAccount(transfer.UserID), AmountKobo: transfer.AmountKobo},
+			{AccountCode: refundAccount, AmountKobo: transfer.AmountKobo},
 		},
 	}); err != nil {
 		return err

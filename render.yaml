@@ -1,5 +1,5 @@
 # Render blueprint for the PaySplit API.
-# Deploy from the development branch. Set the values marked sync: false in the
+# Deploy from the main branch. Set the values marked sync: false in the
 # Render dashboard (Environment tab).
 services:
   - type: web
@@ -7,7 +7,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: development
+    branch: main
     dockerContext: backend
     dockerfilePath: backend/Dockerfile
     healthCheckPath: /healthz
@@ -37,12 +37,12 @@ services:
         value: https://sandbox.dojah.io
       - key: DOJAH_WEBHOOK_SECRET
         sync: false
-      - key: HEPAID_SECRET_KEY
+      - key: PAYSTACK_SECRET_KEY
         sync: false
-      - key: HEPAID_BASE_URL
-        value: https://hepaid-be-dev-14573850302.europe-west1.run.app
-      - key: HEPAID_WEBHOOK_SECRET
+      - key: PAYSTACK_PUBLIC_KEY
         sync: false
+      - key: PAYSTACK_BASE_URL
+        value: https://api.paystack.co
       - key: EMAIL_API_TOKEN
         sync: false
       - key: EMAIL_FROM

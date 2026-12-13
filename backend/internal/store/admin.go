@@ -95,20 +95,24 @@ type PayinIntent struct {
 	Source      string    `json:"source"`
 	AmountKobo  int64     `json:"amount_kobo"`
 	Status      string    `json:"status"`
+	Reference   string    `json:"reference,omitempty"`
 	ProviderRef string    `json:"provider_ref,omitempty"`
 	CheckoutURL string    `json:"checkout_url,omitempty"`
 	CreatedBy   string    `json:"created_by,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// CreatePayinIntent records a new pay-in intent.
+// CreatePayinIntent records a new pay-in intent with our own checkout reference.
 func (s *Store) CreatePayinIntent(ctx context.Context, userID, createdBy string, amountKobo int64) (PayinIntent, error) {
 	var p PayinIntent
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO payin_intents (user_id, source, amount_kobo, status, created_by)
-		VALUES ($1::uuid, 'admin_test_payin', $2, 'pending', NULLIF($3, '')::uuid)
-		RETURNING id::text, user_id::text, source, amount_kobo, status, COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at`,
-		userID, amountKobo, createdBy).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
+		INSERT INTO payin_intents (user_id, source, amount_kobo, status, created_by, reference)
+		VALUES ($1::uuid, 'admin_test_payin', $2, 'pending', NULLIF($3, '')::uuid,
+			'ps_pi_' || replace(gen_random_uuid()::text, '-', ''))
+		RETURNING id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
+			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at`,
+		userID, amountKobo, createdBy).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status,
+		&p.Reference, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
 	return p, err
 }
 
@@ -123,7 +127,8 @@ func (s *Store) UpdatePayinIntentCheckout(ctx context.Context, id, providerRef, 
 // ListPayinIntents returns recent pay-in intents.
 func (s *Store) ListPayinIntents(ctx context.Context, limit int) ([]PayinIntent, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
+		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
+			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
 		FROM payin_intents ORDER BY created_at DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -132,12 +137,37 @@ func (s *Store) ListPayinIntents(ctx context.Context, limit int) ([]PayinIntent,
 	out := []PayinIntent{}
 	for rows.Next() {
 		var p PayinIntent
-		if err := rows.Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status, &p.Reference,
+			&p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// PayinIntentByReference finds a pay-in by our reference or the provider reference.
+func (s *Store) PayinIntentByReference(ctx context.Context, reference string) (PayinIntent, error) {
+	var p PayinIntent
+	err := s.pool.QueryRow(ctx, `
+		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
+			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
+		FROM payin_intents
+		WHERE reference = $1 OR provider_ref = $1
+		ORDER BY created_at DESC LIMIT 1`, reference).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo,
+		&p.Status, &p.Reference, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
+	if isNotFound(err) {
+		return PayinIntent{}, ErrNotFound
+	}
+	return p, err
+}
+
+// MarkPayinIntentPaid flips a pay-in to paid once the charge is verified.
+func (s *Store) MarkPayinIntentPaid(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE payin_intents SET status = 'paid', updated_at = now()
+		WHERE id = $1::uuid AND status <> 'paid'`, id)
+	return err
 }
 
 // AdminOverview is the admin home summary.

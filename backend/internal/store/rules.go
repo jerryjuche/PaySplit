@@ -155,7 +155,9 @@ func (s *Store) ReplaceRules(ctx context.Context, userID string, rules []SplitRu
 	}
 	defer tx.Rollback(ctx)
 
-	if _, err := tx.Exec(ctx, `DELETE FROM split_rules WHERE user_id = $1::uuid`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `
+		UPDATE split_rules SET deleted_at = now(), status = 'paused', active = false, updated_at = now()
+		WHERE user_id = $1::uuid AND deleted_at IS NULL`, userID); err != nil {
 		return nil, err
 	}
 

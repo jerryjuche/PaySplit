@@ -19,7 +19,6 @@ import (
 	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/httpapi"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
-	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/mailer"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 	"github.com/jerryjuche/paysplit/backend/internal/worker"
@@ -50,8 +49,6 @@ func main() {
 		log.Warn("DATABASE_URL is empty: starting in setup mode, money endpoints return 503")
 	}
 
-	hp := hepaid.New(cfg.HePaid.BaseURL, cfg.HePaid.SecretKey)
-
 	ps := paystack.New(cfg.Paystack.BaseURL, cfg.Paystack.SecretKey, cfg.Paystack.PublicKey)
 
 	var verifier httpapi.Verifier = dojah.New(cfg.Dojah.BaseURL, cfg.Dojah.AppID, cfg.Dojah.SecretKey)
@@ -60,7 +57,7 @@ func main() {
 	}
 
 	mail := mailer.New(cfg.Email.APIToken, cfg.Email.From, cfg.Email.FromName)
-	api := httpapi.New(cfg, db, hp, ps, verifier, mail, log)
+	api := httpapi.New(cfg, db, ps, verifier, mail, log)
 
 	if db != nil && cfg.AdminSeedEmail != "" {
 		password := cfg.AdminSeedPass
@@ -96,8 +93,8 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	if db != nil && cfg.HePaid.SecretKey != "" {
-		go worker.New(db, hp, log).Run(ctx)
+	if db != nil && cfg.Paystack.SecretKey != "" {
+		go worker.New(db, ps, log).Run(ctx)
 	}
 
 	go func() {

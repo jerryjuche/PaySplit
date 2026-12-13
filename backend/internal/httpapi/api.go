@@ -13,7 +13,6 @@ import (
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
-	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/mailer"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
@@ -39,7 +38,6 @@ func (FakeVerifier) VerifyNIN(_ context.Context, nin string) (dojah.Result, erro
 type API struct {
 	cfg      config.Config
 	db       *store.Store
-	hepaid   *hepaid.Client
 	paystack *paystack.Client
 	kyc      Verifier
 	mail     *mailer.Client
@@ -47,8 +45,8 @@ type API struct {
 }
 
 // New wires the API.
-func New(cfg config.Config, db *store.Store, hp *hepaid.Client, ps *paystack.Client, kyc Verifier, mail *mailer.Client, log *slog.Logger) *API {
-	return &API{cfg: cfg, db: db, hepaid: hp, paystack: ps, kyc: kyc, mail: mail, log: log}
+func New(cfg config.Config, db *store.Store, ps *paystack.Client, kyc Verifier, mail *mailer.Client, log *slog.Logger) *API {
+	return &API{cfg: cfg, db: db, paystack: ps, kyc: kyc, mail: mail, log: log}
 }
 
 type ctxKey string
@@ -175,7 +173,6 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/split-runs/{id}", authed(a.splitRun)),
 
 		// Webhooks
-		r("POST", "/webhooks/hepaid", http.HandlerFunc(a.hepaidWebhook)),
 		r("POST", "/webhooks/paystack", http.HandlerFunc(a.paystackWebhook)),
 		r("POST", "/webhooks/dojah", http.HandlerFunc(a.handleDojahWebhook)),
 	}
@@ -197,9 +194,9 @@ func (a *API) ready(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	hpState := "missing"
-	if a.cfg.HePaid.SecretKey != "" && a.cfg.HePaid.BaseURL != "" {
-		hpState = "configured"
+	psState := "missing"
+	if a.cfg.Paystack.SecretKey != "" && a.cfg.Paystack.BaseURL != "" {
+		psState = "configured"
 	}
 
 	status := http.StatusOK
@@ -210,7 +207,7 @@ func (a *API) ready(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]any{
 		"status":   map[bool]string{true: "ok", false: "degraded"}[status == http.StatusOK],
 		"database": dbState,
-		"hepaid":   hpState,
+		"paystack": psState,
 		"kyc":      a.cfg.KYCProvider,
 		"env":      a.cfg.AppEnv,
 	})

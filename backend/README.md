@@ -98,6 +98,6 @@ machine, never on Render.
 - Dashboard and transactions: dashboard, list, detail, PDF receipt.
 - Statements: CSV or PDF export.
 - Admin: login, profile, password, overview, users, transactions, pay-ins, runs, reconciliation, dead jobs.
-- Webhooks: Paystack, Dojah, HePaid.
+- Webhooks: Paystack, Dojah.
 
 Full request and response shapes: `/docs` or `/openapi.yaml`.

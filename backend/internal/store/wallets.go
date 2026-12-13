@@ -51,8 +51,8 @@ func WalletLedgerAccount(userID, walletID string) string {
 	return "USER:" + userID + ":WALLET-" + walletID
 }
 
-// SalaryCollectionAccount is where wallet funds return on move-to-salary.
-func SalaryCollectionAccount(userID string) string { return WalletAccount(userID) }
+// SalaryCollectionAccount holds unallocated salary that Run Now can spend.
+func SalaryCollectionAccount(userID string) string { return "USER:" + userID + ":SALARY" }
 
 const walletColumns = `w.id::text, w.user_id::text, w.name, w.category, w.target_amount_kobo, w.description,
 	COALESCE(b.balance_kobo, 0), COALESCE(r.id::text, ''), COALESCE(r.name, ''), w.created_at`
@@ -304,9 +304,8 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 
 	walletAccount := WalletLedgerAccount(userID, walletID)
 	salaryAccount := SalaryCollectionAccount(userID)
-	returnedAccount := ReturnedSalaryAccount(userID)
 
-	for _, code := range []string{walletAccount, salaryAccount, returnedAccount} {
+	for _, code := range []string{walletAccount, salaryAccount} {
 		kind, owner, allowNegative := describeAccount(code)
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO ledger_accounts (code, kind, user_id, allow_negative)
@@ -321,7 +320,7 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 		SELECT id FROM ledger_accounts
 		WHERE code = ANY($1::text[])
 		ORDER BY id
-		FOR UPDATE`, []string{walletAccount, salaryAccount, returnedAccount}); err != nil {
+		FOR UPDATE`, []string{walletAccount, salaryAccount}); err != nil {
 		return MovementResult{}, err
 	}
 
@@ -343,7 +342,7 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 
 	entries := []ledgerEntry{
 		{AccountCode: walletAccount, AmountKobo: -amountKobo, Memo: "Wallet debit " + key},
-		{AccountCode: returnedAccount, AmountKobo: amountKobo, Memo: "Salary credit " + key},
+		{AccountCode: salaryAccount, AmountKobo: amountKobo, Memo: "Salary credit " + key},
 	}
 	if !toSalary {
 		entries = []ledgerEntry{

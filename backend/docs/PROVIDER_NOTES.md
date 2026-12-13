@@ -2,9 +2,9 @@
 
 What the code expects from each provider, and what to check in the sandbox.
 
-## Paystack (replaces HePaid)
+## Paystack
 
-- Base URL: `PAYSTACK_BASE_URL` (sandbox: `https://api.paystackco.com`, production: `https://api.paystackco.com`).
+- Base URL: `PAYSTACK_BASE_URL` (test and production: `https://api.paystack.co`).
 - Auth: `Authorization: Bearer <PAYSTACK_SECRET_KEY>` (used for API calls, not webhook).
 - Webhook signature: `x-paystack-signature` header with HMAC-SHA512.
 - Webhook URL to configure in Paystack dashboard: `https://<your-service>.onrender.com/v1/webhooks/paystack`.
@@ -16,7 +16,7 @@ What the code expects from each provider, and what to check in the sandbox.
 ### Flow
 
 1. User registers with customer code.
-2. Create dedicated account via `POST /v1/dedicated-account` (Paystack API).
+2. Create dedicated account via `POST /dedicated_account` (Paystack API).
 3. Initialize checkout or transfer as needed.
 4. Paystack sends `charge.success` to `/v1/webhooks/paystack` when salary is received.
 5. Backend splits salary by rules and writes ledger.
@@ -24,13 +24,13 @@ What the code expects from each provider, and what to check in the sandbox.
 
 ### Webhook signature
 
-Header: `x-paystack-signature: V1=<hmac-sha512-hex>`.
+Header: `x-paystack-signature: <hmac-sha512-hex>`.
 
 ```
-v1 = HMAC-SHA512(secret, raw_body)
+signature = lowercase hex of HMAC-SHA512(PAYSTACK_SECRET_KEY, raw_body)
 ```
 
-The code verifies the signature using `PAYSTACK_SECRET_KEY`. The 5-minute window is enforced. Event ID is read from `data.reference` or `data.id`.
+The code verifies the signature using `PAYSTACK_SECRET_KEY`. There is no timestamp header, so replay protection relies on the unique event ID. That ID is read from `data.reference` or `data.id`.
 
 ### Error codes handled
 

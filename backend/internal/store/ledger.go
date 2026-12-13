@@ -121,7 +121,7 @@ func describeAccount(code string) (kind, userID string, allowNegative bool) {
 
 // Accounts used by the product.
 const (
-	AccountClearing      = "SYSTEM:HEPAID_CLEARING"
+	AccountClearing      = "SYSTEM:PAYSTACK_CLEARING"
 	AccountPayoutPending = "SYSTEM:PAYOUT_PENDING"
 	AccountPaidOut       = "SYSTEM:PAID_OUT"
 )

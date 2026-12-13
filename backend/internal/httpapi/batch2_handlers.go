@@ -242,21 +242,8 @@ func (a *API) runNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Payouts go out after commit. A provider error leaves them pending for retry.
-	for _, p := range result.Payouts {
-		if p.RecipientCode == "" || a.paystack == nil || a.cfg.Paystack.SecretKey == "" {
-			continue
-		}
-		if _, err := a.paystack.CreateTransfer(r.Context(), paystack.TransferInput{
-			Reference:       p.Reference,
-			AmountKobo:      p.AmountKobo,
-			RecipientCode:   p.RecipientCode,
-			BeneficiaryName: p.AccountName,
-		}); err != nil {
-			a.log.Warn("dispatch payout", "reference", p.Reference, "error", err)
-		}
-	}
-
+	// The worker sends every pending payout. Nothing is dispatched inline here,
+	// so a transfer can never be sent twice.
 	writeJSON(w, http.StatusOK, map[string]any{"run": result})
 }
 

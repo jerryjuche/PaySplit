@@ -12,7 +12,7 @@ func entry(account string, dir Direction, amount int64) Entry {
 func TestValidateBalanced(t *testing.T) {
 	txn := Txn{
 		Ref:     "salary",
-		Entries: []Entry{entry("SYSTEM:HEPAID_CLEARING", Debit, 250_000), entry("USER:x:WALLET", Credit, 250_000)},
+		Entries: []Entry{entry("SYSTEM:PAYSTACK_CLEARING", Debit, 250_000), entry("USER:x:WALLET", Credit, 250_000)},
 	}
 
 	if err := txn.Validate(); err != nil {
@@ -72,7 +72,7 @@ func TestDuplicateAccountRejected(t *testing.T) {
 }
 
 func TestTwoSided(t *testing.T) {
-	txn := TwoSided("ref", "memo", "SYSTEM:HEPAID_CLEARING", "USER:x:WALLET", 500)
+	txn := TwoSided("ref", "memo", "SYSTEM:PAYSTACK_CLEARING", "USER:x:WALLET", 500)
 
 	if err := txn.Validate(); err != nil {
 		t.Fatalf("TwoSided must be valid: %v", err)

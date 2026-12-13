@@ -24,7 +24,8 @@ internal/config     env reading and checks
 internal/core       pure ledger and splitter (no DB, no HTTP)
 internal/httpapi    routes, handlers, middleware
 internal/store      Postgres and ledger writes
-internal/providers  HePaid, Dojah, ZeptoMail clients
+internal/adapters   Paystack client
+internal/providers  Dojah, ZeptoMail clients
 internal/worker     payout queue
 migrations          SQL, embedded in the binary
 ```

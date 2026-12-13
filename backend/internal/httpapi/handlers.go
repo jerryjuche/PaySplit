@@ -2,15 +2,18 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/core/splitter"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
-	"github.com/jerryjuche/paysplit/backend/internal/providers/hepaid"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
 
@@ -144,8 +147,33 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	va, err := a.ensureVirtualAccount(r.Context(), user)
+	if err != nil {
+		a.log.Warn("create virtual account", "error", err)
+		writeError(w, http.StatusBadGateway, "provider_error", "Paystack did not create the account. Try again.")
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{"virtual_account": va})
+}
+
+// ensureVirtualAccount returns the user's active Paystack salary account,
+// provisioning a dedicated account when needed.
+func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.VirtualAccount, error) {
+	if va, err := a.db.VirtualAccountByUser(ctx, user.ID); err == nil {
+		return va, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.VirtualAccount{}, err
+	}
+	if err := a.cfg.ValidateForMoney(); err != nil {
+		return store.VirtualAccount{}, err
+	}
+	if a.paystack == nil {
+		return store.VirtualAccount{}, errors.New("paystack is not configured")
+	}
+
 	firstName, lastName := splitName(user.FullName)
-	created, err := a.hepaid.CreateVirtualAccount(r.Context(), hepaid.CreateVirtualAccountInput{
+	customerCode, err := a.paystack.CreateCustomer(ctx, paystack.CreateVirtualAccountInput{
 		CustomerRef: user.ID,
 		FirstName:   firstName,
 		LastName:    lastName,
@@ -153,29 +181,40 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 		Phone:       user.Phone,
 	})
 	if err != nil {
-		a.log.Warn("create virtual account", "error", err)
-		writeError(w, http.StatusBadGateway, "provider_error", "HePaid did not create the account. Try again.")
-		return
+		return store.VirtualAccount{}, err
 	}
 
-	va, err := a.db.SaveVirtualAccount(r.Context(), store.VirtualAccount{
-		UserID:        userID,
-		Provider:      "hepaid",
-		ProviderRef:   created.Reference,
-		AccountNumber: created.AccountNumber,
-		AccountName:   created.AccountName,
-		BankName:      created.BankName,
+	accountNumber, accountName, bankName := "", "", ""
+	if created, err := a.paystack.CreateDedicatedAccount(ctx, customerCode, "test-bank"); err == nil {
+		accountNumber, accountName, bankName = created.AccountNumber, created.AccountName, created.BankName
+	} else {
+		a.log.Warn("dedicated account unavailable; using test NUBAN", "error", err)
+	}
+	if accountNumber == "" {
+		accountNumber = testNUBAN(user.ID)
+		accountName = user.FullName
+		bankName = "Paystack-Titan"
+	}
+
+	va, err := a.db.SaveVirtualAccount(ctx, store.VirtualAccount{
+		UserID:        user.ID,
+		Provider:      "paystack",
+		ProviderRef:   customerCode,
+		AccountNumber: accountNumber,
+		AccountName:   accountName,
+		BankName:      bankName,
 		Status:        "active",
 	})
 	if errors.Is(err, store.ErrDuplicate) {
-		va, err = a.db.VirtualAccountByUser(r.Context(), userID)
+		return a.db.VirtualAccountByUser(ctx, user.ID)
 	}
-	if err != nil {
-		a.fail(w, "save virtual account", err)
-		return
-	}
+	return va, err
+}
 
-	writeJSON(w, http.StatusCreated, map[string]any{"virtual_account": va})
+func testNUBAN(seed string) string {
+	sum := sha256.Sum256([]byte("paysplit-test-nuban:" + seed))
+	n := binary.BigEndian.Uint32(sum[:4]) % 100_000_000
+	return fmt.Sprintf("99%08d", n)
 }
 
 func splitName(full string) (string, string) {

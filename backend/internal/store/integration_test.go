@@ -50,7 +50,7 @@ func seedSalary(t *testing.T, db *Store, ctx context.Context, userID string, amo
 		Memo: "test salary",
 		Entries: []ledgerEntry{
 			{AccountCode: AccountClearing, AmountKobo: -amount},
-			{AccountCode: WalletAccount(userID), AmountKobo: amount},
+			{AccountCode: SalaryCollectionAccount(userID), AmountKobo: amount},
 		},
 	})
 	if err != nil {
