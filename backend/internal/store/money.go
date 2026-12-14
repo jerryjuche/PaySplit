@@ -222,13 +222,13 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 	txn := ledgerTxn{Ref: run.ID, Memo: "Salary split " + run.ID}
 	txn.Entries = append(txn.Entries, ledgerEntry{
 		AccountCode: AccountClearing,
-		AmountKobo:  in.AmountKobo,
+		AmountKobo:  -in.AmountKobo,
 		Memo:        "Salary received " + in.ProviderRef,
 	})
 	for account, amount := range credits {
 		txn.Entries = append(txn.Entries, ledgerEntry{
 			AccountCode: account,
-			AmountKobo:  -amount,
+			AmountKobo:  amount,
 			Memo:        "Split " + run.ID,
 		})
 	}
@@ -399,6 +399,27 @@ func (s *Store) TouchTransfer(ctx context.Context, id string) error {
 	return err
 }
 
+// TransfersByRun lists payouts created for one split run.
+func (s *Store) TransfersByRun(ctx context.Context, runID string) ([]Transfer, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+transferColumns+` FROM transfers
+		WHERE split_run_id = $1::uuid ORDER BY created_at`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Transfer
+	for rows.Next() {
+		t, err := scanTransfer(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // ClaimTransfer moves a pending transfer to processing.
 func (s *Store) ClaimTransfer(ctx context.Context, id string) (Transfer, error) {
 	return scanTransfer(s.pool.QueryRow(ctx, `
@@ -449,8 +470,8 @@ func (s *Store) CompleteTransfer(ctx context.Context, id, providerRef string) er
 		Ref:  "transfer:" + transfer.ID,
 		Memo: "Transfer sent " + transfer.Reference,
 		Entries: []ledgerEntry{
-			{AccountCode: AccountPayoutPending, AmountKobo: transfer.AmountKobo},
-			{AccountCode: AccountPaidOut, AmountKobo: -transfer.AmountKobo},
+			{AccountCode: AccountPayoutPending, AmountKobo: -transfer.AmountKobo},
+			{AccountCode: AccountPaidOut, AmountKobo: transfer.AmountKobo},
 		},
 	}); err != nil {
 		return err

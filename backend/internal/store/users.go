@@ -48,6 +48,12 @@ func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 		FROM users WHERE id = $1::uuid`, id))
 }
 
+// DeleteUser removes a user. Related rows cascade.
+func (s *Store) DeleteUser(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1::uuid`, id)
+	return err
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }

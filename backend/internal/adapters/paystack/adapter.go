@@ -187,7 +187,6 @@ type VirtualAccount struct {
 // UnmarshalJSON reads Paystack's nested bank/customer shape.
 func (v *VirtualAccount) UnmarshalJSON(raw []byte) error {
 	var out struct {
-		ID            string `json:"id"`
 		AccountNumber string `json:"account_number"`
 		AccountName   string `json:"account_name"`
 		Bank          struct {
@@ -200,7 +199,6 @@ func (v *VirtualAccount) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return err
 	}
-	v.ID = out.ID
 	v.AccountNumber = out.AccountNumber
 	v.AccountName = out.AccountName
 	v.BankName = out.Bank.Name
@@ -226,16 +224,14 @@ func (c *Client) CreateCustomer(ctx context.Context, in CreateVirtualAccountInpu
 	}
 
 	var out struct {
-		Data struct {
-			CustomerCode string `json:"customer_code"`
-		} `json:"data"`
+		CustomerCode string `json:"customer_code"`
 	}
 
 	err := c.do(ctx, http.MethodPost, "/customer", "cust-"+in.CustomerRef, payload, &out)
 	if err != nil {
 		return "", err
 	}
-	return out.Data.CustomerCode, nil
+	return out.CustomerCode, nil
 }
 
 // CreateDedicatedAccount creates a dedicated virtual account for a customer.
