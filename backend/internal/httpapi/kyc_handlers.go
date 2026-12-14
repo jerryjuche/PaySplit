@@ -19,7 +19,23 @@ type kycInitiateRequest struct {
 	IDType string `json:"id_type"`
 }
 
+func makeWidgetRef() (string, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return "ps_" + hex.EncodeToString(raw), nil
+}
+
 func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.requireEmailVerified(w, r)
+	if !ok {
+		return
+	}
+	if user.KYCStatus == store.KYCStatusApproved {
+		writeError(w, http.StatusConflict, "already_verified", "Identity verification is already approved.")
+		return
+	}
 	var req kycInitiateRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -31,24 +47,30 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
+	widgetRef, err := makeWidgetRef()
+	if err != nil {
 		a.fail(w, "widget ref", err)
 		return
 	}
-	widgetRef := "ps_" + hex.EncodeToString(raw)
 
 	session, err := a.db.CreateKYCSession(r.Context(), widgetRef, userIDFrom(r), req.IDType)
 	if err != nil {
 		a.fail(w, "save kyc session", err)
 		return
 	}
+	if err := a.db.SetKYCStatus(r.Context(), user.ID, store.KYCStatusInProgress); err != nil {
+		a.fail(w, "set kyc status", err)
+		return
+	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"widget_ref": session.WidgetRef,
-		"provider":   "dojah",
-		"id_type":    session.IDType,
-		"status":     session.Status,
+		"widget_ref":      session.WidgetRef,
+		"provider":        "dojah",
+		"id_type":         session.IDType,
+		"status":          "in_progress",
+		"kyc_status":      store.KYCStatusInProgress,
+		"id_check_status": session.IDCheckStatus,
+		"liveness_status": session.LivenessStatus,
 		"config": map[string]any{
 			"app_id":     a.cfg.Dojah.AppID,
 			"public_key": a.cfg.Dojah.PublicKey,
@@ -56,6 +78,54 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 			"widget_ref": session.WidgetRef,
 		},
 	})
+}
+
+// kycStatus returns the overall FR-05 state plus the latest stage results.
+func (a *API) kycStatus(w http.ResponseWriter, r *http.Request) {
+	user, err := a.db.UserByID(r.Context(), userIDFrom(r))
+	if err != nil {
+		a.fail(w, "load user", err)
+		return
+	}
+
+	idStatus, liveStatus := "not_started", "not_started"
+	widgetRef, idType := "", ""
+	if session, err := a.db.LatestKYCSessionByUser(r.Context(), user.ID); err == nil {
+		idStatus = session.IDCheckStatus
+		liveStatus = session.LivenessStatus
+		widgetRef = session.WidgetRef
+		idType = session.IDType
+	} else if !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, "load kyc session", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"kyc_status":      user.KYCStatus,
+		"id_check_status": idStatus,
+		"liveness_status": liveStatus,
+		"widget_ref":      widgetRef,
+		"id_type":         idType,
+		"next_step":       kycNextStep(user.KYCStatus),
+		"email_verified":  user.EmailVerified,
+	})
+}
+
+func kycNextStep(status string) string {
+	switch status {
+	case store.KYCStatusApproved:
+		return "none"
+	case store.KYCStatusPendingReview:
+		return "wait_for_review"
+	case store.KYCStatusActionRequired, store.KYCStatusRejected:
+		return "retry_identity_verification"
+	case store.KYCStatusReverificationRequired:
+		return "reverify_identity"
+	case store.KYCStatusInProgress:
+		return "complete_liveness"
+	default:
+		return "start_identity_verification"
+	}
 }
 
 // dojahCallback never trusts the body. It only tells the client to wait for
@@ -151,7 +221,11 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 	liveOK := event.Data.Liveness || event.Data.LivenessOK
 	last4 := firstNonEmpty(event.Data.IDLast4, event.Data.Last4)
 
-	_, verified, err := a.db.RecordDojahResult(r.Context(), session.WidgetRef, idOK, liveOK, last4, event.Data.ProviderRef)
+	idStatus := kycStageStatus(idOK, event.Data.Status, false)
+	liveStatus := kycStageStatus(liveOK, event.Data.Status, true)
+
+	session, verified, err := a.db.RecordDojahOutcome(r.Context(), session.WidgetRef,
+		idStatus, liveStatus, last4, event.Data.ProviderRef, event.Data.Status)
 	if err != nil {
 		a.fail(w, "record dojah result", err)
 		return
@@ -181,4 +255,27 @@ func (a *API) provisionSalaryAccount(ctx context.Context, user store.User) {
 	if _, err := a.ensureVirtualAccount(ctx, user); err != nil {
 		a.log.Warn("provision salary account", "user", user.ID, "error", err)
 	}
+}
+
+func kycStageStatus(ok bool, raw string, liveness bool) string {
+	if ok {
+		return "passed"
+	}
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if strings.Contains(s, "reject") || strings.Contains(s, "fail") {
+		return "failed"
+	}
+	if liveness {
+		switch {
+		case strings.Contains(s, "review"):
+			return "pending_review"
+		case strings.Contains(s, "pending"), strings.Contains(s, "progress"):
+			return "in_progress"
+		}
+		return "not_started"
+	}
+	if strings.Contains(s, "pending") || strings.Contains(s, "progress") {
+		return "pending"
+	}
+	return "not_started"
 }

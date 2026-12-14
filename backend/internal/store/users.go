@@ -6,6 +6,20 @@ import (
 	"time"
 )
 
+// Overall KYC states from FR-05.
+const (
+	KYCStatusNotStarted             = "not_started"
+	KYCStatusInProgress             = "in_progress"
+	KYCStatusPendingReview          = "pending_review"
+	KYCStatusActionRequired         = "action_required"
+	KYCStatusApproved               = "approved"
+	KYCStatusRejected               = "rejected"
+	KYCStatusReverificationRequired = "reverification_required"
+
+	// KYCStatusVerified is kept as an alias for existing callers.
+	KYCStatusVerified = KYCStatusApproved
+)
+
 // User is a PaySplit customer or admin.
 type User struct {
 	ID                 string    `json:"id"`
@@ -14,6 +28,7 @@ type User struct {
 	FullName           string    `json:"full_name"`
 	Phone              string    `json:"phone,omitempty"`
 	KYCStatus          string    `json:"kyc_status"`
+	EmailVerified      bool      `json:"email_verified"`
 	Role               string    `json:"role"`
 	MustChangePassword bool      `json:"must_change_password"`
 	CreatedAt          time.Time `json:"created_at"`
@@ -25,9 +40,9 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO users (email, password_hash, full_name, phone)
 		VALUES ($1, $2, $3, NULLIF($4, ''))
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, role, must_change_password, created_at`,
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at`,
 		email, passwordHash, fullName, phone).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.Role, &u.MustChangePassword, &u.CreatedAt)
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Role, &u.MustChangePassword, &u.CreatedAt)
 	if isUnique(err) {
 		return User{}, ErrDuplicate
 	}
@@ -37,14 +52,14 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 // UserByEmail finds a user for login.
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, role, must_change_password, created_at
+		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at
 		FROM users WHERE email = $1`, email))
 }
 
 // UserByID finds a user by id.
 func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, role, must_change_password, created_at
+		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at
 		FROM users WHERE id = $1::uuid`, id))
 }
 
@@ -60,14 +75,14 @@ type rowScanner interface {
 
 func (s *Store) scanUser(row rowScanner) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.Role, &u.MustChangePassword, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Role, &u.MustChangePassword, &u.CreatedAt)
 	if isNotFound(err) {
 		return User{}, ErrNotFound
 	}
 	return u, err
 }
 
-// SetKYCVerified moves a user to verified and stores the KYC record.
+// SetKYCVerified approves a user and stores the KYC record.
 func (s *Store) SetKYCVerified(ctx context.Context, userID, provider, idType, last4, providerRef string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -77,13 +92,13 @@ func (s *Store) SetKYCVerified(ctx context.Context, userID, provider, idType, la
 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO kyc_records (user_id, provider, id_type, id_last4, status, provider_ref)
-		VALUES ($1::uuid, $2, $3, $4, 'verified', NULLIF($5, ''))`,
+		VALUES ($1::uuid, $2, $3, $4, 'approved', NULLIF($5, ''))`,
 		userID, provider, idType, last4, providerRef); err != nil {
 		return err
 	}
 
 	tag, err := tx.Exec(ctx, `
-		UPDATE users SET kyc_status = 'verified', updated_at = now()
+		UPDATE users SET kyc_status = 'approved', updated_at = now()
 		WHERE id = $1::uuid`, userID)
 	if err != nil {
 		return err
@@ -93,6 +108,29 @@ func (s *Store) SetKYCVerified(ctx context.Context, userID, provider, idType, la
 	}
 
 	return tx.Commit(ctx)
+}
+
+// SetKYCStatus updates the overall status without downgrading an approved user.
+func (s *Store) SetKYCStatus(ctx context.Context, userID, status string) error {
+	switch status {
+	case KYCStatusNotStarted, KYCStatusInProgress, KYCStatusPendingReview,
+		KYCStatusActionRequired, KYCStatusApproved, KYCStatusRejected,
+		KYCStatusReverificationRequired:
+	default:
+		return errors.New("store: invalid kyc status")
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE users SET kyc_status = $2, updated_at = now()
+		WHERE id = $1::uuid
+		  AND (kyc_status <> 'approved' OR $2 IN ('approved', 'reverification_required'))`,
+		userID, status)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // RefreshToken is an opaque, hashed session token.

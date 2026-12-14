@@ -20,9 +20,6 @@ var (
 	ErrMovementBusy = errors.New("store: movement with this idempotency key is still processing")
 )
 
-// KYCStatusVerified is the only approved value the users.kyc_status CHECK allows.
-const KYCStatusVerified = "verified"
-
 // Wallet is a savings wallet. BalanceKobo is derived from the ledger, never stored.
 type Wallet struct {
 	ID               string    `json:"id"`

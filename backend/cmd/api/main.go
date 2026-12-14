@@ -118,6 +118,9 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	if db != nil {
+		go worker.NewEmail(db, mail, log).Run(ctx)
+	}
 	if db != nil && cfg.Paystack.SecretKey != "" {
 		go worker.New(db, ps, log).Run(ctx)
 	}

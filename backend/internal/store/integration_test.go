@@ -38,6 +38,7 @@ func integrationUser(t *testing.T, db *Store, ctx context.Context) User {
 		t.Fatalf("create user: %v", err)
 	}
 	t.Cleanup(func() {
+		_, _ = db.pool.Exec(context.Background(), `DELETE FROM transfers WHERE user_id = $1::uuid`, user.ID)
 		_, _ = db.pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1::uuid`, user.ID)
 	})
 	return user

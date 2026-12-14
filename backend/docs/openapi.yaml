@@ -6,7 +6,7 @@ info:
     Salary splitting API. All amounts are int64 kobo. Rule percentages are
     basis points of the original salary. The left-over money goes to savings.
 servers:
-  - url: https://paysplit-api.onrender.com
+  - url: https://paysplit-api-final-v2.onrender.com
     description: Render production
   - url: http://localhost:8080
     description: Local
@@ -163,10 +163,73 @@ paths:
                   user: {$ref: "#/components/schemas/User"}
         "401": {$ref: "#/components/responses/Error"}
 
+  /v1/auth/verify-email:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Verify an email with the 6-digit code sent at registration.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/VerifyEmailRequest"}
+      responses:
+        "200":
+          description: Verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: verified}
+        "400": {$ref: "#/components/responses/Error"}
+
+  /v1/auth/resend-verification:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Request another verification code. Always returns 202.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ResendVerificationRequest"}
+      responses:
+        "202":
+          description: Accepted (identical response for known and unknown emails)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: sent}
+        "400": {$ref: "#/components/responses/Error"}
+
+  /v1/users/profile:
+    patch:
+      tags: [Auth]
+      summary: Update profile. Requires a verified email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProfileUpdateRequest"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {$ref: "#/components/schemas/User"}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
   /v1/kyc/verify:
     post:
       tags: [KYC]
-      summary: Verify a BVN or NIN.
+      summary: Check a BVN or NIN. Liveness is still required before approval.
       requestBody:
         required: true
         content:
@@ -178,15 +241,19 @@ paths:
                 id_type: {type: string, enum: [bvn, nin]}
                 id_number: {type: string, pattern: "^[0-9]{11}$"}
       responses:
-        "200":
-          description: Verified
+        "202":
+          description: ID check recorded; waiting for liveness
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  status: {type: string, example: verified}
+                  status: {type: string, example: pending_liveness}
+                  widget_ref: {type: string}
+                  id_check_status: {type: string, enum: [not_started, pending, passed, failed]}
+                  liveness_status: {type: string, enum: [not_started, in_progress, pending_review, passed, failed]}
         "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
         "502": {$ref: "#/components/responses/Error"}
 
   /v1/virtual-account:
@@ -409,7 +476,46 @@ paths:
       tags: [KYC]
       summary: Start Dojah EasyOnboard and return widget config.
       responses:
-        "201": {description: Created}
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  widget_ref: {type: string}
+                  provider: {type: string, example: dojah}
+                  id_type: {type: string, enum: [bvn, nin]}
+                  status: {type: string, example: in_progress}
+                  kyc_status: {$ref: "#/components/schemas/KYCStatus"}
+                  id_check_status: {type: string, enum: [not_started, pending, passed, failed]}
+                  liveness_status: {type: string, enum: [not_started, in_progress, pending_review, passed, failed]}
+                  config:
+                    type: object
+                    additionalProperties: true
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /v1/kyc/status:
+    get:
+      tags: [KYC]
+      summary: Overall KYC state and the latest stage results.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kyc_status: {$ref: "#/components/schemas/KYCStatus"}
+                  id_check_status: {type: string, enum: [not_started, pending, passed, failed]}
+                  liveness_status: {type: string, enum: [not_started, in_progress, pending_review, passed, failed]}
+                  widget_ref: {type: string}
+                  id_type: {type: string, enum: [bvn, nin]}
+                  next_step: {type: string}
+                  email_verified: {type: boolean}
+        "401": {$ref: "#/components/responses/Error"}
 
   /v1/kyc/callback:
     post:
@@ -798,6 +904,30 @@ components:
                   message: {type: string}
 
   schemas:
+    KYCStatus:
+      type: string
+      enum: [not_started, in_progress, pending_review, action_required, approved, rejected, reverification_required]
+
+    VerifyEmailRequest:
+      type: object
+      required: [email, code]
+      properties:
+        email: {type: string, format: email}
+        code: {type: string, pattern: "^[0-9]{6}$", minLength: 6, maxLength: 6}
+
+    ResendVerificationRequest:
+      type: object
+      required: [email]
+      properties:
+        email: {type: string, format: email}
+
+    ProfileUpdateRequest:
+      type: object
+      required: [full_name]
+      properties:
+        full_name: {type: string, minLength: 1}
+        phone: {type: string}
+
     User:
       type: object
       properties:
@@ -805,7 +935,8 @@ components:
         email: {type: string}
         full_name: {type: string}
         phone: {type: string}
-        kyc_status: {type: string, enum: [unverified, pending, verified, failed]}
+        email_verified: {type: boolean}
+        kyc_status: {$ref: "#/components/schemas/KYCStatus"}
         created_at: {type: string, format: date-time}
 
     TokenPair:

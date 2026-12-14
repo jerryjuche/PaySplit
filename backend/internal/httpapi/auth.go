@@ -86,12 +86,8 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.mail != nil && a.mail.Enabled() {
-		ctx := contextWithoutCancel(r)
-		go func() {
-			_ = a.mail.Send(ctx, user.Email, "Welcome to PaySplit",
-				"<p>Hi "+user.FullName+",</p><p>Your PaySplit account is ready. Verify your identity to get your salary account.</p>")
-		}()
+	if _, err := a.startEmailVerification(r.Context(), user); err != nil {
+		a.log.Error("queue verification email", "user", user.ID, "error", err)
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{"user": user, "tokens": tokens})

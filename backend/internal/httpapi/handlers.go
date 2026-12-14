@@ -38,6 +38,14 @@ type kycRequest struct {
 }
 
 func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.requireEmailVerified(w, r)
+	if !ok {
+		return
+	}
+	if user.KYCStatus == store.KYCStatusApproved {
+		writeError(w, http.StatusConflict, "already_verified", "Identity verification is already approved.")
+		return
+	}
 	var req kycRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -68,12 +76,24 @@ func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
 		last4 = last4[len(last4)-4:]
 	}
 
-	if err := a.db.SetKYCVerified(r.Context(), userIDFrom(r), a.cfg.KYCProvider, req.IDType, last4, reference); err != nil {
+	widgetRef, err := makeWidgetRef()
+	if err != nil {
+		a.fail(w, "widget ref", err)
+		return
+	}
+	session, err := a.db.RecordIDCheckForUser(r.Context(), userIDFrom(r), widgetRef,
+		req.IDType, last4, reference)
+	if err != nil {
 		a.fail(w, "save kyc", err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"status":          "pending_liveness",
+		"widget_ref":      session.WidgetRef,
+		"id_check_status": session.IDCheckStatus,
+		"liveness_status": session.LivenessStatus,
+	})
 }
 
 func (a *API) verifyIdentity(ctx context.Context, idType, number string) (string, error) {

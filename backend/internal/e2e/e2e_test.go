@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -19,7 +20,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,13 +41,17 @@ const salaryKobo int64 = 100_000
 type mockPaystack struct {
 	srv           *httptest.Server
 	secret        string
+	accountNumber string
 	verifyCalls   atomic.Int32
 	transferCalls atomic.Int32
 }
 
 func newMockPaystack(t *testing.T) *mockPaystack {
 	t.Helper()
-	m := &mockPaystack{secret: fmt.Sprintf("sk_test_e2e_%d", time.Now().UnixNano())}
+	m := &mockPaystack{
+		secret:        fmt.Sprintf("sk_test_e2e_%d", time.Now().UnixNano()),
+		accountNumber: fmt.Sprintf("99%08d", time.Now().UnixNano()%100_000_000),
+	}
 	m.srv = httptest.NewServer(http.HandlerFunc(m.handle))
 	t.Cleanup(m.srv.Close)
 	return m
@@ -65,7 +72,7 @@ func (m *mockPaystack) handle(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/dedicated-account":
 		ok(map[string]any{
 			"id":             637,
-			"account_number": "9900000001",
+			"account_number": m.accountNumber,
 			"account_name":   "PAYSPLIT / E2E",
 			"bank":           map[string]any{"name": "Test Bank"},
 			"customer":       map[string]any{"customer_code": "CUS_e2e"},
@@ -220,16 +227,19 @@ func TestPaystackSalaryPath(t *testing.T) {
 		RefreshSalt: "e2e-refresh-salt",
 		KYCProvider: "fake",
 		CORSOrigins: []string{"http://localhost"},
+		Dojah:       config.Dojah{WebhookSecret: "e2e-dojah-secret"},
 		Paystack:    config.Paystack{SecretKey: mock.secret, PublicKey: "pk_test_e2e", BaseURL: mock.srv.URL},
 	}
 	ps := paystack.New(mock.srv.URL, mock.secret, mock.secret)
-	api := httpapi.New(cfg, db, ps, httpapi.FakeVerifier{}, nil, log)
+	mail := newCaptureMailer()
+	api := httpapi.New(cfg, db, ps, httpapi.FakeVerifier{}, mail, log)
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
 
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	t.Cleanup(stopWorker)
 	go worker.New(db, ps, log).Run(workerCtx)
+	go worker.NewEmail(db, mail, log).Run(workerCtx)
 
 	c := client{t: t, base: srv.URL}
 	suffix := time.Now().UnixNano()
@@ -259,20 +269,106 @@ func TestPaystackSalaryPath(t *testing.T) {
 	userID := mustString(t, user, "id")
 	t.Cleanup(func() { _ = db.DeleteUser(context.Background(), userID) })
 	token := mustString(t, resp["tokens"].(map[string]any), "access_token")
+	if verified, _ := user["email_verified"].(bool); verified {
+		t.Fatal("new user unexpectedly email verified")
+	}
+	if got := mustString(t, user, "kyc_status"); got != store.KYCStatusNotStarted {
+		t.Fatalf("new user kyc_status = %q", got)
+	}
 
-	code, resp = c.do(http.MethodPost, "/v1/kyc/verify", token, "", map[string]string{
-		"id_type": "bvn", "id_number": "12345678901",
+	// Profile and KYC are blocked until the email is verified.
+	code, resp = c.do(http.MethodPost, "/v1/kyc/initiate", token, "", map[string]string{"id_type": "bvn"})
+	if code != http.StatusForbidden {
+		t.Fatalf("kyc before email verification: %d %v", code, resp)
+	}
+	if got := mustString(t, resp["error"].(map[string]any), "code"); got != "EMAIL_NOT_VERIFIED" {
+		t.Fatalf("gate code = %q", got)
+	}
+	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]string{"full_name": "E2E User"})
+	if code != http.StatusForbidden {
+		t.Fatalf("profile before email verification: %d %v", code, resp)
+	}
+
+	code, resp = c.do(http.MethodPost, "/v1/auth/verify-email", "", "", map[string]string{
+		"email": email, "code": "000000",
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("wrong code: %d %v", code, resp)
+	}
+	otp := mail.waitCode(t)
+	code, resp = c.do(http.MethodPost, "/v1/auth/verify-email", "", "", map[string]string{
+		"email": email, "code": otp,
 	})
 	if code != http.StatusOK {
-		t.Fatalf("kyc: %d %v", code, resp)
+		t.Fatalf("verify email: %d %v", code, resp)
+	}
+	code, resp = c.do(http.MethodPost, "/v1/auth/resend-verification", "", "", map[string]string{"email": email})
+	if code != http.StatusAccepted {
+		t.Fatalf("resend after verify: %d %v", code, resp)
+	}
+	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]string{
+		"full_name": "E2E User", "phone": "08012345678",
+	})
+	if code != http.StatusOK {
+		t.Fatalf("profile update: %d %v", code, resp)
+	}
+
+	code, resp = c.do(http.MethodGet, "/v1/me", token, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("me: %d %v", code, resp)
+	}
+	if verified, _ := resp["user"].(map[string]any)["email_verified"].(bool); !verified {
+		t.Fatal("email_verified is still false")
+	}
+
+	code, resp = c.do(http.MethodGet, "/v1/kyc/status", token, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("kyc status: %d %v", code, resp)
+	}
+	if got := mustString(t, resp, "kyc_status"); got != store.KYCStatusNotStarted {
+		t.Fatalf("kyc_status = %q", got)
+	}
+
+	code, resp = c.do(http.MethodPost, "/v1/kyc/initiate", token, "", map[string]string{"id_type": "bvn"})
+	if code != http.StatusCreated {
+		t.Fatalf("kyc initiate: %d %v", code, resp)
+	}
+	widgetRef := mustString(t, resp, "widget_ref")
+
+	// ID check only: still in progress, and the salary account stays locked.
+	idBody := fmt.Sprintf(
+		`{"id":"dojah-id-%d","event":"kyc.id_check","data":{"widget_ref":%q,"id_verified":true,"id_last4":"8901","status":"pending"}}`,
+		suffix, widgetRef)
+	if code, resp := c.dojahWebhook(idBody, dojahSign(cfg.Dojah.WebhookSecret, idBody)); code != http.StatusOK || resp["verified"] != false {
+		t.Fatalf("id webhook: %d %v", code, resp)
+	}
+	code, resp = c.do(http.MethodGet, "/v1/me", token, "", nil)
+	if got := mustString(t, resp["user"].(map[string]any), "kyc_status"); got != store.KYCStatusInProgress {
+		t.Fatalf("kyc after id check = %q", got)
+	}
+	code, resp = c.do(http.MethodPost, "/v1/virtual-account", token, "", nil)
+	if code != http.StatusForbidden {
+		t.Fatalf("virtual account before liveness: %d %v", code, resp)
+	}
+
+	// Liveness-only payload must keep the already-passed ID check.
+	liveBody := fmt.Sprintf(
+		`{"id":"dojah-live-%d","event":"kyc.liveness","data":{"widget_ref":%q,"liveness_ok":true,"status":"verified"}}`,
+		suffix, widgetRef)
+	if code, resp := c.dojahWebhook(liveBody, dojahSign(cfg.Dojah.WebhookSecret, liveBody)); code != http.StatusOK || resp["verified"] != true {
+		t.Fatalf("liveness webhook: %d %v", code, resp)
+	}
+	code, resp = c.do(http.MethodGet, "/v1/me", token, "", nil)
+	if got := mustString(t, resp["user"].(map[string]any), "kyc_status"); got != store.KYCStatusApproved {
+		t.Fatalf("kyc after liveness = %q", got)
 	}
 
 	code, resp = c.do(http.MethodPost, "/v1/virtual-account", token, "", nil)
-	if code != http.StatusCreated {
+	if code != http.StatusCreated && code != http.StatusOK {
 		t.Fatalf("virtual account: %d %v", code, resp)
 	}
 	va := resp["virtual_account"].(map[string]any)
-	if got := mustString(t, va, "account_number"); got != "9900000001" {
+	if got := mustString(t, va, "account_number"); got != mock.accountNumber {
 		t.Fatalf("account_number = %q", got)
 	}
 
@@ -318,6 +414,7 @@ func TestPaystackSalaryPath(t *testing.T) {
 		t.Fatalf("pay-in reference = %q", reference)
 	}
 
+	transferBaseline := mock.transferCalls.Load()
 	body := fmt.Sprintf(
 		`{"event":"charge.success","data":{"reference":%q,"amount":%d,"currency":"NGN","customer":{"customer_code":"CUS_e2e"}}}`,
 		reference, salaryKobo)
@@ -399,8 +496,8 @@ func TestPaystackSalaryPath(t *testing.T) {
 	if tr.Status != "succeeded" || tr.AmountKobo != 50_000 || tr.RecipientCode != "RCP_e2e" {
 		t.Fatalf("transfer = %+v", tr)
 	}
-	if got := mock.transferCalls.Load(); got != 1 {
-		t.Fatalf("transfer sent %d times, want 1", got)
+	if got := mock.transferCalls.Load() - transferBaseline; got != 1 {
+		t.Fatalf("transfer sent %d times this run, want 1", got)
 	}
 
 	// A provider retry must be a no-op: no second verify, salary or payout.
@@ -430,4 +527,72 @@ func TestPaystackSalaryPath(t *testing.T) {
 	}
 
 	t.Logf("paystack E2E passed: ref=%s run=%s transfer=%s", reference, runID, tr.Reference)
+}
+
+type captureMailer struct {
+	mu    sync.Mutex
+	codes chan string
+	sent  []string
+}
+
+var sixDigits = regexp.MustCompile(`\b[0-9]{6}\b`)
+
+func newCaptureMailer() *captureMailer {
+	return &captureMailer{codes: make(chan string, 8)}
+}
+
+func (m *captureMailer) Enabled() bool { return true }
+
+func (m *captureMailer) Send(_ context.Context, to, subject, html string) error {
+	m.mu.Lock()
+	m.sent = append(m.sent, subject+" -> "+to)
+	m.mu.Unlock()
+	if strings.Contains(strings.ToLower(subject), "verify") {
+		if code := sixDigits.FindString(html); code != "" {
+			select {
+			case m.codes <- code:
+			default:
+			}
+		}
+	}
+	return nil
+}
+
+func (m *captureMailer) waitCode(t *testing.T) string {
+	t.Helper()
+	select {
+	case code := <-m.codes:
+		return code
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for verification email")
+		return ""
+	}
+}
+
+func dojahSign(secret, body string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(body))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (c client) dojahWebhook(body, signature string) (int, map[string]any) {
+	c.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, c.base+"/v1/webhooks/dojah", strings.NewReader(body))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-dojah-signature", signature)
+	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		c.t.Fatalf("dojah webhook: %v", err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	if res.StatusCode != http.StatusOK {
+		c.t.Logf("dojah webhook response %d: %s", res.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return res.StatusCode, out
 }

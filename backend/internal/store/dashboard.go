@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -84,67 +85,120 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 
 // KYCSession is one EasyOnboard attempt.
 type KYCSession struct {
-	WidgetRef   string    `json:"widget_ref"`
-	UserID      string    `json:"user_id"`
-	IDType      string    `json:"id_type"`
-	Status      string    `json:"status"`
-	IDLast4     string    `json:"id_last4,omitempty"`
-	IDVerified  bool      `json:"id_verified"`
-	LivenessOK  bool      `json:"liveness_ok"`
-	ProviderRef string    `json:"provider_ref,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
+	WidgetRef      string    `json:"widget_ref"`
+	UserID         string    `json:"user_id"`
+	IDType         string    `json:"id_type"`
+	Status         string    `json:"status"`
+	IDLast4        string    `json:"id_last4,omitempty"`
+	IDVerified     bool      `json:"id_verified"`
+	LivenessOK     bool      `json:"liveness_ok"`
+	IDCheckStatus  string    `json:"id_check_status"`
+	LivenessStatus string    `json:"liveness_status"`
+	ProviderRef    string    `json:"provider_ref,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
-// CreateKYCSession starts a pending KYC attempt.
-func (s *Store) CreateKYCSession(ctx context.Context, widgetRef, userID, idType string) (KYCSession, error) {
-	var k KYCSession
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO kyc_sessions (widget_ref, user_id, id_type)
-		VALUES ($1, $2::uuid, $3)
-		RETURNING widget_ref, user_id::text, id_type, status, id_last4, id_verified, liveness_ok, provider_ref, created_at`,
-		widgetRef, userID, idType).
-		Scan(&k.WidgetRef, &k.UserID, &k.IDType, &k.Status, &k.IDLast4, &k.IDVerified, &k.LivenessOK, &k.ProviderRef, &k.CreatedAt)
-	return k, err
-}
+const kycSessionColumns = `widget_ref, user_id::text, id_type, status, id_last4, id_verified, liveness_ok, id_check_status, liveness_status, provider_ref, created_at`
 
-// KYCSessionByRef loads one KYC attempt.
-func (s *Store) KYCSessionByRef(ctx context.Context, widgetRef string) (KYCSession, error) {
+func scanKYCSession(row rowScanner) (KYCSession, error) {
 	var k KYCSession
-	err := s.pool.QueryRow(ctx, `
-		SELECT widget_ref, user_id::text, id_type, status, id_last4, id_verified, liveness_ok, provider_ref, created_at
-		FROM kyc_sessions WHERE widget_ref = $1`, widgetRef).
-		Scan(&k.WidgetRef, &k.UserID, &k.IDType, &k.Status, &k.IDLast4, &k.IDVerified, &k.LivenessOK, &k.ProviderRef, &k.CreatedAt)
+	err := row.Scan(&k.WidgetRef, &k.UserID, &k.IDType, &k.Status, &k.IDLast4,
+		&k.IDVerified, &k.LivenessOK, &k.IDCheckStatus, &k.LivenessStatus,
+		&k.ProviderRef, &k.CreatedAt)
 	if isNotFound(err) {
 		return KYCSession{}, ErrNotFound
 	}
 	return k, err
 }
 
+// CreateKYCSession starts a pending KYC attempt.
+func (s *Store) CreateKYCSession(ctx context.Context, widgetRef, userID, idType string) (KYCSession, error) {
+	return scanKYCSession(s.pool.QueryRow(ctx, `
+		INSERT INTO kyc_sessions (widget_ref, user_id, id_type)
+		VALUES ($1, $2::uuid, $3)
+		RETURNING `+kycSessionColumns, widgetRef, userID, idType))
+}
+
+// KYCSessionByRef loads one KYC attempt.
+func (s *Store) KYCSessionByRef(ctx context.Context, widgetRef string) (KYCSession, error) {
+	return scanKYCSession(s.pool.QueryRow(ctx, `
+		SELECT `+kycSessionColumns+` FROM kyc_sessions WHERE widget_ref = $1`, widgetRef))
+}
+
+// LatestKYCSessionByUser loads the most recent attempt for the status view.
+func (s *Store) LatestKYCSessionByUser(ctx context.Context, userID string) (KYCSession, error) {
+	return scanKYCSession(s.pool.QueryRow(ctx, `
+		SELECT `+kycSessionColumns+`
+		FROM kyc_sessions WHERE user_id = $1::uuid
+		ORDER BY created_at DESC LIMIT 1`, userID))
+}
+
+// RecordIDCheckForUser stores a successful BVN/NIN check on a session while
+// leaving liveness pending. It can never approve the user on its own.
+func (s *Store) RecordIDCheckForUser(ctx context.Context, userID, widgetRef, idType, last4, providerRef string) (KYCSession, error) {
+	k, err := scanKYCSession(s.pool.QueryRow(ctx, `
+		INSERT INTO kyc_sessions (
+			widget_ref, user_id, id_type, status, id_last4, id_verified, id_check_status, provider_ref
+		) VALUES ($1, $2::uuid, $3, 'pending', $4, true, 'passed', $5)
+		ON CONFLICT (widget_ref) DO UPDATE SET
+			id_verified = true,
+			id_check_status = 'passed',
+			id_last4 = CASE WHEN EXCLUDED.id_last4 <> '' THEN EXCLUDED.id_last4 ELSE kyc_sessions.id_last4 END,
+			provider_ref = CASE WHEN EXCLUDED.provider_ref <> '' THEN EXCLUDED.provider_ref ELSE kyc_sessions.provider_ref END,
+			updated_at = now()
+		WHERE kyc_sessions.user_id = EXCLUDED.user_id
+		RETURNING `+kycSessionColumns,
+		widgetRef, userID, idType, last4, providerRef))
+	if err != nil {
+		return KYCSession{}, err
+	}
+	if err := s.SetKYCStatus(ctx, userID, KYCStatusInProgress); err != nil && !errors.Is(err, ErrNotFound) {
+		return KYCSession{}, err
+	}
+	return k, nil
+}
+
 // RecordDojahResult stores the Dojah outcome. Verification needs both checks.
 func (s *Store) RecordDojahResult(ctx context.Context, widgetRef string, idOK, livenessOK bool, last4, providerRef string) (KYCSession, bool, error) {
-	status := "pending"
-	if idOK && livenessOK {
-		status = "verified"
-	} else if !idOK {
-		status = "failed"
+	idStatus, liveStatus := "not_started", "not_started"
+	if idOK {
+		idStatus = "passed"
 	}
+	if livenessOK {
+		liveStatus = "passed"
+	}
+	return s.RecordDojahOutcome(ctx, widgetRef, idStatus, liveStatus, last4, providerRef, "")
+}
 
-	var k KYCSession
-	err := s.pool.QueryRow(ctx, `
+// RecordDojahOutcome stores stage-level results without ever downgrading a
+// check that already passed. Only the signed webhook calls this.
+func (s *Store) RecordDojahOutcome(ctx context.Context, widgetRef, idStatus, livenessStatus, last4, providerRef, eventStatus string) (KYCSession, bool, error) {
+	k, err := scanKYCSession(s.pool.QueryRow(ctx, `
 		UPDATE kyc_sessions SET
-			id_verified = id_verified OR $2,
-			liveness_ok = liveness_ok OR $3,
+			id_verified = id_verified OR $2 = 'passed',
+			liveness_ok = liveness_ok OR $3 = 'passed',
+			id_check_status = CASE
+				WHEN id_check_status = 'passed' THEN 'passed'
+				WHEN $2 = 'passed' THEN 'passed'
+				WHEN $2 = 'failed' THEN 'failed'
+				WHEN $2 = 'pending' AND id_check_status = 'not_started' THEN 'pending'
+				ELSE id_check_status END,
+			liveness_status = CASE
+				WHEN liveness_status = 'passed' THEN 'passed'
+				WHEN $3 = 'passed' THEN 'passed'
+				WHEN $3 = 'failed' THEN 'failed'
+				WHEN $3 = 'pending_review' THEN 'pending_review'
+				WHEN $3 = 'in_progress' AND liveness_status = 'not_started' THEN 'in_progress'
+				ELSE liveness_status END,
 			id_last4 = CASE WHEN $4 <> '' THEN $4 ELSE id_last4 END,
 			provider_ref = CASE WHEN $5 <> '' THEN $5 ELSE provider_ref END,
-			status = $6,
+			status = CASE
+				WHEN (id_verified OR $2 = 'passed') AND (liveness_ok OR $3 = 'passed') THEN 'verified'
+				ELSE 'pending' END,
 			updated_at = now()
 		WHERE widget_ref = $1
-		RETURNING widget_ref, user_id::text, id_type, status, id_last4, id_verified, liveness_ok, provider_ref, created_at`,
-		widgetRef, idOK, livenessOK, last4, providerRef, status).
-		Scan(&k.WidgetRef, &k.UserID, &k.IDType, &k.Status, &k.IDLast4, &k.IDVerified, &k.LivenessOK, &k.ProviderRef, &k.CreatedAt)
-	if isNotFound(err) {
-		return KYCSession{}, false, ErrNotFound
-	}
+		RETURNING `+kycSessionColumns,
+		widgetRef, idStatus, livenessStatus, last4, providerRef))
 	if err != nil {
 		return KYCSession{}, false, err
 	}
@@ -154,8 +208,29 @@ func (s *Store) RecordDojahResult(ctx context.Context, widgetRef string, idOK, l
 		if err := s.SetKYCVerified(ctx, k.UserID, "dojah", k.IDType, k.IDLast4, k.ProviderRef); err != nil && !isUniqueErr(err) {
 			return KYCSession{}, false, err
 		}
+		return k, true, nil
 	}
-	return k, verified, nil
+
+	prev := ""
+	_ = s.pool.QueryRow(ctx, `SELECT kyc_status FROM users WHERE id = $1::uuid`, k.UserID).Scan(&prev)
+	next := KYCStatusInProgress
+	switch {
+	case k.IDCheckStatus == "failed" || k.LivenessStatus == "failed":
+		switch {
+		case strings.EqualFold(eventStatus, "rejected"):
+			next = KYCStatusRejected
+		case prev == KYCStatusApproved:
+			next = KYCStatusReverificationRequired
+		default:
+			next = KYCStatusActionRequired
+		}
+	case k.LivenessStatus == "pending_review":
+		next = KYCStatusPendingReview
+	}
+	if err := s.SetKYCStatus(ctx, k.UserID, next); err != nil && !errors.Is(err, ErrNotFound) {
+		return KYCSession{}, false, err
+	}
+	return k, false, nil
 }
 
 func isUniqueErr(err error) bool { return isUnique(err) }

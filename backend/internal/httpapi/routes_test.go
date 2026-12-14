@@ -29,8 +29,12 @@ func TestRoutesMountUnderBothPrefixes(t *testing.T) {
 		// Auth is public; without a database it reports 503, not 404.
 		{http.MethodPost, "/v1/auth/login", http.StatusServiceUnavailable},
 		{http.MethodPost, "/api/v1/auth/login", http.StatusServiceUnavailable},
+		{http.MethodPost, "/api/v1/auth/verify-email", http.StatusServiceUnavailable},
+		{http.MethodPost, "/api/v1/auth/resend-verification", http.StatusBadRequest},
 		// Authed routes answer 401 when the token is missing, which proves the mount.
 		{http.MethodGet, "/v1/wallets", http.StatusUnauthorized},
+		{http.MethodPatch, "/api/v1/users/profile", http.StatusUnauthorized},
+		{http.MethodGet, "/api/v1/kyc/status", http.StatusUnauthorized},
 		{http.MethodGet, "/api/v1/wallets", http.StatusUnauthorized},
 		{http.MethodPost, "/api/v1/wallets", http.StatusUnauthorized},
 		{http.MethodGet, "/api/v1/wallets/abc", http.StatusUnauthorized},

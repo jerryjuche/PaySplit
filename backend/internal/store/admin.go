@@ -18,14 +18,15 @@ func (s *Store) SeedAdmin(ctx context.Context, email, passwordHash string, mustC
 		return User{}, errors.New("store: admin seed needs email and password")
 	}
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		INSERT INTO users (email, password_hash, full_name, role, must_change_password)
-		VALUES ($1, $2, 'Administrator', 'admin', $3)
+		INSERT INTO users (email, password_hash, full_name, role, must_change_password, email_verified_at)
+		VALUES ($1, $2, 'Administrator', 'admin', $3, now())
 		ON CONFLICT (email) DO UPDATE SET
 			password_hash = EXCLUDED.password_hash,
 			role = 'admin',
 			must_change_password = EXCLUDED.must_change_password,
+			email_verified_at = COALESCE(users.email_verified_at, now()),
 			updated_at = now()
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, role, must_change_password, created_at`,
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at`,
 		email, passwordHash, mustChange))
 }
 
@@ -183,7 +184,7 @@ func (s *Store) AdminOverview(ctx context.Context) (AdminOverview, error) {
 	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer'`).Scan(&o.TotalUsers); err != nil {
 		return o, err
 	}
-	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer' AND kyc_status = 'verified'`).Scan(&o.VerifiedUsers); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer' AND kyc_status = 'approved'`).Scan(&o.VerifiedUsers); err != nil {
 		return o, err
 	}
 	o.UnverifiedUsers = o.TotalUsers - o.VerifiedUsers
@@ -222,7 +223,7 @@ func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, o
 	args = append(args, limit, offset)
 	n1 := next()
 	n2 := next()
-	sql := fmt.Sprintf(`SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, role, must_change_password, created_at
+	sql := fmt.Sprintf(`SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at
 		FROM users WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, strings.Join(where, " AND "), n1, n2)
 
 	rows, err := s.pool.Query(ctx, sql, args...)

@@ -40,12 +40,12 @@ type API struct {
 	db       *store.Store
 	paystack *paystack.Client
 	kyc      Verifier
-	mail     *mailer.Client
+	mail     mailer.Sender
 	log      *slog.Logger
 }
 
 // New wires the API.
-func New(cfg config.Config, db *store.Store, ps *paystack.Client, kyc Verifier, mail *mailer.Client, log *slog.Logger) *API {
+func New(cfg config.Config, db *store.Store, ps *paystack.Client, kyc Verifier, mail mailer.Sender, log *slog.Logger) *API {
 	return &API{cfg: cfg, db: db, paystack: ps, kyc: kyc, mail: mail, log: log}
 }
 
@@ -92,10 +92,14 @@ func (a *API) routes(prefix string) []route {
 		r("POST", "/auth/login", http.HandlerFunc(a.login)),
 		r("POST", "/auth/refresh", http.HandlerFunc(a.refresh)),
 		r("POST", "/auth/logout", http.HandlerFunc(a.logout)),
+		r("POST", "/auth/verify-email", http.HandlerFunc(a.verifyEmail)),
+		r("POST", "/auth/resend-verification", http.HandlerFunc(a.resendVerification)),
 		r("GET", "/me", a.requireAuth(http.HandlerFunc(a.me))),
+		r("PATCH", "/users/profile", authed(a.updateProfile)),
 
 		// KYC and salary account
 		r("POST", "/kyc/initiate", authed(a.initiateKYC)),
+		r("GET", "/kyc/status", authed(a.kycStatus)),
 		r("POST", "/kyc/callback", http.HandlerFunc(a.dojahCallback)),
 		r("POST", "/kyc/verify", authed(a.verifyKYC)),
 		r("GET", "/virtual-account", authed(a.getVirtualAccount)),

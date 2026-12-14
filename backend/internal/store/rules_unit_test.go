@@ -44,9 +44,11 @@ func TestRuleStatusFromActive(t *testing.T) {
 }
 
 func TestKYCStatusMatchesDatabaseCheck(t *testing.T) {
-	// users.kyc_status CHECK allows only these four values.
+	// users.kyc_status CHECK allows the FR-05 values.
 	allowed := map[string]bool{
-		"unverified": true, "pending": true, "verified": true, "failed": true,
+		KYCStatusNotStarted: true, KYCStatusInProgress: true, KYCStatusPendingReview: true,
+		KYCStatusActionRequired: true, KYCStatusApproved: true, KYCStatusRejected: true,
+		KYCStatusReverificationRequired: true,
 	}
 	if !allowed[KYCStatusVerified] {
 		t.Fatalf("KYCStatusVerified %q is not allowed by the database", KYCStatusVerified)

@@ -159,8 +159,17 @@ func TestDoojahVerificationNeedsBothChecks(t *testing.T) {
 	}
 
 	// ID only: not verified.
-	if _, verified, err := db.RecordDojahResult(ctx, session.WidgetRef, true, false, "1234", "dojah-1"); err != nil || verified {
+	if k, verified, err := db.RecordDojahResult(ctx, session.WidgetRef, true, false, "1234", "dojah-1"); err != nil || verified {
 		t.Fatalf("id-only verified = %v, %v", verified, err)
+	} else if k.IDCheckStatus != "passed" || k.LivenessStatus != "not_started" {
+		t.Fatalf("id-only stages = %q/%q", k.IDCheckStatus, k.LivenessStatus)
+	}
+	mid, err := db.UserByID(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("load mid user: %v", err)
+	}
+	if mid.KYCStatus != KYCStatusInProgress {
+		t.Fatalf("kyc after id = %q, want in_progress", mid.KYCStatus)
 	}
 	// Callback-style payloads cannot pass on their own; liveness now arrives too.
 	if _, verified, err := db.RecordDojahResult(ctx, session.WidgetRef, true, true, "1234", "dojah-1"); err != nil || !verified {
