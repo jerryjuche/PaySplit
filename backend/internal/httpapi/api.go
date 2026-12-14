@@ -95,6 +95,8 @@ func (a *API) routes(prefix string) []route {
 		r("POST", "/auth/logout", http.HandlerFunc(a.logout)),
 		r("POST", "/auth/verify-email", http.HandlerFunc(a.verifyEmail)),
 		r("POST", "/auth/resend-verification", http.HandlerFunc(a.resendVerification)),
+		r("POST", "/auth/forgot-password", http.HandlerFunc(a.forgotPassword)),
+		r("POST", "/auth/reset-password", http.HandlerFunc(a.resetPassword)),
 		r("GET", "/me", a.requireAuth(http.HandlerFunc(a.me))),
 		r("PATCH", "/users/profile", authed(a.updateProfile)),
 

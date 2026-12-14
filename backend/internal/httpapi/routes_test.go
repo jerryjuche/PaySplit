@@ -31,6 +31,8 @@ func TestRoutesMountUnderBothPrefixes(t *testing.T) {
 		{http.MethodPost, "/api/v1/auth/login", http.StatusServiceUnavailable},
 		{http.MethodPost, "/api/v1/auth/verify-email", http.StatusServiceUnavailable},
 		{http.MethodPost, "/api/v1/auth/resend-verification", http.StatusBadRequest},
+		{http.MethodPost, "/api/v1/auth/forgot-password", http.StatusServiceUnavailable},
+		{http.MethodPost, "/api/v1/auth/reset-password", http.StatusServiceUnavailable},
 		// Authed routes answer 401 when the token is missing, which proves the mount.
 		{http.MethodGet, "/v1/wallets", http.StatusUnauthorized},
 		{http.MethodPatch, "/api/v1/users/profile", http.StatusUnauthorized},

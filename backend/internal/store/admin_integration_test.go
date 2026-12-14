@@ -107,3 +107,28 @@ func TestPasswordResetRetiresOlderTokensAndSessions(t *testing.T) {
 		t.Fatalf("revoked refresh lookup error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestResetPasswordConsumesTokenAndRevokesSessions(t *testing.T) {
+	db, ctx := integrationStore(t)
+	user := integrationUser(t, db, ctx)
+
+	expires := time.Now().Add(time.Hour)
+	if err := db.CreateRefreshToken(ctx, user.ID, "atomic-reset-refresh", expires); err != nil {
+		t.Fatalf("create refresh token: %v", err)
+	}
+	token, err := db.CreatePasswordResetToken(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("create reset token: %v", err)
+	}
+
+	owner, err := db.ResetPassword(ctx, token, "atomic-reset-hash")
+	if err != nil || owner != user.ID {
+		t.Fatalf("reset password = %q, %v", owner, err)
+	}
+	if _, err := db.ConsumePasswordResetToken(ctx, token); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("reused token error = %v, want ErrNotFound", err)
+	}
+	if _, err := db.UserIDByRefreshToken(ctx, "atomic-reset-refresh"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("refresh after reset error = %v, want ErrNotFound", err)
+	}
+}

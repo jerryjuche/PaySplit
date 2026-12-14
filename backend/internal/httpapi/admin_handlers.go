@@ -152,22 +152,18 @@ func (a *API) adminResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "weak_password", "The password must have at least 8 characters.")
 		return
 	}
-	userID, err := a.db.ConsumePasswordResetToken(r.Context(), req.Token)
-	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusBadRequest, "invalid_token", "The reset token is not valid or has expired.")
-		return
-	}
-	if err != nil {
-		a.fail(w, "consume reset token", err)
-		return
-	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), 12)
 	if err != nil {
 		a.fail(w, "hash password", err)
 		return
 	}
-	if err := a.db.SetPassword(r.Context(), userID, string(hash)); err != nil {
-		a.fail(w, "set password", err)
+	userID, err := a.db.ResetPassword(r.Context(), req.Token, string(hash))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusBadRequest, "invalid_token", "The reset token is not valid or has expired.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "reset password", err)
 		return
 	}
 	a.audit(r, "admin.password.reset", "user", userID, nil)

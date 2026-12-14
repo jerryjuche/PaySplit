@@ -132,6 +132,54 @@ func (s *Store) ConsumePasswordResetToken(ctx context.Context, token string) (st
 	return userID, err
 }
 
+// ResetPassword consumes a reset token and atomically sets the new password,
+// retires every other reset token, and revokes all refresh tokens.
+func (s *Store) ResetPassword(ctx context.Context, token, passwordHash string) (string, error) {
+	hash := sha256.Sum256([]byte(token))
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+
+	var userID string
+	err = tx.QueryRow(ctx, `
+		UPDATE password_reset_tokens
+		SET used_at = now()
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id::text`, hex.EncodeToString(hash[:])).Scan(&userID)
+	if isNotFound(err) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE users SET password_hash = $2, must_change_password = false, updated_at = now()
+		WHERE id = $1::uuid`, userID, passwordHash)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE refresh_tokens SET revoked_at = now()
+		WHERE user_id = $1::uuid AND revoked_at IS NULL`, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE password_reset_tokens SET used_at = now()
+		WHERE user_id = $1::uuid AND used_at IS NULL`, userID); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return userID, nil
+}
+
 // PayinIntent is one admin test pay-in.
 type PayinIntent struct {
 	ID          string    `json:"id"`

@@ -205,6 +205,57 @@ paths:
                   status: {type: string, example: sent}
         "400": {$ref: "#/components/responses/Error"}
 
+  /v1/auth/forgot-password:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Request a password reset link. Always returns 202.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email}
+      responses:
+        "202":
+          description: Accepted (identical response for known and unknown emails)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: accepted}
+        "400": {$ref: "#/components/responses/Error"}
+
+  /v1/auth/reset-password:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Set a new password with a one-time reset token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, new_password]
+              properties:
+                token: {type: string}
+                new_password: {type: string, minLength: 8}
+      responses:
+        "200":
+          description: Password reset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: password_reset}
+        "400": {$ref: "#/components/responses/Error"}
+
   /v1/users/profile:
     patch:
       tags: [Auth]
