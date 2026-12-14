@@ -89,6 +89,9 @@
       transition: border-color 0.15s, box-shadow 0.15s;
     }
     input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(8, 122, 82, 0.14); }
+    .input-wrap { display: flex; gap: 8px; align-items: center; }
+    .input-wrap input { flex: 1; min-width: 0; }
+    .input-wrap button { flex: 0 0 auto; }
     .actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 16px; }
     button {
       appearance: none;
@@ -222,12 +225,15 @@
 
         <section class="card">
           <h2>Log in</h2>
-          <p class="hint">Use an existing account to confirm login and refresh token rotation.</p>
+          <p class="hint">Use the exact password from registration. Autofill is disabled here so saved passwords cannot silently replace it.</p>
           <form id="loginForm">
             <label for="loginEmail">Email</label>
             <input id="loginEmail" name="email" type="email" autocomplete="email" required placeholder="you+ps-test1@example.com">
             <label for="loginPassword">Password</label>
-            <input id="loginPassword" name="password" type="password" autocomplete="current-password" required placeholder="Your password">
+            <div class="input-wrap">
+              <input id="loginPassword" name="password" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore required placeholder="Your password">
+              <button type="button" class="ghost small" id="toggleLoginPassword" aria-controls="loginPassword" aria-pressed="false">Show</button>
+            </div>
             <div class="actions">
               <button type="submit">Log in</button>
             </div>
@@ -307,7 +313,7 @@
         [
           "envBadge", "registerForm", "regName", "regEmail", "regPassword", "regPhone", "registerStatus",
           "verifyForm", "verifyEmail", "verifyCode", "verifyStatus", "resendBtn",
-          "loginForm", "loginEmail", "loginPassword", "loginStatus",
+          "loginForm", "loginEmail", "loginPassword", "toggleLoginPassword", "loginStatus",
           "sessionPill", "accessToken", "refreshToken", "revealBtn", "copyAccessBtn", "copyRefreshBtn",
           "userBox", "meBtn", "refreshBtn", "logoutBtn", "clearBtn", "sessionStatus", "log", "clearLogBtn"
         ].forEach(function (id) { els[id] = $(id); });
@@ -530,6 +536,13 @@
           } else {
             setStatus(els.verifyStatus, "Resend failed: " + friendly(r.status, r.data), "err");
           }
+        });
+
+        els.toggleLoginPassword.addEventListener("click", function () {
+          var show = els.loginPassword.type === "password";
+          els.loginPassword.type = show ? "text" : "password";
+          els.toggleLoginPassword.textContent = show ? "Hide" : "Show";
+          els.toggleLoginPassword.setAttribute("aria-pressed", show ? "true" : "false");
         });
 
         els.loginForm.addEventListener("submit", async function (event) {
