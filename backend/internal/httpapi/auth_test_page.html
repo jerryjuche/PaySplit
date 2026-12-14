@@ -240,6 +240,39 @@
           </form>
           <div class="status" id="loginStatus" role="status" aria-live="polite">Not logged in.</div>
         </section>
+
+        <section class="card">
+          <h2>Forgot password</h2>
+          <p class="hint">Send a one-time reset link. The response is identical for known and unknown emails.</p>
+          <form id="forgotForm">
+            <label for="forgotEmail">Email</label>
+            <input id="forgotEmail" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+            <div class="actions">
+              <button type="submit" id="forgotBtn">Send reset link</button>
+            </div>
+          </form>
+          <div class="status" id="forgotStatus" role="status" aria-live="polite">Ready.</div>
+        </section>
+
+        <section class="card" id="resetCard">
+          <h2>Reset password</h2>
+          <p class="hint">Open the emailed link or paste the token below. Tokens expire in 1 hour and can be used once.</p>
+          <form id="resetForm">
+            <label for="resetToken">Reset token</label>
+            <input id="resetToken" name="token" autocomplete="one-time-code" spellcheck="false" required placeholder="Paste the token from the email">
+            <label for="resetPassword">New password</label>
+            <div class="input-wrap">
+              <input id="resetPassword" name="new_password" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore minlength="8" required placeholder="At least 8 characters">
+              <button type="button" class="ghost small" id="toggleResetPassword" aria-controls="resetPassword" aria-pressed="false">Show</button>
+            </div>
+            <label for="resetConfirm">Confirm new password</label>
+            <input id="resetConfirm" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore minlength="8" required placeholder="Repeat the new password">
+            <div class="actions">
+              <button type="submit">Reset password</button>
+            </div>
+          </form>
+          <div class="status" id="resetStatus" role="status" aria-live="polite">Waiting for a token.</div>
+        </section>
       </div>
 
       <div class="stack">
@@ -304,7 +337,7 @@
 
       var STORAGE_KEY = "paysplit.authLab.tokens";
       var API = "/v1";
-      var state = { tokens: null, revealed: false, resendUntil: 0, resendTimer: null };
+      var state = { tokens: null, revealed: false, resendUntil: 0, resendTimer: null, forgotUntil: 0, forgotTimer: null };
       var els = {};
 
       function $(id) { return document.getElementById(id); }
@@ -314,6 +347,8 @@
           "envBadge", "registerForm", "regName", "regEmail", "regPassword", "regPhone", "registerStatus",
           "verifyForm", "verifyEmail", "verifyCode", "verifyStatus", "resendBtn",
           "loginForm", "loginEmail", "loginPassword", "toggleLoginPassword", "loginStatus",
+          "forgotForm", "forgotEmail", "forgotBtn", "forgotStatus",
+          "resetCard", "resetForm", "resetToken", "resetPassword", "resetConfirm", "toggleResetPassword", "resetStatus",
           "sessionPill", "accessToken", "refreshToken", "revealBtn", "copyAccessBtn", "copyRefreshBtn",
           "userBox", "meBtn", "refreshBtn", "logoutBtn", "clearBtn", "sessionStatus", "log", "clearLogBtn"
         ].forEach(function (id) { els[id] = $(id); });
@@ -438,6 +473,7 @@
         if (!value) return;
         if (!els.verifyEmail.value) els.verifyEmail.value = value;
         if (!els.loginEmail.value) els.loginEmail.value = value;
+        if (!els.forgotEmail.value) els.forgotEmail.value = value;
       }
 
       async function loadMe(statusEl, quiet) {
@@ -472,6 +508,38 @@
         }
         tick();
         state.resendTimer = setInterval(tick, 1000);
+      }
+
+      function startForgotCooldown() {
+        state.forgotUntil = Date.now() + 60000;
+        if (state.forgotTimer) clearInterval(state.forgotTimer);
+        function tick() {
+          var left = Math.ceil((state.forgotUntil - Date.now()) / 1000);
+          if (left <= 0) {
+            clearInterval(state.forgotTimer);
+            state.forgotTimer = null;
+            els.forgotBtn.disabled = false;
+            els.forgotBtn.textContent = "Send reset link";
+            return;
+          }
+          els.forgotBtn.disabled = true;
+          els.forgotBtn.textContent = "Send again in " + left + "s";
+        }
+        tick();
+        state.forgotTimer = setInterval(tick, 1000);
+      }
+
+      function loadResetTokenFromURL() {
+        var params = new URLSearchParams(window.location.search);
+        var token = (params.get("reset_token") || "").trim();
+        if (!token) return;
+        els.resetToken.value = token;
+        setStatus(els.resetStatus, "Token loaded from the email link. Set a new password.", "ok");
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, "", window.location.pathname);
+        }
+        els.resetCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        els.resetPassword.focus({ preventScroll: true });
       }
 
       async function copyValue(value, label) {
@@ -536,6 +604,62 @@
           } else {
             setStatus(els.verifyStatus, "Resend failed: " + friendly(r.status, r.data), "err");
           }
+        });
+
+        els.forgotForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          if (Date.now() < state.forgotUntil) return;
+          var email = els.forgotEmail.value.trim();
+          if (!email) {
+            setStatus(els.forgotStatus, "Enter the account email first.", "warn");
+            return;
+          }
+          setStatus(els.forgotStatus, "Requesting a reset link…", "info");
+          var r = await request("POST", API + "/auth/forgot-password", { email: email });
+          if (r.ok) {
+            syncEmail(email);
+            startForgotCooldown();
+            setStatus(els.forgotStatus, "If an account exists, a reset link was sent. Check inbox and spam; the worker polls every 5 seconds.", "ok");
+          } else {
+            setStatus(els.forgotStatus, "Request failed: " + friendly(r.status, r.data), "err");
+          }
+        });
+
+        els.resetForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          var token = els.resetToken.value.trim();
+          var password = els.resetPassword.value;
+          if (!token) {
+            setStatus(els.resetStatus, "Paste the token from the email first.", "warn");
+            return;
+          }
+          if (password.length < 8) {
+            setStatus(els.resetStatus, "The new password must have at least 8 characters.", "err");
+            return;
+          }
+          if (password !== els.resetConfirm.value) {
+            setStatus(els.resetStatus, "The new passwords do not match.", "err");
+            return;
+          }
+          setStatus(els.resetStatus, "Resetting password…", "info");
+          var r = await request("POST", API + "/auth/reset-password", { token: token, new_password: password });
+          if (r.ok) {
+            saveTokens(null);
+            els.userBox.textContent = "No user loaded.";
+            els.resetForm.reset();
+            setStatus(els.resetStatus, "Password reset. Log in with the new password.", "ok");
+            setStatus(els.loginStatus, "Password reset. Log in with the new password.", "ok");
+            els.loginForm.scrollIntoView({ behavior: "smooth", block: "center" });
+          } else {
+            setStatus(els.resetStatus, "Reset failed: " + friendly(r.status, r.data), "err");
+          }
+        });
+
+        els.toggleResetPassword.addEventListener("click", function () {
+          var show = els.resetPassword.type === "password";
+          els.resetPassword.type = show ? "text" : "password";
+          els.toggleResetPassword.textContent = show ? "Hide" : "Show";
+          els.toggleResetPassword.setAttribute("aria-pressed", show ? "true" : "false");
         });
 
         els.toggleLoginPassword.addEventListener("click", function () {
@@ -627,6 +751,7 @@
       initEls();
       loadTokens();
       bind();
+      loadResetTokenFromURL();
       checkEnvironment();
     })();
   </script>

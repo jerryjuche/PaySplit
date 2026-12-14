@@ -40,6 +40,11 @@ func TestAuthTestPageServesLiveHarness(t *testing.T) {
 		"/auth/login",
 		"/auth/refresh",
 		"/auth/logout",
+		"/auth/forgot-password",
+		"/auth/reset-password",
+		"reset_token",
+		`id="forgotForm"`,
+		`id="resetForm"`,
 		"/me",
 	} {
 		if !strings.Contains(html, want) {
