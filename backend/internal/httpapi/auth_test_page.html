@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>PaySplit Auth Lab</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #10231b;
+      --muted: #5d7168;
+      --line: #d7e3dc;
+      --panel: #ffffff;
+      --canvas: #eef4f0;
+      --brand: #087a52;
+      --brand-dark: #045c3d;
+      --brand-soft: #e2f3eb;
+      --danger: #a82f2f;
+      --danger-soft: #fbe9e9;
+      --warn: #8a5a00;
+      --warn-soft: #fff4d6;
+      --ok: #146c43;
+      --ok-soft: #e4f5eb;
+      --shadow: 0 18px 45px rgba(16, 35, 27, 0.09);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 8% 0%, #d9efe4 0, transparent 38rem),
+        radial-gradient(circle at 95% 8%, #dce9ff 0, transparent 34rem),
+        var(--canvas);
+      color: var(--ink);
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    header {
+      background: linear-gradient(120deg, #063d2a, var(--brand));
+      color: #fff;
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+      box-shadow: 0 10px 30px rgba(4, 92, 61, 0.22);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; font-weight: 800; letter-spacing: -0.02em; font-size: 21px; }
+    .brand span { font-weight: 500; opacity: 0.78; font-size: 14px; letter-spacing: 0.02em; }
+    .env {
+      border: 1px solid rgba(255,255,255,0.3);
+      background: rgba(255,255,255,0.12);
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    main { width: min(1180px, calc(100% - 32px)); margin: 28px auto 60px; }
+    .hero { max-width: 760px; margin-bottom: 22px; }
+    .hero h1 { margin: 0 0 8px; font-size: clamp(28px, 4vw, 42px); line-height: 1.05; letter-spacing: -0.035em; }
+    .hero p { margin: 0; color: var(--muted); font-size: 15px; }
+    .hero code { font-family: var(--mono); font-size: 0.9em; color: var(--brand-dark); }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 18px; align-items: start; }
+    .stack { display: grid; gap: 18px; min-width: 0; }
+    .card {
+      background: rgba(255,255,255,0.9);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+    }
+    .card h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: -0.02em; }
+    .card .hint { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    label { display: block; font-size: 12px; font-weight: 750; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); margin: 13px 0 6px; }
+    input {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: #fbfdfc;
+      border-radius: 11px;
+      padding: 11px 12px;
+      font: inherit;
+      color: var(--ink);
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(8, 122, 82, 0.14); }
+    .actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 16px; }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font: inherit;
+      font-weight: 750;
+      cursor: pointer;
+      background: var(--brand);
+      color: #fff;
+      transition: transform 0.1s, background 0.15s, opacity 0.15s;
+    }
+    button:hover { background: var(--brand-dark); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+    button.secondary { background: var(--brand-soft); color: var(--brand-dark); }
+    button.secondary:hover { background: #d2ebdf; }
+    button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    button.ghost:hover { background: #f4f8f6; }
+    button.danger { background: var(--danger-soft); color: var(--danger); }
+    button.danger:hover { background: #f6d6d6; }
+    button.small { padding: 6px 9px; font-size: 12px; border-radius: 8px; }
+    .status {
+      min-height: 44px;
+      margin-top: 14px;
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: #fbfdfc;
+      color: var(--muted);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .status.ok { background: var(--ok-soft); border-color: #b9dfc9; color: var(--ok); }
+    .status.err { background: var(--danger-soft); border-color: #efc2c2; color: var(--danger); }
+    .status.warn { background: var(--warn-soft); border-color: #ecd899; color: var(--warn); }
+    .status.info { background: #eef5ff; border-color: #c8daf6; color: #24548f; }
+    .session-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 5px 9px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+    .pill.on { background: var(--ok-soft); color: var(--ok); }
+    .pill.off { background: #edf1ef; color: var(--muted); }
+    .token-row { margin-top: 14px; }
+    .token-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .token-label span:first-child { font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+    .token {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      background: #0e241b;
+      color: #d8f5e7;
+      border-radius: 10px;
+      padding: 10px 11px;
+      min-height: 39px;
+      word-break: break-all;
+      white-space: pre-wrap;
+    }
+    .user-box { margin-top: 14px; background: #f7faf8; border: 1px solid var(--line); border-radius: 11px; padding: 11px 12px; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .log { margin-top: 12px; max-height: 430px; overflow: auto; display: grid; gap: 8px; }
+    .log-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+    .log-item { border: 1px solid var(--line); border-radius: 10px; background: #fbfdfc; overflow: hidden; }
+    .log-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font: 11.5px/1.4 var(--mono); border-bottom: 1px solid var(--line); }
+    .log-method { font-weight: 800; color: var(--brand-dark); }
+    .log-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .log-code { font-weight: 800; }
+    .log-code.ok { color: var(--ok); }
+    .log-code.bad { color: var(--danger); }
+    .log-body { margin: 0; padding: 9px 10px; font: 11px/1.55 var(--mono); color: #29443a; white-space: pre-wrap; word-break: break-word; max-height: 210px; overflow: auto; }
+    .footer-note { margin-top: 18px; color: var(--muted); font-size: 12px; }
+    .footer-note strong { color: var(--ink); }
+    @media (max-width: 880px) {
+      .grid { grid-template-columns: 1fr; }
+      main { margin-top: 20px; }
+    }
+    @media (max-width: 520px) {
+      header { padding: 15px 16px; }
+      main { width: min(100% - 20px, 1180px); }
+      .card { padding: 16px; border-radius: 15px; }
+      .actions button { flex: 1 1 auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">PaySplit <span>Auth Lab</span></div>
+    <div class="env" id="envBadge">Checking live environment…</div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Test the live auth flow.</h1>
+      <p>Register, receive the real verification email, verify the code, log in, and validate the session against <code>/v1</code>. This page creates a real account.</p>
+    </section>
+
+    <div class="grid">
+      <div class="stack">
+        <section class="card">
+          <h2>Create account</h2>
+          <p class="hint">Use an inbox you control. Gmail aliases like <strong>you+ps-test1@gmail.com</strong> work well for repeat tests.</p>
+          <form id="registerForm">
+            <label for="regName">Full name</label>
+            <input id="regName" name="full_name" autocomplete="name" required placeholder="Live Email Test">
+            <label for="regEmail">Email</label>
+            <input id="regEmail" name="email" type="email" autocomplete="email" required placeholder="you+ps-test1@example.com">
+            <label for="regPassword">Password</label>
+            <input id="regPassword" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">
+            <label for="regPhone">Phone <span style="text-transform:none;font-weight:500">(optional)</span></label>
+            <input id="regPhone" name="phone" autocomplete="tel" placeholder="08012345678">
+            <div class="actions">
+              <button type="submit">Create live account</button>
+            </div>
+          </form>
+          <div class="status" id="registerStatus" role="status" aria-live="polite">Ready.</div>
+        </section>
+
+        <section class="card">
+          <h2>Verify email</h2>
+          <p class="hint">The code is 6 digits, expires in 15 minutes, and resend is limited to once per 60 seconds.</p>
+          <form id="verifyForm">
+            <label for="verifyEmail">Email</label>
+            <input id="verifyEmail" name="email" type="email" autocomplete="email" required placeholder="you+ps-test1@example.com">
+            <label for="verifyCode">6-digit code</label>
+            <input id="verifyCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
+            <div class="actions">
+              <button type="submit">Verify email</button>
+              <button type="button" class="secondary" id="resendBtn">Resend code</button>
+            </div>
+          </form>
+          <div class="status" id="verifyStatus" role="status" aria-live="polite">Waiting for a code.</div>
+        </section>
+
+        <section class="card">
+          <h2>Log in</h2>
+          <p class="hint">Use an existing account to confirm login and refresh token rotation.</p>
+          <form id="loginForm">
+            <label for="loginEmail">Email</label>
+            <input id="loginEmail" name="email" type="email" autocomplete="email" required placeholder="you+ps-test1@example.com">
+            <label for="loginPassword">Password</label>
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" required placeholder="Your password">
+            <div class="actions">
+              <button type="submit">Log in</button>
+            </div>
+          </form>
+          <div class="status" id="loginStatus" role="status" aria-live="polite">Not logged in.</div>
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="card">
+          <div class="session-head">
+            <div>
+              <h2>Session</h2>
+              <p class="hint" style="margin-bottom:0">Tokens stay in this browser tab only.</p>
+            </div>
+            <span class="pill off" id="sessionPill">No session</span>
+          </div>
+
+          <div class="token-row">
+            <div class="token-label">
+              <span>Access token</span>
+              <span>
+                <button type="button" class="ghost small" id="revealBtn" disabled>Reveal</button>
+                <button type="button" class="ghost small" id="copyAccessBtn" disabled>Copy</button>
+              </span>
+            </div>
+            <div class="token" id="accessToken">No active session.</div>
+          </div>
+
+          <div class="token-row">
+            <div class="token-label">
+              <span>Refresh token</span>
+              <button type="button" class="ghost small" id="copyRefreshBtn" disabled>Copy</button>
+            </div>
+            <div class="token" id="refreshToken">No active session.</div>
+          </div>
+
+          <div class="user-box" id="userBox">No user loaded.</div>
+
+          <div class="actions">
+            <button type="button" class="secondary" id="meBtn" disabled>GET /me</button>
+            <button type="button" class="secondary" id="refreshBtn" disabled>Refresh session</button>
+            <button type="button" class="danger" id="logoutBtn" disabled>Log out</button>
+            <button type="button" class="ghost" id="clearBtn">Clear</button>
+          </div>
+          <div class="status" id="sessionStatus" role="status" aria-live="polite">Register or log in to start a session.</div>
+        </section>
+
+        <section class="card">
+          <div class="session-head">
+            <div>
+              <h2>Request log</h2>
+              <p class="hint" style="margin-bottom:0">Live requests and JSON responses.</p>
+            </div>
+            <button type="button" class="ghost small" id="clearLogBtn">Clear log</button>
+          </div>
+          <div class="log" id="log"><div class="log-empty">No requests yet.</div></div>
+        </section>
+
+        <p class="footer-note"><strong>Notes:</strong> In production the OTP is never written to logs. If the email does not arrive, wait 60 seconds and resend, then check Render logs for <code>send email</code> warnings.</p>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var STORAGE_KEY = "paysplit.authLab.tokens";
+      var API = "/v1";
+      var state = { tokens: null, revealed: false, resendUntil: 0, resendTimer: null };
+      var els = {};
+
+      function $(id) { return document.getElementById(id); }
+
+      function initEls() {
+        [
+          "envBadge", "registerForm", "regName", "regEmail", "regPassword", "regPhone", "registerStatus",
+          "verifyForm", "verifyEmail", "verifyCode", "verifyStatus", "resendBtn",
+          "loginForm", "loginEmail", "loginPassword", "loginStatus",
+          "sessionPill", "accessToken", "refreshToken", "revealBtn", "copyAccessBtn", "copyRefreshBtn",
+          "userBox", "meBtn", "refreshBtn", "logoutBtn", "clearBtn", "sessionStatus", "log", "clearLogBtn"
+        ].forEach(function (id) { els[id] = $(id); });
+      }
+
+      function loadTokens() {
+        try {
+          var raw = sessionStorage.getItem(STORAGE_KEY);
+          if (raw) state.tokens = JSON.parse(raw);
+        } catch (err) {
+          state.tokens = null;
+        }
+        renderSession();
+      }
+
+      function saveTokens(tokens) {
+        state.tokens = tokens || null;
+        if (tokens) {
+          sessionStorage.setItem(STORAGE_KEY, JSON.stringify(tokens));
+        } else {
+          sessionStorage.removeItem(STORAGE_KEY);
+        }
+        renderSession();
+      }
+
+      function maskToken(value) {
+        if (!value) return "No active session.";
+        if (value.length <= 30) return value;
+        return value.slice(0, 16) + " … " + value.slice(-8);
+      }
+
+      function renderSession() {
+        var t = state.tokens;
+        var has = !!(t && t.access_token);
+        els.sessionPill.textContent = has ? "Active session" : "No session";
+        els.sessionPill.className = "pill " + (has ? "on" : "off");
+        els.accessToken.textContent = has ? (state.revealed ? t.access_token : maskToken(t.access_token)) : "No active session.";
+        els.refreshToken.textContent = has ? (state.revealed ? (t.refresh_token || "—") : maskToken(t.refresh_token)) : "No active session.";
+        els.revealBtn.textContent = state.revealed ? "Hide" : "Reveal";
+        [els.revealBtn, els.copyAccessBtn, els.copyRefreshBtn, els.meBtn, els.refreshBtn, els.logoutBtn].forEach(function (b) {
+          b.disabled = !has;
+        });
+        if (!has) els.userBox.textContent = "No user loaded.";
+      }
+
+      function setStatus(el, message, kind) {
+        el.textContent = message;
+        el.className = "status" + (kind ? " " + kind : "");
+      }
+
+      function friendly(status, data) {
+        if (data && data.error) {
+          return data.error.code + ": " + data.error.message;
+        }
+        if (typeof data === "string" && data) return data;
+        return "HTTP " + status;
+      }
+
+      function pretty(data) {
+        if (typeof data === "string") return data;
+        return JSON.stringify(data, null, 2);
+      }
+
+      function addLog(method, path, status, data) {
+        var empty = els.log.querySelector(".log-empty");
+        if (empty) empty.remove();
+
+        var item = document.createElement("div");
+        item.className = "log-item";
+
+        var top = document.createElement("div");
+        top.className = "log-top";
+
+        var methodEl = document.createElement("span");
+        methodEl.className = "log-method";
+        methodEl.textContent = method;
+
+        var pathEl = document.createElement("span");
+        pathEl.className = "log-path";
+        pathEl.textContent = path;
+
+        var codeEl = document.createElement("span");
+        codeEl.className = "log-code " + (status >= 200 && status < 300 ? "ok" : "bad");
+        codeEl.textContent = status === "ERR" ? "ERR" : String(status);
+
+        top.append(methodEl, pathEl, codeEl);
+
+        var body = document.createElement("pre");
+        body.className = "log-body";
+        body.textContent = pretty(data);
+
+        item.append(top, body);
+        els.log.prepend(item);
+      }
+
+      async function request(method, path, body, token) {
+        var headers = { "Accept": "application/json" };
+        var options = { method: method, headers: headers };
+        if (body !== undefined) {
+          headers["Content-Type"] = "application/json";
+          options.body = JSON.stringify(body);
+        }
+        if (token) headers["Authorization"] = "Bearer " + token;
+
+        var response;
+        var text = "";
+        try {
+          response = await fetch(path, options);
+          text = await response.text();
+        } catch (err) {
+          addLog(method, path, "ERR", { error: { code: "network_error", message: String(err) } });
+          return { ok: false, status: 0, data: null };
+        }
+
+        var data = text;
+        try { data = text ? JSON.parse(text) : {}; } catch (err) { /* keep text */ }
+        addLog(method, path, response.status, data);
+        return { ok: response.ok, status: response.status, data: data };
+      }
+
+      function syncEmail(value) {
+        if (!value) return;
+        if (!els.verifyEmail.value) els.verifyEmail.value = value;
+        if (!els.loginEmail.value) els.loginEmail.value = value;
+      }
+
+      async function loadMe(statusEl, quiet) {
+        if (!state.tokens || !state.tokens.access_token) {
+          if (!quiet) setStatus(statusEl, "No access token. Register or log in first.", "warn");
+          return;
+        }
+        var r = await request("GET", API + "/me", undefined, state.tokens.access_token);
+        if (r.ok && r.data && r.data.user) {
+          els.userBox.textContent = pretty(r.data.user);
+          if (!quiet) setStatus(statusEl, "Session is valid. User loaded from GET /v1/me.", "ok");
+        } else {
+          els.userBox.textContent = pretty(r.data);
+          if (!quiet) setStatus(statusEl, "GET /me failed: " + friendly(r.status, r.data), "err");
+        }
+      }
+
+      function startResendCooldown() {
+        state.resendUntil = Date.now() + 60000;
+        if (state.resendTimer) clearInterval(state.resendTimer);
+        function tick() {
+          var left = Math.ceil((state.resendUntil - Date.now()) / 1000);
+          if (left <= 0) {
+            clearInterval(state.resendTimer);
+            state.resendTimer = null;
+            els.resendBtn.disabled = false;
+            els.resendBtn.textContent = "Resend code";
+            return;
+          }
+          els.resendBtn.disabled = true;
+          els.resendBtn.textContent = "Resend in " + left + "s";
+        }
+        tick();
+        state.resendTimer = setInterval(tick, 1000);
+      }
+
+      async function copyValue(value, label) {
+        if (!value) return;
+        try {
+          await navigator.clipboard.writeText(value);
+          setStatus(els.sessionStatus, label + " copied.", "ok");
+        } catch (err) {
+          setStatus(els.sessionStatus, "Copy failed. Reveal the token and copy it manually.", "warn");
+        }
+      }
+
+      function bind() {
+        els.registerForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          var payload = {
+            full_name: els.regName.value.trim(),
+            email: els.regEmail.value.trim(),
+            password: els.regPassword.value
+          };
+          var phone = els.regPhone.value.trim();
+          if (phone) payload.phone = phone;
+          setStatus(els.registerStatus, "Creating live account…", "info");
+          var r = await request("POST", API + "/auth/register", payload);
+          if (r.ok && r.data && r.data.tokens) {
+            saveTokens(r.data.tokens);
+            syncEmail(payload.email);
+            els.verifyEmail.value = payload.email;
+            els.loginEmail.value = payload.email;
+            els.userBox.textContent = pretty(r.data.user || {});
+            setStatus(els.registerStatus, "Account created. Check " + payload.email + " for the verification code.", "ok");
+            await loadMe(els.sessionStatus, true);
+          } else {
+            setStatus(els.registerStatus, "Registration failed: " + friendly(r.status, r.data), "err");
+          }
+        });
+
+        els.verifyForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          var payload = { email: els.verifyEmail.value.trim(), code: els.verifyCode.value.trim() };
+          setStatus(els.verifyStatus, "Checking code…", "info");
+          var r = await request("POST", API + "/auth/verify-email", payload);
+          if (r.ok) {
+            setStatus(els.verifyStatus, "Email verified. Confirm the session with GET /me.", "ok");
+            await loadMe(els.sessionStatus, false);
+          } else {
+            setStatus(els.verifyStatus, "Verification failed: " + friendly(r.status, r.data), "err");
+          }
+        });
+
+        els.resendBtn.addEventListener("click", async function () {
+          if (Date.now() < state.resendUntil) return;
+          var email = els.verifyEmail.value.trim();
+          if (!email) {
+            setStatus(els.verifyStatus, "Enter the email address first.", "warn");
+            return;
+          }
+          var r = await request("POST", API + "/auth/resend-verification", { email: email });
+          startResendCooldown();
+          if (r.ok) {
+            setStatus(els.verifyStatus, "Resend accepted. The email worker polls every 5 seconds. Check inbox and spam.", "ok");
+          } else {
+            setStatus(els.verifyStatus, "Resend failed: " + friendly(r.status, r.data), "err");
+          }
+        });
+
+        els.loginForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          var payload = { email: els.loginEmail.value.trim(), password: els.loginPassword.value };
+          setStatus(els.loginStatus, "Logging in…", "info");
+          var r = await request("POST", API + "/auth/login", payload);
+          if (r.ok && r.data && r.data.tokens) {
+            saveTokens(r.data.tokens);
+            els.userBox.textContent = pretty(r.data.user || {});
+            setStatus(els.loginStatus, "Logged in. Session tokens stored for this tab.", "ok");
+            await loadMe(els.sessionStatus, true);
+          } else {
+            setStatus(els.loginStatus, "Login failed: " + friendly(r.status, r.data), "err");
+          }
+        });
+
+        els.meBtn.addEventListener("click", function () { loadMe(els.sessionStatus, false); });
+
+        els.refreshBtn.addEventListener("click", async function () {
+          if (!state.tokens || !state.tokens.refresh_token) {
+            setStatus(els.sessionStatus, "No refresh token. Log in again.", "warn");
+            return;
+          }
+          setStatus(els.sessionStatus, "Rotating refresh token…", "info");
+          var r = await request("POST", API + "/auth/refresh", { refresh_token: state.tokens.refresh_token });
+          if (r.ok && r.data && r.data.tokens) {
+            saveTokens(r.data.tokens);
+            setStatus(els.sessionStatus, "Session refreshed. Old refresh token is now invalid.", "ok");
+            await loadMe(els.sessionStatus, true);
+          } else {
+            setStatus(els.sessionStatus, "Refresh failed: " + friendly(r.status, r.data), "err");
+          }
+        });
+
+        els.logoutBtn.addEventListener("click", async function () {
+          var refresh = state.tokens && state.tokens.refresh_token;
+          if (refresh) {
+            await request("POST", API + "/auth/logout", { refresh_token: refresh });
+          }
+          saveTokens(null);
+          els.userBox.textContent = "No user loaded.";
+          setStatus(els.sessionStatus, "Logged out. Refresh token revoked and local session cleared.", "ok");
+        });
+
+        els.clearBtn.addEventListener("click", function () {
+          saveTokens(null);
+          els.userBox.textContent = "No user loaded.";
+          setStatus(els.sessionStatus, "Local session cleared.", "info");
+        });
+
+        els.revealBtn.addEventListener("click", function () {
+          state.revealed = !state.revealed;
+          renderSession();
+        });
+
+        els.copyAccessBtn.addEventListener("click", function () {
+          if (state.tokens) copyValue(state.tokens.access_token, "Access token");
+        });
+        els.copyRefreshBtn.addEventListener("click", function () {
+          if (state.tokens) copyValue(state.tokens.refresh_token, "Refresh token");
+        });
+        els.clearLogBtn.addEventListener("click", function () {
+          els.log.textContent = "";
+          var empty = document.createElement("div");
+          empty.className = "log-empty";
+          empty.textContent = "No requests yet.";
+          els.log.append(empty);
+        });
+      }
+
+      async function checkEnvironment() {
+        var r = await request("GET", "/readyz");
+        if (r.ok && r.data) {
+          var db = r.data.database === "ok" ? "DB ok" : "DB " + (r.data.database || "unknown");
+          els.envBadge.textContent = "LIVE · " + (r.data.env || "unknown") + " · " + db;
+        } else {
+          els.envBadge.textContent = "Live environment unknown";
+        }
+      }
+
+      initEls();
+      loadTokens();
+      bind();
+      checkEnvironment();
+    })();
+  </script>
+</body>
+</html>
