@@ -20,6 +20,8 @@ const (
 	KYCStatusVerified = KYCStatusApproved
 )
 
+const userColumns = `id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at`
+
 // User is a PaySplit customer or admin.
 type User struct {
 	ID                 string    `json:"id"`
@@ -29,6 +31,12 @@ type User struct {
 	Phone              string    `json:"phone,omitempty"`
 	KYCStatus          string    `json:"kyc_status"`
 	EmailVerified      bool      `json:"email_verified"`
+	Country            string    `json:"country,omitempty"`
+	ExpectedSalaryDay  int       `json:"expected_salary_day,omitempty"`
+	NotifySalary       bool      `json:"notify_salary"`
+	NotifySplits       bool      `json:"notify_splits"`
+	NotifyTransfers    bool      `json:"notify_transfers"`
+	NotifyReceipts     bool      `json:"notify_receipts"`
 	Role               string    `json:"role"`
 	MustChangePassword bool      `json:"must_change_password"`
 	CreatedAt          time.Time `json:"created_at"`
@@ -40,9 +48,9 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO users (email, password_hash, full_name, phone)
 		VALUES ($1, $2, $3, NULLIF($4, ''))
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at`,
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at`,
 		email, passwordHash, fullName, phone).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Role, &u.MustChangePassword, &u.CreatedAt)
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Role, &u.MustChangePassword, &u.CreatedAt)
 	if isUnique(err) {
 		return User{}, ErrDuplicate
 	}
@@ -52,15 +60,43 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 // UserByEmail finds a user for login.
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at
+		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at
 		FROM users WHERE email = $1`, email))
 }
 
 // UserByID finds a user by id.
 func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at
+		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at
 		FROM users WHERE id = $1::uuid`, id))
+}
+
+// UpdateProfile updates customer profile fields. Empty strings preserve the
+// current value; a nil expected day preserves it and zero clears it.
+func (s *Store) UpdateProfile(ctx context.Context, userID, fullName, phone, country string, expectedSalaryDay *int) error {
+	var day any
+	if expectedSalaryDay != nil {
+		day = *expectedSalaryDay
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE users SET
+			full_name = COALESCE(NULLIF($2, ''), full_name),
+			phone = COALESCE(NULLIF($3, ''), phone),
+			country = COALESCE(NULLIF($4, ''), country),
+			expected_salary_day = CASE
+				WHEN $5::int IS NULL THEN expected_salary_day
+				WHEN $5 = 0 THEN NULL
+				ELSE $5
+			END,
+			updated_at = now()
+		WHERE id = $1::uuid`, userID, fullName, phone, country, day)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // DeleteUser removes a user. Related rows cascade.
@@ -75,7 +111,7 @@ type rowScanner interface {
 
 func (s *Store) scanUser(row rowScanner) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Role, &u.MustChangePassword, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Role, &u.MustChangePassword, &u.CreatedAt)
 	if isNotFound(err) {
 		return User{}, ErrNotFound
 	}

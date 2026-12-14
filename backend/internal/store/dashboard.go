@@ -18,7 +18,9 @@ type Dashboard struct {
 	RecentRuns              []SplitRunSummary `json:"recent_runs"`
 	RunNowAvailable         bool              `json:"run_now_available"`
 	NextSalaryDate          *string           `json:"next_salary_date,omitempty"`
+	NextSplitDate           *string           `json:"next_split_date,omitempty"`
 	NextSalaryExpected      bool              `json:"next_salary_expected"`
+	SalaryAwaited           bool              `json:"salary_awaited"`
 }
 
 // DashboardForUser builds the home view from the ledger.
@@ -75,12 +77,42 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 	}
 	d.RunNowAvailable = user.KYCStatus == KYCStatusVerified && salary > 0 && len(rules) > 0
 
-	// Expected, not scheduled: PaySplit does not know the employer's date.
-	next := time.Now().AddDate(0, 1, 0).Format("2006-01-02")
-	d.NextSalaryDate = &next
-	d.NextSalaryExpected = true
+	if user.ExpectedSalaryDay >= 1 && user.ExpectedSalaryDay <= 31 {
+		now := time.Now().UTC()
+		expected := expectedDateForMonth(now.Year(), now.Month(), user.ExpectedSalaryDay)
+
+		var receivedThisMonth bool
+		if err := s.pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM salary_payments
+				WHERE user_id = $1::uuid AND received_at >= date_trunc('month', now())
+			)`, userID).Scan(&receivedThisMonth); err != nil {
+			return Dashboard{}, err
+		}
+
+		next := expected
+		if receivedThisMonth {
+			next = expectedDateForMonth(now.Year(), now.Month()+1, user.ExpectedSalaryDay)
+		} else {
+			d.SalaryAwaited = !now.Before(expected)
+		}
+
+		nextDate := next.Format("2006-01-02")
+		d.NextSalaryDate = &nextDate
+		d.NextSplitDate = &nextDate
+		d.NextSalaryExpected = true
+	}
 
 	return d, nil
+}
+
+// expectedDateForMonth clamps a day-of-month to the last day of the month.
+func expectedDateForMonth(year int, month time.Month, day int) time.Time {
+	lastDay := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	if day > lastDay {
+		day = lastDay
+	}
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
 
 // KYCSession is one EasyOnboard attempt.

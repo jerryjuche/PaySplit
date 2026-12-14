@@ -38,7 +38,7 @@ type kycRequest struct {
 }
 
 func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
-	user, ok := a.requireEmailVerified(w, r)
+	user, ok := a.requireKYCProfile(w, r)
 	if !ok {
 		return
 	}

@@ -254,6 +254,7 @@ paths:
                   liveness_status: {type: string, enum: [not_started, in_progress, pending_review, passed, failed]}
         "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
         "502": {$ref: "#/components/responses/Error"}
 
   /v1/virtual-account:
@@ -495,6 +496,7 @@ paths:
                     additionalProperties: true
         "403": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
 
   /v1/kyc/status:
     get:
@@ -515,6 +517,9 @@ paths:
                   id_type: {type: string, enum: [bvn, nin]}
                   next_step: {type: string}
                   email_verified: {type: boolean}
+                  profile_complete: {type: boolean}
+                  country: {type: string, example: NG}
+                  country_supported: {type: boolean}
         "401": {$ref: "#/components/responses/Error"}
 
   /v1/kyc/callback:
@@ -616,12 +621,35 @@ paths:
       tags: [Account]
       summary: List beneficiaries.
       responses:
-        "200": {description: Beneficiaries}
+        "200":
+          description: Beneficiaries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  beneficiaries:
+                    type: array
+                    items: {$ref: "#/components/schemas/Beneficiary"}
     post:
       tags: [Account]
       summary: Add a beneficiary.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BeneficiaryCreateRequest"}
       responses:
-        "201": {description: Created}
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  beneficiary: {$ref: "#/components/schemas/Beneficiary"}
+        "400": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
 
   /v1/beneficiaries/{id}:
     get:
@@ -633,17 +661,38 @@ paths:
           required: true
           schema: {type: string, format: uuid}
       responses:
-        "200": {description: Beneficiary}
+        "200":
+          description: Beneficiary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  beneficiary: {$ref: "#/components/schemas/Beneficiary"}
     patch:
       tags: [Account]
-      summary: Update a beneficiary.
+      summary: Update a beneficiary's name, category, or narration.
       parameters:
         - name: id
           in: path
           required: true
           schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/BeneficiaryUpdateRequest"}
       responses:
-        "200": {description: Updated}
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  beneficiary: {$ref: "#/components/schemas/Beneficiary"}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
     delete:
       tags: [Account]
       summary: Soft-delete a beneficiary.
@@ -660,7 +709,14 @@ paths:
       tags: [Money]
       summary: Customer home view.
       responses:
-        "200": {description: Dashboard}
+        "200":
+          description: Dashboard
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dashboard: {$ref: "#/components/schemas/Dashboard"}
 
   /v1/transactions:
     get:
@@ -923,10 +979,12 @@ components:
 
     ProfileUpdateRequest:
       type: object
-      required: [full_name]
+      description: Partial update. Empty fields are left unchanged.
       properties:
         full_name: {type: string, minLength: 1}
-        phone: {type: string}
+        phone: {type: string, description: "Nigerian numbers are stored as E.164; other countries must include a leading +."}
+        country: {type: string, pattern: "^[A-Za-z]{2}$", example: NG}
+        expected_salary_day: {type: integer, minimum: 0, maximum: 31, description: "Day of month salary is expected. Send 0 to clear."}
 
     User:
       type: object
@@ -936,8 +994,64 @@ components:
         full_name: {type: string}
         phone: {type: string}
         email_verified: {type: boolean}
+        country: {type: string, example: NG}
+        expected_salary_day: {type: integer, minimum: 1, maximum: 31}
+        notify_salary: {type: boolean}
+        notify_splits: {type: boolean}
+        notify_transfers: {type: boolean}
+        notify_receipts: {type: boolean}
         kyc_status: {$ref: "#/components/schemas/KYCStatus"}
+        role: {type: string, enum: [customer, admin]}
+        must_change_password: {type: boolean}
         created_at: {type: string, format: date-time}
+
+    Beneficiary:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        category: {type: string, enum: [Family, Personal, Rent, Utilities, Education, Bills, Other]}
+        narration: {type: string}
+        bank_code: {type: string}
+        bank_name: {type: string}
+        account_number: {type: string, description: Masked account number}
+        account_name: {type: string}
+        created_at: {type: string, format: date-time}
+
+    BeneficiaryCreateRequest:
+      type: object
+      required: [name, category, bank_code, bank_name, account_number]
+      properties:
+        name: {type: string, minLength: 1}
+        category: {type: string, enum: [Family, Personal, Rent, Utilities, Education, Bills, Other]}
+        narration: {type: string}
+        bank_code: {type: string}
+        bank_name: {type: string}
+        account_number: {type: string, pattern: "^[0-9]{10}$"}
+
+    BeneficiaryUpdateRequest:
+      type: object
+      description: Partial update. Omit narration to preserve it; send an empty string to clear it.
+      properties:
+        name: {type: string, minLength: 1}
+        category: {type: string, enum: [Family, Personal, Rent, Utilities, Education, Bills, Other]}
+        narration: {type: string}
+
+    Dashboard:
+      type: object
+      properties:
+        virtual_account: {$ref: "#/components/schemas/VirtualAccount"}
+        balance_kobo: {type: integer, format: int64}
+        salary_balance_kobo: {type: integer, format: int64}
+        total_wallet_kobo: {type: integer, format: int64}
+        total_salary_received_kobo: {type: integer, format: int64}
+        total_allocated_kobo: {type: integer, format: int64}
+        recent_runs: {type: array, items: {type: object, additionalProperties: true}}
+        run_now_available: {type: boolean}
+        next_salary_date: {type: string, format: date, description: Expected, not scheduled by PaySplit.}
+        next_split_date: {type: string, format: date, description: Expected; follows next_salary_date.}
+        next_salary_expected: {type: boolean}
+        salary_awaited: {type: boolean, description: "True when this month's expected date has passed and no salary has been received this month."}
 
     TokenPair:
       type: object

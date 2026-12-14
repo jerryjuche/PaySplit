@@ -2,13 +2,53 @@ package store
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 )
+
+const (
+	BeneficiaryCategoryFamily    = "Family"
+	BeneficiaryCategoryPersonal  = "Personal"
+	BeneficiaryCategoryRent      = "Rent"
+	BeneficiaryCategoryUtilities = "Utilities"
+	BeneficiaryCategoryEducation = "Education"
+	BeneficiaryCategoryBills     = "Bills"
+	BeneficiaryCategoryOther     = "Other"
+)
+
+// BeneficiaryCategories is the canonical order used by API clients.
+var BeneficiaryCategories = []string{
+	BeneficiaryCategoryFamily,
+	BeneficiaryCategoryPersonal,
+	BeneficiaryCategoryRent,
+	BeneficiaryCategoryUtilities,
+	BeneficiaryCategoryEducation,
+	BeneficiaryCategoryBills,
+	BeneficiaryCategoryOther,
+}
+
+// ErrInvalidBeneficiaryCategory is returned for unsupported category labels.
+var ErrInvalidBeneficiaryCategory = errors.New("store: invalid beneficiary category")
+
+// NormalizeBeneficiaryCategory accepts case-insensitive input and returns the
+// canonical stored label.
+func NormalizeBeneficiaryCategory(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	for _, category := range BeneficiaryCategories {
+		if strings.EqualFold(value, category) {
+			return category, nil
+		}
+	}
+	return "", ErrInvalidBeneficiaryCategory
+}
 
 // Beneficiary is a saved payout account.
 type Beneficiary struct {
 	ID            string    `json:"id"`
 	Name          string    `json:"name"`
+	Category      string    `json:"category"`
+	Narration     string    `json:"narration,omitempty"`
 	BankCode      string    `json:"bank_code"`
 	BankName      string    `json:"bank_name"`
 	AccountNumber string    `json:"account_number"`
@@ -17,11 +57,11 @@ type Beneficiary struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
-const beneficiaryColumns = `id::text, name, bank_code, bank_name, account_number, account_name, recipient_code, created_at`
+const beneficiaryColumns = `id::text, name, category, narration, bank_code, bank_name, account_number, account_name, recipient_code, created_at`
 
 func scanBeneficiary(row rowScanner) (Beneficiary, error) {
 	var b Beneficiary
-	err := row.Scan(&b.ID, &b.Name, &b.BankCode, &b.BankName, &b.AccountNumber, &b.AccountName, &b.RecipientCode, &b.CreatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.Category, &b.Narration, &b.BankCode, &b.BankName, &b.AccountNumber, &b.AccountName, &b.RecipientCode, &b.CreatedAt)
 	if isNotFound(err) {
 		return Beneficiary{}, ErrNotFound
 	}
@@ -65,26 +105,37 @@ func (s *Store) FindBeneficiaryByAccount(ctx context.Context, userID, accountNum
 
 // CreateBeneficiary stores a payout account with its Paystack recipient code.
 func (s *Store) CreateBeneficiary(ctx context.Context, userID string, b Beneficiary) (Beneficiary, error) {
+	category := b.Category
+	if category == "" {
+		category = BeneficiaryCategoryOther
+	}
 	out, err := scanBeneficiary(s.pool.QueryRow(ctx, `
-		INSERT INTO beneficiaries (user_id, name, bank_code, bank_name, account_number, account_name, recipient_code)
-		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)
+		INSERT INTO beneficiaries (user_id, name, category, narration, bank_code, bank_name, account_number, account_name, recipient_code)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING `+beneficiaryColumns,
-		userID, b.Name, b.BankCode, b.BankName, b.AccountNumber, b.AccountName, b.RecipientCode))
+		userID, b.Name, category, b.Narration, b.BankCode, b.BankName, b.AccountNumber, b.AccountName, b.RecipientCode))
 	if isUnique(err) {
 		return Beneficiary{}, ErrDuplicate
 	}
 	return out, err
 }
 
-// UpdateBeneficiary changes the name and account name of a live beneficiary.
-func (s *Store) UpdateBeneficiary(ctx context.Context, userID, id, name, accountName string) (Beneficiary, error) {
+// UpdateBeneficiary changes editable fields of a live beneficiary. Empty
+// strings preserve the current value; a nil narration preserves it too.
+func (s *Store) UpdateBeneficiary(ctx context.Context, userID, id, name, category, accountName string, narration *string) (Beneficiary, error) {
+	var narrationArg any
+	if narration != nil {
+		narrationArg = *narration
+	}
 	return scanBeneficiary(s.pool.QueryRow(ctx, `
 		UPDATE beneficiaries SET
 			name = COALESCE(NULLIF($3, ''), name),
-			account_name = COALESCE(NULLIF($4, ''), account_name),
+			category = COALESCE(NULLIF($4, ''), category),
+			narration = CASE WHEN $5::text IS NULL THEN narration ELSE $5 END,
+			account_name = COALESCE(NULLIF($6, ''), account_name),
 			updated_at = now()
 		WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL
-		RETURNING `+beneficiaryColumns, id, userID, name, accountName))
+		RETURNING `+beneficiaryColumns, id, userID, name, category, narrationArg, accountName))
 }
 
 // DeleteBeneficiary soft-deletes a beneficiary.

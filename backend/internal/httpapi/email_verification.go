@@ -165,12 +165,15 @@ func (a *API) requireEmailVerified(w http.ResponseWriter, r *http.Request) (stor
 }
 
 func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireEmailVerified(w, r); !ok {
+	current, ok := a.requireEmailVerified(w, r)
+	if !ok {
 		return
 	}
 	var req struct {
-		FullName string `json:"full_name"`
-		Phone    string `json:"phone"`
+		FullName          string `json:"full_name"`
+		Phone             string `json:"phone"`
+		Country           string `json:"country"`
+		ExpectedSalaryDay *int   `json:"expected_salary_day"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -178,11 +181,42 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Phone = strings.TrimSpace(req.Phone)
-	if req.FullName == "" {
-		writeError(w, http.StatusBadRequest, "bad_name", "Enter your full name.")
+	req.Country = strings.TrimSpace(req.Country)
+
+	country := current.Country
+	countryChanged := req.Country != ""
+	if countryChanged {
+		normalized, err := normalizeCountry(req.Country)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_country", err.Error())
+			return
+		}
+		country = normalized
+	}
+
+	phone := current.Phone
+	if req.Phone != "" {
+		normalized, err := normalizePhone(country, req.Phone)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_phone", err.Error())
+			return
+		}
+		phone = normalized
+	} else if countryChanged && phone != "" {
+		normalized, err := normalizePhone(country, phone)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_phone", "Update your phone number for the selected country.")
+			return
+		}
+		phone = normalized
+	}
+
+	if req.ExpectedSalaryDay != nil && (*req.ExpectedSalaryDay < 0 || *req.ExpectedSalaryDay > 31) {
+		writeError(w, http.StatusBadRequest, "bad_expected_salary_day", "expected_salary_day must be between 1 and 31, or 0 to clear it.")
 		return
 	}
-	if err := a.db.UpdateUserProfile(r.Context(), userIDFrom(r), req.FullName, req.Phone); err != nil {
+
+	if err := a.db.UpdateProfile(r.Context(), userIDFrom(r), req.FullName, phone, country, req.ExpectedSalaryDay); err != nil {
 		a.fail(w, "update profile", err)
 		return
 	}

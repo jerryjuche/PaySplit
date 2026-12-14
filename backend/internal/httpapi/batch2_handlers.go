@@ -80,9 +80,17 @@ func maskBeneficiaries(list []store.Beneficiary) []store.Beneficiary {
 
 type beneficiaryRequest struct {
 	Name          string `json:"name"`
+	Category      string `json:"category"`
+	Narration     string `json:"narration"`
 	BankCode      string `json:"bank_code"`
 	BankName      string `json:"bank_name"`
 	AccountNumber string `json:"account_number"`
+}
+
+type beneficiaryUpdateRequest struct {
+	Name      string  `json:"name"`
+	Category  string  `json:"category"`
+	Narration *string `json:"narration"`
 }
 
 func (a *API) listBeneficiaries(w http.ResponseWriter, r *http.Request) {
@@ -115,10 +123,18 @@ func (a *API) createBeneficiary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
+	req.Category = strings.TrimSpace(req.Category)
+	req.Narration = strings.TrimSpace(req.Narration)
 	req.AccountNumber = strings.TrimSpace(req.AccountNumber)
 	req.BankCode = strings.TrimSpace(req.BankCode)
-	if req.Name == "" || len(req.AccountNumber) != 10 || req.BankCode == "" {
-		writeError(w, http.StatusBadRequest, "bad_request", "Send name, a 10 digit account_number and bank_code.")
+	req.BankName = strings.TrimSpace(req.BankName)
+	if req.Name == "" || len(req.AccountNumber) != 10 || req.BankCode == "" || req.BankName == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "Send name, bank_name, a 10 digit account_number and bank_code.")
+		return
+	}
+	category, err := store.NormalizeBeneficiaryCategory(req.Category)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_category", "Choose a category: Family, Personal, Rent, Utilities, Education, Bills, or Other.")
 		return
 	}
 	if a.paystack == nil || a.cfg.Paystack.SecretKey == "" {
@@ -147,6 +163,8 @@ func (a *API) createBeneficiary(w http.ResponseWriter, r *http.Request) {
 
 	saved, err := a.db.CreateBeneficiary(r.Context(), userIDFrom(r), store.Beneficiary{
 		Name:          req.Name,
+		Category:      category,
+		Narration:     req.Narration,
 		BankCode:      req.BankCode,
 		BankName:      req.BankName,
 		AccountNumber: req.AccountNumber,
@@ -166,13 +184,31 @@ func (a *API) createBeneficiary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateBeneficiary(w http.ResponseWriter, r *http.Request) {
-	var req beneficiaryRequest
+	var req beneficiaryUpdateRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Category = strings.TrimSpace(req.Category)
+
+	category := ""
+	if req.Category != "" {
+		normalized, err := store.NormalizeBeneficiaryCategory(req.Category)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_category", "Choose a category: Family, Personal, Rent, Utilities, Education, Bills, or Other.")
+			return
+		}
+		category = normalized
+	}
+	var narration *string
+	if req.Narration != nil {
+		value := strings.TrimSpace(*req.Narration)
+		narration = &value
+	}
+
 	saved, err := a.db.UpdateBeneficiary(r.Context(), userIDFrom(r), r.PathValue("id"),
-		strings.TrimSpace(req.Name), strings.TrimSpace(req.AccountNumber))
+		req.Name, category, "", narration)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "Beneficiary not found.")
 		return

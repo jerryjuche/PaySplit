@@ -28,7 +28,7 @@ func makeWidgetRef() (string, error) {
 }
 
 func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
-	user, ok := a.requireEmailVerified(w, r)
+	user, ok := a.requireKYCProfile(w, r)
 	if !ok {
 		return
 	}
@@ -101,13 +101,16 @@ func (a *API) kycStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"kyc_status":      user.KYCStatus,
-		"id_check_status": idStatus,
-		"liveness_status": liveStatus,
-		"widget_ref":      widgetRef,
-		"id_type":         idType,
-		"next_step":       kycNextStep(user.KYCStatus),
-		"email_verified":  user.EmailVerified,
+		"kyc_status":        user.KYCStatus,
+		"id_check_status":   idStatus,
+		"liveness_status":   liveStatus,
+		"widget_ref":        widgetRef,
+		"id_type":           idType,
+		"next_step":         kycNextStep(user.KYCStatus),
+		"email_verified":    user.EmailVerified,
+		"profile_complete":  strings.TrimSpace(user.Country) != "" && strings.TrimSpace(user.Phone) != "",
+		"country":           user.Country,
+		"country_supported": strings.EqualFold(user.Country, "NG"),
 	})
 }
 

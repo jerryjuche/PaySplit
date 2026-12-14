@@ -38,6 +38,18 @@ func TestBeneficiaryLifecycle(t *testing.T) {
 		t.Fatalf("find by account = %+v, %v", found, err)
 	}
 
+	narration := "December rent"
+	updated, err := db.UpdateBeneficiary(ctx, user.ID, b.ID, "Landlord Ltd", BeneficiaryCategoryBills, "", &narration)
+	if err != nil {
+		t.Fatalf("update beneficiary: %v", err)
+	}
+	if updated.Name != "Landlord Ltd" || updated.Category != BeneficiaryCategoryBills || updated.Narration != narration {
+		t.Fatalf("updated beneficiary = %+v", updated)
+	}
+	if updated.AccountName != "ADA LANDLORD" {
+		t.Fatalf("account name changed: %q", updated.AccountName)
+	}
+
 	if err := db.DeleteBeneficiary(ctx, user.ID, b.ID); err != nil {
 		t.Fatalf("delete beneficiary: %v", err)
 	}

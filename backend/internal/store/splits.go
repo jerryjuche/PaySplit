@@ -287,16 +287,10 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 }
 
 func findBeneficiaryTx(ctx context.Context, tx pgx.Tx, userID, accountNumber, bankCode string) (Beneficiary, error) {
-	var b Beneficiary
-	err := tx.QueryRow(ctx, `SELECT `+beneficiaryColumns+`
+	return scanBeneficiary(tx.QueryRow(ctx, `SELECT `+beneficiaryColumns+`
 		FROM beneficiaries
 		WHERE user_id = $1::uuid AND account_number = $2 AND bank_code = $3 AND deleted_at IS NULL`,
-		userID, accountNumber, bankCode).
-		Scan(&b.ID, &b.Name, &b.BankCode, &b.BankName, &b.AccountNumber, &b.AccountName, &b.RecipientCode, &b.CreatedAt)
-	if isNotFound(err) {
-		return Beneficiary{}, ErrNotFound
-	}
-	return b, err
+		userID, accountNumber, bankCode))
 }
 
 func insertTransaction(ctx context.Context, tx pgx.Tx, userID, typ, status string, amount int64, reference, memo, walletID, beneficiaryID, runID string) (string, error) {

@@ -306,11 +306,30 @@ func TestPaystackSalaryPath(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("resend after verify: %d %v", code, resp)
 	}
-	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]string{
-		"full_name": "E2E User", "phone": "08012345678",
+
+	code, resp = c.do(http.MethodPost, "/v1/kyc/initiate", token, "", map[string]string{"id_type": "bvn"})
+	if code != http.StatusForbidden {
+		t.Fatalf("kyc before profile: %d %v", code, resp)
+	}
+	if got := mustString(t, resp["error"].(map[string]any), "code"); got != "PROFILE_INCOMPLETE" {
+		t.Fatalf("profile gate code = %q", got)
+	}
+
+	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]any{
+		"full_name": "E2E User", "phone": "08012345678", "country": "NG", "expected_salary_day": 25,
 	})
 	if code != http.StatusOK {
 		t.Fatalf("profile update: %d %v", code, resp)
+	}
+	profile := resp["user"].(map[string]any)
+	if got := mustString(t, profile, "phone"); got != "+2348012345678" {
+		t.Fatalf("canonical phone = %q", got)
+	}
+	if got := mustString(t, profile, "country"); got != "NG" {
+		t.Fatalf("country = %q", got)
+	}
+	if got := mustInt(t, profile, "expected_salary_day"); got != 25 {
+		t.Fatalf("expected_salary_day = %d", got)
 	}
 
 	code, resp = c.do(http.MethodGet, "/v1/me", token, "", nil)
@@ -321,12 +340,68 @@ func TestPaystackSalaryPath(t *testing.T) {
 		t.Fatal("email_verified is still false")
 	}
 
+	code, resp = c.do(http.MethodGet, "/v1/dashboard", token, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("dashboard: %d %v", code, resp)
+	}
+	dashboard := resp["dashboard"].(map[string]any)
+	nextSalary := mustString(t, dashboard, "next_salary_date")
+	nextSplit := mustString(t, dashboard, "next_split_date")
+	if nextSalary == "" || nextSplit != nextSalary {
+		t.Fatalf("dashboard dates = %q / %q", nextSalary, nextSplit)
+	}
+
+	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]any{
+		"expected_salary_day": 0,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("clear expected day: %d %v", code, resp)
+	}
+	if _, present := resp["user"].(map[string]any)["expected_salary_day"]; present {
+		t.Fatal("expected_salary_day present after clearing")
+	}
+	code, resp = c.do(http.MethodGet, "/v1/dashboard", token, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("dashboard after clear: %d %v", code, resp)
+	}
+	if _, present := resp["dashboard"].(map[string]any)["next_salary_date"]; present {
+		t.Fatal("next_salary_date present after clearing expected day")
+	}
+	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]any{
+		"expected_salary_day": 25,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("restore expected day: %d %v", code, resp)
+	}
+
 	code, resp = c.do(http.MethodGet, "/v1/kyc/status", token, "", nil)
 	if code != http.StatusOK {
 		t.Fatalf("kyc status: %d %v", code, resp)
 	}
 	if got := mustString(t, resp, "kyc_status"); got != store.KYCStatusNotStarted {
 		t.Fatalf("kyc_status = %q", got)
+	}
+	if complete, _ := resp["profile_complete"].(bool); !complete {
+		t.Fatal("profile_complete = false after profile update")
+	}
+	if supported, _ := resp["country_supported"].(bool); !supported {
+		t.Fatal("country_supported = false for NG")
+	}
+
+	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]any{"country": "US"})
+	if code != http.StatusOK {
+		t.Fatalf("international profile: %d %v", code, resp)
+	}
+	code, resp = c.do(http.MethodPost, "/v1/kyc/initiate", token, "", map[string]string{"id_type": "bvn"})
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("kyc unsupported country: %d %v", code, resp)
+	}
+	if got := mustString(t, resp["error"].(map[string]any), "code"); got != "country_not_supported" {
+		t.Fatalf("country gate code = %q", got)
+	}
+	code, resp = c.do(http.MethodPatch, "/v1/users/profile", token, "", map[string]any{"country": "NG"})
+	if code != http.StatusOK {
+		t.Fatalf("restore NG profile: %d %v", code, resp)
 	}
 
 	code, resp = c.do(http.MethodPost, "/v1/kyc/initiate", token, "", map[string]string{"id_type": "bvn"})
@@ -374,12 +449,21 @@ func TestPaystackSalaryPath(t *testing.T) {
 
 	code, resp = c.do(http.MethodPost, "/v1/beneficiaries", token, "", map[string]string{
 		"name":           "Landlord",
+		"category":       "rent",
+		"narration":      "Monthly rent",
 		"bank_code":      "058",
 		"bank_name":      "GTBank",
 		"account_number": "0123456789",
 	})
 	if code != http.StatusCreated {
 		t.Fatalf("beneficiary: %d %v", code, resp)
+	}
+	beneficiary := resp["beneficiary"].(map[string]any)
+	if got := mustString(t, beneficiary, "category"); got != store.BeneficiaryCategoryRent {
+		t.Fatalf("beneficiary category = %q", got)
+	}
+	if got := mustString(t, beneficiary, "narration"); got != "Monthly rent" {
+		t.Fatalf("beneficiary narration = %q", got)
 	}
 
 	code, resp = c.do(http.MethodPut, "/v1/split-rules", token, "", map[string]any{

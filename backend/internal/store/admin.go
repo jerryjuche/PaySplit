@@ -26,7 +26,7 @@ func (s *Store) SeedAdmin(ctx context.Context, email, passwordHash string, mustC
 			must_change_password = EXCLUDED.must_change_password,
 			email_verified_at = COALESCE(users.email_verified_at, now()),
 			updated_at = now()
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at`,
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at`,
 		email, passwordHash, mustChange))
 }
 
@@ -223,7 +223,7 @@ func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, o
 	args = append(args, limit, offset)
 	n1 := next()
 	n2 := next()
-	sql := fmt.Sprintf(`SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, role, must_change_password, created_at
+	sql := fmt.Sprintf(`SELECT `+userColumns+`
 		FROM users WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, strings.Join(where, " AND "), n1, n2)
 
 	rows, err := s.pool.Query(ctx, sql, args...)
