@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -48,5 +49,61 @@ func TestAdminSeedAndPayinEligibility(t *testing.T) {
 	}
 	if intent.Source != "admin_test_payin" || intent.Status != "pending" {
 		t.Fatalf("intent = %+v", intent)
+	}
+}
+
+func TestPasswordResetRetiresOlderTokensAndSessions(t *testing.T) {
+	db, ctx := integrationStore(t)
+	user := integrationUser(t, db, ctx)
+
+	first, err := db.CreatePasswordResetToken(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("create first token: %v", err)
+	}
+	if _, err := db.CreatePasswordResetToken(ctx, user.ID); !errors.Is(err, ErrResetThrottled) {
+		t.Fatalf("second immediate token error = %v, want ErrResetThrottled", err)
+	}
+
+	backdate := func() {
+		if _, err := db.pool.Exec(ctx, `
+			UPDATE password_reset_tokens SET created_at = now() - interval '2 minutes'
+			WHERE user_id = $1::uuid`, user.ID); err != nil {
+			t.Fatalf("backdate token: %v", err)
+		}
+	}
+	backdate()
+	second, err := db.CreatePasswordResetToken(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("create second token: %v", err)
+	}
+	if _, err := db.ConsumePasswordResetToken(ctx, first); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old token consume error = %v, want ErrNotFound", err)
+	}
+	owner, err := db.ConsumePasswordResetToken(ctx, second)
+	if err != nil || owner != user.ID {
+		t.Fatalf("consume second = %q, %v", owner, err)
+	}
+
+	backdate()
+	third, err := db.CreatePasswordResetToken(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("create third token: %v", err)
+	}
+	if err := db.SetPassword(ctx, user.ID, "new-password-hash"); err != nil {
+		t.Fatalf("set password: %v", err)
+	}
+	if _, err := db.ConsumePasswordResetToken(ctx, third); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("token after password change error = %v, want ErrNotFound", err)
+	}
+
+	expires := time.Now().Add(time.Hour)
+	if err := db.CreateRefreshToken(ctx, user.ID, "reset-test-refresh", expires); err != nil {
+		t.Fatalf("create refresh token: %v", err)
+	}
+	if err := db.RevokeAllRefreshTokens(ctx, user.ID); err != nil {
+		t.Fatalf("revoke all refresh tokens: %v", err)
+	}
+	if _, err := db.UserIDByRefreshToken(ctx, "reset-test-refresh"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked refresh lookup error = %v, want ErrNotFound", err)
 	}
 }

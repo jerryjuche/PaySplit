@@ -211,5 +211,14 @@ func (s *Store) RevokeRefreshToken(ctx context.Context, tokenHash string) error 
 	return nil
 }
 
+// RevokeAllRefreshTokens ends every live session for one user. It is used
+// after a password reset so stolen refresh tokens cannot keep rotating.
+func (s *Store) RevokeAllRefreshTokens(ctx context.Context, userID string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE refresh_tokens SET revoked_at = now()
+		WHERE user_id = $1::uuid AND revoked_at IS NULL`, userID)
+	return err
+}
+
 // ErrUserNotVerified is returned when KYC is missing.
 var ErrUserNotVerified = errors.New("store: user is not KYC verified")

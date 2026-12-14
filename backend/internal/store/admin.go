@@ -43,9 +43,20 @@ func (s *Store) IsAdmin(ctx context.Context, userID string) (bool, error) {
 	return role == "admin", nil
 }
 
-// SetPassword updates a user's password and clears the must-change flag.
+// passwordResetCooldown stops one account from generating reset emails in a
+// tight loop. The public endpoint still returns the same response either way.
+const passwordResetCooldown = time.Minute
+
+// SetPassword updates a user's password, clears the must-change flag, and
+// retires every outstanding reset token for that account.
 func (s *Store) SetPassword(ctx context.Context, userID, passwordHash string) error {
-	tag, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
 		UPDATE users SET password_hash = $2, must_change_password = false, updated_at = now()
 		WHERE id = $1::uuid`, userID, passwordHash)
 	if err != nil {
@@ -54,21 +65,53 @@ func (s *Store) SetPassword(ctx context.Context, userID, passwordHash string) er
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err := tx.Exec(ctx, `
+		UPDATE password_reset_tokens SET used_at = now()
+		WHERE user_id = $1::uuid AND used_at IS NULL`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // CreatePasswordResetToken stores a hashed reset token and returns the raw token.
+// Older unused tokens are retired so only the newest link works.
 func (s *Store) CreatePasswordResetToken(ctx context.Context, userID string) (string, error) {
+	var last time.Time
+	err := s.pool.QueryRow(ctx, `
+		SELECT created_at FROM password_reset_tokens
+		WHERE user_id = $1::uuid
+		ORDER BY created_at DESC LIMIT 1`, userID).Scan(&last)
+	if err != nil && !isNotFound(err) {
+		return "", err
+	}
+	if err == nil && time.Since(last) < passwordResetCooldown {
+		return "", ErrResetThrottled
+	}
+
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
 	token := hex.EncodeToString(raw)
 	hash := sha256.Sum256([]byte(token))
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
-		VALUES ($1::uuid, $2, now() + interval '1 hour')`, userID, hex.EncodeToString(hash[:]))
+
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE password_reset_tokens SET used_at = now()
+		WHERE user_id = $1::uuid AND used_at IS NULL`, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+		VALUES ($1::uuid, $2, now() + interval '1 hour')`, userID, hex.EncodeToString(hash[:])); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
 	return token, nil
