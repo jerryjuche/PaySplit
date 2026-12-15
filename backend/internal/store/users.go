@@ -147,7 +147,15 @@ func (s *Store) UpdateNotificationPrefs(ctx context.Context, userID string, sala
 
 // DeleteUser removes a user. Related rows cascade.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1::uuid`, id)
+	// Delete associated ledger accounts first so the foreign key does not block the removal.
+	_, err := s.pool.Exec(ctx, `DELETE FROM ledger_accounts WHERE user_id = $1::uuid`, id)
+	if err != nil {
+		return err
+	}
+	_, err2 := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1::uuid`, id)
+	if err2 != nil {
+		return err2
+	}
 	return err
 }
 
