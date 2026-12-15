@@ -673,7 +673,7 @@
           els.envBadge.textContent = "API unavailable";
           return;
         }
-        var ready = await request("GET", API + "/health/ready");
+        var ready = await request("GET", "/readyz");
         var env = ready.data && ready.data.env ? ready.data.env : "unknown";
         els.envBadge.textContent = "env: " + env;
       }

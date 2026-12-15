@@ -46,6 +46,7 @@ func TestKYCTestPageServesHostedHarness(t *testing.T) {
 		"/kyc/refresh",
 		"/admin/auth/login",
 		"/kyc/approve",
+		`request("GET", "/readyz")`,
 		"https://widget.dojah.io/widget.js",
 		`id="kycForm"`,
 		`id="openWidgetBtn"`,
