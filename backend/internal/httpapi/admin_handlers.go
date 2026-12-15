@@ -90,12 +90,12 @@ func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "find admin", err)
 		return
 	}
-	if user.Role != "admin" {
-		writeError(w, http.StatusForbidden, "FORBIDDEN", "Admin access is required.")
-		return
-	}
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is wrong.")
+		return
+	}
+	if user.Role != "admin" {
+		writeError(w, http.StatusForbidden, "not_admin", "This account is not an administrator. Sign in on the Customer tab or use an admin account.")
 		return
 	}
 	tokens, err := a.issueTokens(r, user.ID)

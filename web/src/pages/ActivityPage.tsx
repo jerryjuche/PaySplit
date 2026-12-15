@@ -18,6 +18,18 @@ import {
 } from '../ui'
 
 type Tab = 'transactions' | 'runs'
+type DownloadKey = 'csv' | 'pdf' | 'receipt' | null
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 export function ActivityPage() {
   const [params, setParams] = useSearchParams()
@@ -29,7 +41,9 @@ export function ActivityPage() {
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(true)
+  const [downloading, setDownloading] = useState<DownloadKey>(null)
   const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -80,6 +94,32 @@ export function ActivityPage() {
     setSelectedRun(null)
   }
 
+  async function exportStatement(format: 'csv' | 'pdf') {
+    setActionError('')
+    setDownloading(format)
+    try {
+      const blob = await api.exportStatement(format)
+      triggerDownload(blob, `paysplit-statement-${new Date().toISOString().slice(0, 10)}.${format}`)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not export the statement.')
+    } finally {
+      setDownloading(null)
+    }
+  }
+
+  async function downloadReceipt(tx: Transaction) {
+    setActionError('')
+    setDownloading('receipt')
+    try {
+      const blob = await api.receipt(tx.id)
+      triggerDownload(blob, `paysplit-receipt-${tx.id.slice(0, 8)}.pdf`)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not download the receipt.')
+    } finally {
+      setDownloading(null)
+    }
+  }
+
   if (loading) return <Loading label="Loading activity…" />
 
   const filteredTx = transactions.filter(
@@ -94,12 +134,28 @@ export function ActivityPage() {
         title="Activity"
         description="Every salary credit, allocation, transfer and wallet movement."
         action={
-          <a className="btn btn-secondary" href="/api/statements/export?format=csv">
-            Export statement
-          </a>
+          <>
+            <Button
+              variant="secondary"
+              loading={downloading === 'csv'}
+              disabled={downloading !== null && downloading !== 'csv'}
+              onClick={() => exportStatement('csv')}
+            >
+              Statement CSV
+            </Button>
+            <Button
+              variant="secondary"
+              loading={downloading === 'pdf'}
+              disabled={downloading !== null && downloading !== 'pdf'}
+              onClick={() => exportStatement('pdf')}
+            >
+              Statement PDF
+            </Button>
+          </>
         }
       />
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
 
       <div className="tabs">
         <button className={tab === 'transactions' ? 'active' : ''} onClick={() => setTab('transactions')}>
@@ -295,9 +351,14 @@ export function ActivityPage() {
             </div>
             <p className="muted">{selectedTx.memo || 'No memo provided.'}</p>
             <div className="modal-actions">
-              <a className="btn btn-secondary" href={`/api/transactions/${selectedTx.id}/receipt`} target="_blank" rel="noreferrer">
-                Open receipt
-              </a>
+              <Button
+                variant="secondary"
+                loading={downloading === 'receipt'}
+                disabled={selectedTx.status !== 'success' || (downloading !== null && downloading !== 'receipt')}
+                onClick={() => downloadReceipt(selectedTx)}
+              >
+                {selectedTx.status === 'success' ? 'Download receipt' : 'Receipt unavailable'}
+              </Button>
               <Button variant="ghost" onClick={() => setSelectedTx(null)}>
                 Close
               </Button>

@@ -129,6 +129,33 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   }
 }
 
+async function fetchBlob(path: string, retry = true): Promise<Blob> {
+  const headers = new Headers()
+  for (const [key, value] of Object.entries(authHeader())) headers.set(key, value)
+  const res = await fetch(BASE + path, { headers })
+  if (res.status === 401 && retry && (await refreshTokens())) {
+    return fetchBlob(path, false)
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    let payload: unknown = null
+    if (text) {
+      try {
+        payload = JSON.parse(text)
+      } catch {
+        payload = text
+      }
+    }
+    const body = (payload ?? {}) as { error?: string; code?: string; message?: string }
+    throw new ApiError(
+      res.status,
+      body.code ?? body.error ?? `http_${res.status}`,
+      body.message ?? (typeof payload === 'string' ? payload : `Request failed (${res.status})`),
+    )
+  }
+  return res.blob()
+}
+
 function query(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
@@ -306,6 +333,12 @@ export const api = {
   },
   splitRun(id: string) {
     return request<{ run: SplitRun }>(`/splits/history/${id}`)
+  },
+  exportStatement(format: 'csv' | 'pdf' = 'csv', params: { from?: string; to?: string } = {}) {
+    return fetchBlob(`/statements/export${query({ format, ...params })}`)
+  },
+  receipt(id: string) {
+    return fetchBlob(`/transactions/${id}/receipt`)
   },
   banks() {
     return request<{ banks: Bank[] }>('/banks')

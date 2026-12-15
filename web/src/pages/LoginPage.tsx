@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { ApiError } from '../api'
 import { useAuth } from '../auth'
 import { Alert, Button, ErrorText, Field, Input } from '../ui'
 
@@ -11,20 +12,29 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [admin, setAdmin] = useState(false)
   const [error, setError] = useState('')
+  const [adminDenied, setAdminDenied] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const notice = (location.state as { notice?: string } | null)?.notice
   const from = (location.state as { from?: string } | null)?.from
 
+  function switchMode(nextAdmin: boolean) {
+    setAdmin(nextAdmin)
+    setError('')
+    setAdminDenied(false)
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setError('')
+    setAdminDenied(false)
     setBusy(true)
     try {
       const res = await login(email.trim(), password, admin)
       navigate(from || (res.user.role === 'admin' ? '/admin' : '/dashboard'), { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not sign in.')
+      setAdminDenied(admin && err instanceof ApiError && err.status === 403)
     } finally {
       setBusy(false)
     }
@@ -56,10 +66,10 @@ export function LoginPage() {
       <div className="auth-panel">
         <div className="auth-card">
           <div className="auth-tabs">
-            <button type="button" className={!admin ? 'active' : ''} onClick={() => setAdmin(false)}>
+            <button type="button" className={!admin ? 'active' : ''} onClick={() => switchMode(false)}>
               Customer
             </button>
-            <button type="button" className={admin ? 'active' : ''} onClick={() => setAdmin(true)}>
+            <button type="button" className={admin ? 'active' : ''} onClick={() => switchMode(true)}>
               Admin
             </button>
           </div>
@@ -71,6 +81,13 @@ export function LoginPage() {
 
           {notice ? <Alert tone="success">{notice}</Alert> : null}
           {error ? <Alert tone="danger">{error}</Alert> : null}
+          {adminDenied ? (
+            <p className="auth-switch">
+              <button type="button" className="text-link" onClick={() => switchMode(false)}>
+                Sign in on the Customer tab instead
+              </button>
+            </p>
+          ) : null}
 
           <form onSubmit={submit} className="stack">
             <Field label="Email address">
