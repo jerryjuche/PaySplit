@@ -47,6 +47,8 @@ paths:
                   database: {type: string, enum: [ok, down, unconfigured]}
                   paystack: {type: string, enum: [configured, missing]}
                   kyc: {type: string, enum: [dojah, fake]}
+                  kyc_widget_configured: {type: boolean}
+                  sandbox_tools_enabled: {type: boolean}
         "503": {description: Database down}
 
   /v1/auth/register:
@@ -60,11 +62,17 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, password, full_name]
+              required: [email, password]
+              description: >
+                Send either first_name and last_name, or the legacy full_name field.
+                confirm_password is optional and must match password when provided.
               properties:
                 email: {type: string, format: email}
                 password: {type: string, minLength: 8}
-                full_name: {type: string}
+                confirm_password: {type: string, minLength: 8}
+                first_name: {type: string}
+                last_name: {type: string}
+                full_name: {type: string, description: Legacy display name; ignored when first_name and last_name are sent.}
                 phone: {type: string}
       responses:
         "201":
@@ -277,6 +285,40 @@ paths:
         "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
 
+  /v1/users/notifications:
+    get:
+      tags: [Auth]
+      summary: Read email notification preferences.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications: {$ref: "#/components/schemas/NotificationPreferences"}
+        "401": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Auth]
+      summary: Update email notification preferences. Requires a verified email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NotificationPreferences"}
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications: {$ref: "#/components/schemas/NotificationPreferences"}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+
   /v1/kyc/verify:
     post:
       tags: [KYC]
@@ -341,6 +383,10 @@ paths:
     get:
       tags: [Rules]
       summary: List rules in priority order.
+      parameters:
+        - in: query
+          name: status
+          schema: {type: string, enum: [all, active, paused, draft], default: all}
       responses:
         "200":
           description: OK
@@ -398,17 +444,126 @@ paths:
         "400": {$ref: "#/components/responses/Error"}
 
   /v1/split-rules/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      tags: [Rules]
+      summary: Get one rule.
+      responses:
+        "200":
+          description: Rule
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: "#/components/schemas/SplitRule"}
+        "404": {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Rules]
+      summary: Update one rule. Requires a verified email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SplitRulePatch"}
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: "#/components/schemas/SplitRule"}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
     delete:
       tags: [Rules]
       summary: Delete one rule.
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /v1/split-rules/{id}/activate:
+    post:
+      tags: [Rules]
+      summary: Activate a rule. Requires confirmed KYC and a verified email.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: {type: boolean, example: true}
+      responses:
+        "200":
+          description: Activated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: "#/components/schemas/SplitRule"}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+
+  /v1/split-rules/{id}/pause:
+    post:
+      tags: [Rules]
+      summary: Pause a rule.
       parameters:
         - name: id
           in: path
           required: true
           schema: {type: string, format: uuid}
       responses:
-        "204": {description: Deleted}
+        "200":
+          description: Paused
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: "#/components/schemas/SplitRule"}
         "404": {$ref: "#/components/responses/Error"}
+
+  /v1/split-rules/{id}/resume:
+    post:
+      tags: [Rules]
+      summary: Resume a paused rule. Requires verified KYC.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Resumed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: {$ref: "#/components/schemas/SplitRule"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
 
   /v1/balance:
     get:
@@ -477,7 +632,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  split_run: {$ref: "#/components/schemas/SplitRun"}
+                  run: {$ref: "#/components/schemas/SplitRun"}
         "404": {$ref: "#/components/responses/Error"}
 
   /v1/webhooks/paystack:
@@ -1003,13 +1158,71 @@ paths:
     post:
       tags: [Admin]
       summary: Create a pay-in for an eligible user.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, amount_kobo]
+              properties:
+                user_id: {type: string, format: uuid}
+                amount_kobo: {type: integer, format: int64, minimum: 1}
       responses:
-        "201": {description: Created}
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payin: {$ref: "#/components/schemas/PayinIntent"}
+                  checkout_url: {type: string, format: uri}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
     get:
       tags: [Admin]
       summary: List pay-ins.
       responses:
-        "200": {description: Pay-ins}
+        "200":
+          description: Pay-ins
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payins:
+                    type: array
+                    items: {$ref: "#/components/schemas/PayinIntent"}
+
+  /v1/admin/pay-ins/{id}/simulate:
+    post:
+      tags: [Admin]
+      summary: Sandbox-only simulation of a successful pay-in. Disabled in production.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Paid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: paid}
+                  payin_id: {type: string, format: uuid}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
 
   /v1/admin/runs:
     get:
@@ -1086,12 +1299,24 @@ components:
 
     ProfileUpdateRequest:
       type: object
-      description: Partial update. Empty fields are left unchanged.
+      description: >
+        Partial update. Empty fields are left unchanged. Send first_name and
+        last_name together; full_name is supported for compatibility.
       properties:
+        first_name: {type: string, minLength: 1}
+        last_name: {type: string, minLength: 1}
         full_name: {type: string, minLength: 1}
         phone: {type: string, description: "Nigerian numbers are stored as E.164; other countries must include a leading +."}
         country: {type: string, pattern: "^[A-Za-z]{2}$", example: NG}
         expected_salary_day: {type: integer, minimum: 0, maximum: 31, description: "Day of month salary is expected. Send 0 to clear."}
+
+    NotificationPreferences:
+      type: object
+      properties:
+        email_salary: {type: boolean}
+        email_splits: {type: boolean}
+        email_transfers: {type: boolean}
+        email_receipts: {type: boolean}
 
     User:
       type: object
@@ -1099,6 +1324,8 @@ components:
         id: {type: string, format: uuid}
         email: {type: string}
         full_name: {type: string}
+        first_name: {type: string}
+        last_name: {type: string}
         phone: {type: string}
         email_verified: {type: boolean}
         country: {type: string, example: NG}
@@ -1153,8 +1380,20 @@ components:
         total_wallet_kobo: {type: integer, format: int64}
         total_salary_received_kobo: {type: integer, format: int64}
         total_allocated_kobo: {type: integer, format: int64}
-        recent_runs: {type: array, items: {type: object, additionalProperties: true}}
+        recent_runs: {type: array, items: {$ref: "#/components/schemas/SplitRunSummary"}}
+        wallets:
+          type: array
+          items: {$ref: "#/components/schemas/Wallet"}
+        recent_transactions:
+          type: array
+          items: {$ref: "#/components/schemas/Transaction"}
         run_now_available: {type: boolean}
+        email_verified: {type: boolean}
+        profile_complete: {type: boolean}
+        kyc_status: {$ref: "#/components/schemas/KYCStatus"}
+        next_step:
+          type: string
+          enum: [verify_email, complete_profile, verify_identity, create_salary_account, create_split_rules, ready]
         next_salary_date: {type: string, format: date, description: Expected, not scheduled by PaySplit.}
         next_split_date: {type: string, format: date, description: Expected; follows next_salary_date.}
         next_salary_expected: {type: boolean}
@@ -1179,17 +1418,38 @@ components:
 
     SplitRuleInput:
       type: object
-      required: [name, destination, value_bps]
+      required: [name, destination]
       properties:
         name: {type: string}
         destination: {type: string, enum: [save, transfer, bills]}
-        value_bps: {type: integer, minimum: 1, maximum: 10000, description: "Percent of the salary in basis points. 2500 = 25%."}
-        priority: {type: integer, minimum: 1}
+        allocation_method: {type: string, enum: [percentage, fixed], default: percentage}
+        value_bps: {type: integer, minimum: 1, maximum: 10000, description: "Percent of the salary in basis points. 2500 = 25%. Used by percentage rules."}
+        amount_kobo: {type: integer, format: int64, minimum: 1, description: "Fixed amount in kobo. Used by fixed rules."}
+        priority: {type: integer, minimum: 1, maximum: 10}
+        wallet_id: {type: string, format: uuid, description: "Destination wallet for a save rule. Empty means the default savings wallet."}
         account_name: {type: string}
         account_number: {type: string}
         bank_code: {type: string}
         bank_name: {type: string}
-        active: {type: boolean, default: true}
+        status: {type: string, enum: [draft, active, paused], default: active}
+        active: {type: boolean, default: true, description: "Legacy alternative to status. status wins when both are sent."}
+
+    SplitRulePatch:
+      type: object
+      description: >
+        Partial update. Destination is immutable. A percentage rule must send
+        value_bps and a fixed rule must send amount_kobo.
+      properties:
+        name: {type: string}
+        allocation_method: {type: string, enum: [percentage, fixed]}
+        value_bps: {type: integer, minimum: 1, maximum: 10000}
+        amount_kobo: {type: integer, format: int64, minimum: 1}
+        priority: {type: integer, minimum: 1, maximum: 10}
+        account_name: {type: string}
+        account_number: {type: string}
+        bank_code: {type: string}
+        bank_name: {type: string}
+        wallet_id: {type: string, format: uuid}
 
     SplitRule:
       allOf:
@@ -1197,7 +1457,35 @@ components:
         - type: object
           properties:
             id: {type: string, format: uuid}
+            status: {type: string, enum: [draft, active, paused]}
+            active: {type: boolean}
             created_at: {type: string, format: date-time}
+
+    SplitPreview:
+      type: object
+      properties:
+        salary_available_kobo: {type: integer, format: int64}
+        allocated_kobo: {type: integer, format: int64}
+        remainder_kobo: {type: integer, format: int64}
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              rule_id: {type: string, format: uuid}
+              name: {type: string}
+              destination: {type: string, enum: [save, transfer, bills]}
+              allocation_method: {type: string, enum: [percentage, fixed]}
+              value_bps: {type: integer}
+              amount_kobo: {type: integer, format: int64}
+              requested_kobo: {type: integer, format: int64}
+              available_kobo: {type: integer, format: int64}
+              status: {type: string, enum: [success, pending, failed, skipped]}
+              skip_reason: {type: string}
+              priority: {type: integer}
+              wallet_id: {type: string, format: uuid}
+              account_number: {type: string}
+              bank_code: {type: string}
 
     Allocation:
       type: object
@@ -1206,7 +1494,11 @@ components:
         split_rule_id: {type: string, format: uuid}
         destination: {type: string, enum: [save, transfer, bills]}
         name: {type: string}
-        amount_kobo: {type: integer, format: int64}
+        amount_kobo: {type: integer, format: int64, description: "Amount actually allocated."}
+        requested_kobo: {type: integer, format: int64}
+        available_kobo: {type: integer, format: int64}
+        status: {type: string, enum: [success, pending, failed, skipped]}
+        skip_reason: {type: string}
         kind: {type: string, enum: [rule, remainder]}
         priority: {type: integer}
         account_number: {type: string}
@@ -1217,14 +1509,67 @@ components:
       properties:
         id: {type: string, format: uuid}
         salary_payment_id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
         total_kobo: {type: integer, format: int64}
         allocated_kobo: {type: integer, format: int64}
         remainder_kobo: {type: integer, format: int64}
-        status: {type: string, enum: [completed, reversed]}
+        status: {type: string, enum: [successful, partially_completed, failed, pending, reversed]}
         created_at: {type: string, format: date-time}
         allocations:
           type: array
           items: {$ref: "#/components/schemas/Allocation"}
+
+    SplitRunSummary:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        total_kobo: {type: integer, format: int64}
+        allocated_kobo: {type: integer, format: int64}
+        remainder_kobo: {type: integer, format: int64}
+        status: {type: string, enum: [successful, partially_completed, failed, pending, reversed]}
+        created_at: {type: string, format: date-time}
+
+    Wallet:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
+        name: {type: string}
+        category: {type: string}
+        target_amount_kobo: {type: integer, format: int64}
+        description: {type: string}
+        balance_kobo: {type: integer, format: int64}
+        linked_split_rule_id: {type: string, format: uuid}
+        linked_split_rule_name: {type: string}
+        created_at: {type: string, format: date-time}
+
+    Transaction:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        type: {type: string}
+        status: {type: string}
+        amount_kobo: {type: integer, format: int64}
+        reference: {type: string}
+        memo: {type: string}
+        wallet_id: {type: string, format: uuid}
+        beneficiary_id: {type: string, format: uuid}
+        split_run_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+
+    PayinIntent:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
+        source: {type: string, example: admin_test_payin}
+        amount_kobo: {type: integer, format: int64}
+        status: {type: string, enum: [pending, initialized, paid, failed]}
+        reference: {type: string}
+        provider_ref: {type: string}
+        checkout_url: {type: string, format: uri}
+        created_by: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
 
     Balance:
       type: object

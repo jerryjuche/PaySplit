@@ -88,6 +88,10 @@ type Allocation struct {
 	Destination   string `json:"destination"`
 	Name          string `json:"name"`
 	AmountKobo    int64  `json:"amount_kobo"`
+	RequestedKobo int64  `json:"requested_kobo"`
+	AvailableKobo int64  `json:"available_kobo"`
+	Status        string `json:"status"`
+	SkipReason    string `json:"skip_reason,omitempty"`
 	Kind          string `json:"kind"`
 	Priority      int    `json:"priority"`
 	AccountNumber string `json:"account_number,omitempty"`
@@ -137,14 +141,16 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 	coreRules := make([]splitter.Rule, 0, len(rules))
 	for _, r := range rules {
 		coreRules = append(coreRules, splitter.Rule{
-			ID:            r.ID,
-			Name:          r.Name,
-			Priority:      r.Priority,
-			ValueBps:      r.ValueBps,
-			Destination:   splitter.Destination(r.Destination),
-			AccountName:   r.AccountName,
-			AccountNumber: r.AccountNumber,
-			BankCode:      r.BankCode,
+			ID:               r.ID,
+			Name:             r.Name,
+			Priority:         r.Priority,
+			ValueBps:         r.ValueBps,
+			AllocationMethod: r.AllocationMethod,
+			AmountKobo:       r.AmountKobo,
+			Destination:      splitter.Destination(r.Destination),
+			AccountName:      r.AccountName,
+			AccountNumber:    r.AccountNumber,
+			BankCode:         r.BankCode,
 		})
 	}
 
@@ -153,12 +159,32 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		return SplitRun{}, err
 	}
 
+	runStatus := "successful"
+	successfulRules, skippedRules := 0, 0
+	for _, a := range plan.Allocations {
+		if a.Kind != "rule" {
+			continue
+		}
+		if a.Status == "skipped" {
+			skippedRules++
+		} else if a.AmountKobo > 0 {
+			successfulRules++
+		}
+	}
+	if skippedRules > 0 {
+		if successfulRules == 0 {
+			runStatus = "failed"
+		} else {
+			runStatus = "partially_completed"
+		}
+	}
+
 	var run SplitRun
 	err = tx.QueryRow(ctx, `
-		INSERT INTO split_runs (salary_payment_id, user_id, total_kobo, allocated_kobo, remainder_kobo)
-		VALUES ($1::uuid, $2::uuid, $3, $4, $5)
+		INSERT INTO split_runs (salary_payment_id, user_id, total_kobo, allocated_kobo, remainder_kobo, status)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)
 		RETURNING id::text, salary_payment_id::text, user_id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at`,
-		paymentID, in.UserID, in.AmountKobo, plan.AllocatedKobo, plan.RemainderKobo).
+		paymentID, in.UserID, in.AmountKobo, plan.AllocatedKobo, plan.RemainderKobo, runStatus).
 		Scan(&run.ID, &run.SalaryPayment, &run.UserID, &run.TotalKobo, &run.AllocatedKobo,
 			&run.RemainderKobo, &run.Status, &run.CreatedAt)
 	if err != nil {
@@ -174,12 +200,18 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 			continue
 		}
 
+		allocStatus := a.Status
+		if allocStatus == "success" && a.Type != splitter.Save {
+			allocStatus = "pending"
+		}
 		var allocID string
 		err := tx.QueryRow(ctx, `
-			INSERT INTO split_allocations (split_run_id, split_rule_id, destination, name, amount_kobo, kind, priority, account_number, bank_code)
-			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''))
+			INSERT INTO split_allocations (split_run_id, split_rule_id, destination, name, amount_kobo,
+				requested_kobo, available_kobo, status, skip_reason, kind, priority, account_number, bank_code)
+			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), NULLIF($13, ''))
 			RETURNING id::text`,
-			run.ID, a.RuleID, string(a.Type), a.Name, a.AmountKobo, a.Kind, a.Priority,
+			run.ID, a.RuleID, string(a.Type), a.Name, a.AmountKobo,
+			a.RequestedKobo, a.AvailableKobo, allocStatus, a.SkipReason, a.Kind, a.Priority,
 			a.AccountNumber, a.BankCode).Scan(&allocID)
 		if err != nil {
 			return SplitRun{}, err
@@ -191,11 +223,18 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 			Destination:   string(a.Type),
 			Name:          a.Name,
 			AmountKobo:    a.AmountKobo,
+			RequestedKobo: a.RequestedKobo,
+			AvailableKobo: a.AvailableKobo,
+			Status:        allocStatus,
+			SkipReason:    a.SkipReason,
 			Kind:          a.Kind,
 			Priority:      a.Priority,
 			AccountNumber: a.AccountNumber,
 			BankCode:      a.BankCode,
 		})
+		if a.Status == "skipped" || a.AmountKobo <= 0 {
+			continue
+		}
 
 		account := SavingsAccount(in.UserID)
 		if a.Type != splitter.Save {
@@ -296,7 +335,8 @@ func (s *Store) SplitRunByID(ctx context.Context, userID, runID string) (SplitRu
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, COALESCE(split_rule_id::text, ''), destination, name, amount_kobo, kind, priority,
+		SELECT id::text, COALESCE(split_rule_id::text, ''), destination, name, amount_kobo,
+		       requested_kobo, available_kobo, status, skip_reason, kind, priority,
 		       COALESCE(account_number, ''), COALESCE(bank_code, '')
 		FROM split_allocations WHERE split_run_id = $1::uuid ORDER BY priority, created_at`, runID)
 	if err != nil {
@@ -306,7 +346,8 @@ func (s *Store) SplitRunByID(ctx context.Context, userID, runID string) (SplitRu
 
 	for rows.Next() {
 		var a Allocation
-		if err := rows.Scan(&a.ID, &a.SplitRuleID, &a.Destination, &a.Name, &a.AmountKobo, &a.Kind,
+		if err := rows.Scan(&a.ID, &a.SplitRuleID, &a.Destination, &a.Name, &a.AmountKobo,
+			&a.RequestedKobo, &a.AvailableKobo, &a.Status, &a.SkipReason, &a.Kind,
 			&a.Priority, &a.AccountNumber, &a.BankCode); err != nil {
 			return SplitRun{}, err
 		}

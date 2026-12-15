@@ -164,12 +164,58 @@ func (a *API) requireEmailVerified(w http.ResponseWriter, r *http.Request) (stor
 	return user, true
 }
 
+func notificationView(user store.User) map[string]bool {
+	return map[string]bool{
+		"email_salary":    user.NotifySalary,
+		"email_splits":    user.NotifySplits,
+		"email_transfers": user.NotifyTransfers,
+		"email_receipts":  user.NotifyReceipts,
+	}
+}
+
+func (a *API) getNotifications(w http.ResponseWriter, r *http.Request) {
+	user, err := a.db.UserByID(r.Context(), userIDFrom(r))
+	if err != nil {
+		a.fail(w, "load notifications", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notifications": notificationView(user)})
+}
+
+func (a *API) updateNotifications(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
+	var req struct {
+		Salary    *bool `json:"email_salary"`
+		Splits    *bool `json:"email_splits"`
+		Transfers *bool `json:"email_transfers"`
+		Receipts  *bool `json:"email_receipts"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if err := a.db.UpdateNotificationPrefs(r.Context(), userIDFrom(r), req.Salary, req.Splits, req.Transfers, req.Receipts); err != nil {
+		a.fail(w, "update notifications", err)
+		return
+	}
+	user, err := a.db.UserByID(r.Context(), userIDFrom(r))
+	if err != nil {
+		a.fail(w, "load notifications", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notifications": notificationView(user)})
+}
+
 func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 	current, ok := a.requireEmailVerified(w, r)
 	if !ok {
 		return
 	}
 	var req struct {
+		FirstName         string `json:"first_name"`
+		LastName          string `json:"last_name"`
 		FullName          string `json:"full_name"`
 		Phone             string `json:"phone"`
 		Country           string `json:"country"`
@@ -179,9 +225,26 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	req.FirstName = strings.TrimSpace(req.FirstName)
+	req.LastName = strings.TrimSpace(req.LastName)
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Phone = strings.TrimSpace(req.Phone)
 	req.Country = strings.TrimSpace(req.Country)
+
+	if req.FirstName != "" || req.LastName != "" {
+		firstName, lastName := req.FirstName, req.LastName
+		if firstName == "" {
+			firstName = current.FirstName
+		}
+		if lastName == "" {
+			lastName = current.LastName
+		}
+		if firstName == "" || lastName == "" {
+			writeError(w, http.StatusBadRequest, "bad_name", "Enter both your first name and last name.")
+			return
+		}
+		req.FullName = strings.TrimSpace(firstName + " " + lastName)
+	}
 
 	country := current.Country
 	countryChanged := req.Country != ""

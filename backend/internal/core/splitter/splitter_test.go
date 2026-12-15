@@ -86,11 +86,14 @@ func TestSkipNotPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(plan.Allocations) != 2 {
-		t.Fatalf("got %d allocations, want 2", len(plan.Allocations))
+	if len(plan.Allocations) != 3 {
+		t.Fatalf("got %d allocations, want 3 including the skipped rule", len(plan.Allocations))
 	}
-	if plan.Allocations[1].Kind != "remainder" || plan.Allocations[1].AmountKobo != 40_000 {
-		t.Fatalf("remainder: got %+v", plan.Allocations[1])
+	if plan.Allocations[1].Status != "skipped" || plan.Allocations[1].RequestedKobo != 50_000 {
+		t.Fatalf("skipped rule: got %+v", plan.Allocations[1])
+	}
+	if plan.Allocations[2].Kind != "remainder" || plan.Allocations[2].AmountKobo != 40_000 {
+		t.Fatalf("remainder: got %+v", plan.Allocations[2])
 	}
 }
 

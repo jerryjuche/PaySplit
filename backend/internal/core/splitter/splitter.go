@@ -25,14 +25,16 @@ const (
 
 // Rule is one saved rule of a user.
 type Rule struct {
-	ID            string
-	Name          string
-	Priority      int
-	ValueBps      int64
-	Destination   Destination
-	AccountName   string
-	AccountNumber string
-	BankCode      string
+	ID               string
+	Name             string
+	Priority         int
+	ValueBps         int64
+	AllocationMethod string
+	AmountKobo       int64
+	Destination      Destination
+	AccountName      string
+	AccountNumber    string
+	BankCode         string
 }
 
 // Allocation is one planned payment.
@@ -41,6 +43,10 @@ type Allocation struct {
 	Type          Destination
 	Name          string
 	AmountKobo    int64
+	RequestedKobo int64
+	AvailableKobo int64
+	Status        string
+	SkipReason    string
 	Kind          string // "rule" or "remainder"
 	Priority      int
 	AccountName   string
@@ -83,20 +89,50 @@ func Build(salaryKobo int64, rules []Rule, save Name) (Plan, error) {
 	remaining := salaryKobo
 
 	for _, r := range ordered {
-		if r.ValueBps < 0 || r.ValueBps > BasisPoints {
-			return Plan{}, fmt.Errorf("%w: rule %s", ErrValueBp, r.ID)
+		method := r.AllocationMethod
+		if method == "" {
+			method = "percentage"
 		}
-		if r.ValueBps == 0 {
-			continue
+		amount := int64(0)
+		switch method {
+		case "percentage":
+			if r.ValueBps < 0 || r.ValueBps > BasisPoints {
+				return Plan{}, fmt.Errorf("%w: rule %s", ErrValueBp, r.ID)
+			}
+			if r.ValueBps == 0 {
+				continue
+			}
+			// Percent of the salary, not of what is left. Floor to whole kobo.
+			amount = salaryKobo * r.ValueBps / BasisPoints
+		case "fixed":
+			amount = r.AmountKobo
+			if amount <= 0 {
+				return Plan{}, fmt.Errorf("%w: fixed rule %s has no amount", ErrValueBp, r.ID)
+			}
+		default:
+			return Plan{}, fmt.Errorf("%w: rule %s has an unknown allocation method", ErrValueBp, r.ID)
 		}
-
-		// Percent of the salary, not of what is left. Floor to whole kobo.
-		amount := salaryKobo * r.ValueBps / BasisPoints
 		if amount <= 0 {
 			continue
 		}
+
 		if amount > remaining {
-			continue // skip, never pay part of a rule
+			plan.Allocations = append(plan.Allocations, Allocation{
+				RuleID:        r.ID,
+				Type:          r.Destination,
+				Name:          r.Name,
+				AmountKobo:    0,
+				RequestedKobo: amount,
+				AvailableKobo: remaining,
+				Status:        "skipped",
+				SkipReason:    "insufficient_available_balance",
+				Kind:          "rule",
+				Priority:      r.Priority,
+				AccountName:   r.AccountName,
+				AccountNumber: r.AccountNumber,
+				BankCode:      r.BankCode,
+			})
+			continue
 		}
 
 		remaining -= amount
@@ -105,6 +141,9 @@ func Build(salaryKobo int64, rules []Rule, save Name) (Plan, error) {
 			Type:          r.Destination,
 			Name:          r.Name,
 			AmountKobo:    amount,
+			RequestedKobo: amount,
+			AvailableKobo: remaining,
+			Status:        "success",
 			Kind:          "rule",
 			Priority:      r.Priority,
 			AccountName:   r.AccountName,
@@ -115,10 +154,13 @@ func Build(salaryKobo int64, rules []Rule, save Name) (Plan, error) {
 
 	if remaining > 0 {
 		plan.Allocations = append(plan.Allocations, Allocation{
-			Type:       save.Type,
-			Name:       save.Label,
-			AmountKobo: remaining,
-			Kind:       "remainder",
+			Type:          save.Type,
+			Name:          save.Label,
+			AmountKobo:    remaining,
+			RequestedKobo: remaining,
+			AvailableKobo: remaining,
+			Status:        "success",
+			Kind:          "remainder",
 		})
 	}
 

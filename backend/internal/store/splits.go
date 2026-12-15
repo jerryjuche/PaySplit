@@ -10,18 +10,26 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/jerryjuche/paysplit/backend/internal/core/splitter"
 )
 
 // PreviewItem is one planned allocation.
 type PreviewItem struct {
-	RuleID        string `json:"rule_id,omitempty"`
-	Name          string `json:"name"`
-	Destination   string `json:"destination"`
-	ValueBps      int64  `json:"value_bps"`
-	AmountKobo    int64  `json:"amount_kobo"`
-	WalletID      string `json:"wallet_id,omitempty"`
-	AccountNumber string `json:"account_number,omitempty"`
-	BankCode      string `json:"bank_code,omitempty"`
+	RuleID           string `json:"rule_id,omitempty"`
+	Name             string `json:"name"`
+	Destination      string `json:"destination"`
+	AllocationMethod string `json:"allocation_method"`
+	ValueBps         int64  `json:"value_bps"`
+	AmountKobo       int64  `json:"amount_kobo"`
+	RequestedKobo    int64  `json:"requested_kobo"`
+	AvailableKobo    int64  `json:"available_kobo"`
+	Status           string `json:"status"`
+	SkipReason       string `json:"skip_reason,omitempty"`
+	Priority         int    `json:"priority"`
+	WalletID         string `json:"wallet_id,omitempty"`
+	AccountNumber    string `json:"account_number,omitempty"`
+	BankCode         string `json:"bank_code,omitempty"`
 }
 
 // SplitPreview is a read-only simulation of run-now.
@@ -50,6 +58,8 @@ type RunNowResult struct {
 	AllocatedKobo int64           `json:"allocated_kobo"`
 	RemainderKobo int64           `json:"remainder_kobo"`
 	Allocations   int             `json:"allocations"`
+	Skipped       int             `json:"skipped"`
+	Status        string          `json:"status"`
 	Payouts       []PendingPayout `json:"-"`
 	Replayed      bool            `json:"replayed"`
 }
@@ -66,23 +76,47 @@ func (s *Store) SalaryBalance(ctx context.Context, userID string) (int64, error)
 }
 
 func planItems(balance int64, rules []SplitRule) ([]PreviewItem, int64) {
-	remaining := balance
-	allocated := int64(0)
-	items := []PreviewItem{}
+	coreRules := make([]splitter.Rule, 0, len(rules))
+	byID := make(map[string]SplitRule, len(rules))
 	for _, r := range rules {
-		amount := balance * r.ValueBps / 10000
-		if amount <= 0 || amount > remaining {
-			continue
-		}
-		remaining -= amount
-		allocated += amount
-		items = append(items, PreviewItem{
-			RuleID: r.ID, Name: r.Name, Destination: r.Destination, ValueBps: r.ValueBps,
-			AmountKobo: amount, WalletID: r.WalletID,
-			AccountNumber: r.AccountNumber, BankCode: r.BankCode,
+		byID[r.ID] = r
+		coreRules = append(coreRules, splitter.Rule{
+			ID:               r.ID,
+			Name:             r.Name,
+			Priority:         r.Priority,
+			ValueBps:         r.ValueBps,
+			AllocationMethod: r.AllocationMethod,
+			AmountKobo:       r.AmountKobo,
+			Destination:      splitter.Destination(r.Destination),
+			AccountName:      r.AccountName,
+			AccountNumber:    r.AccountNumber,
+			BankCode:         r.BankCode,
 		})
 	}
-	return items, allocated
+	plan, err := splitter.Build(balance, coreRules, splitter.Name{Type: splitter.Save, Label: "Savings"})
+	if err != nil {
+		return []PreviewItem{}, 0
+	}
+
+	items := make([]PreviewItem, 0, len(plan.Allocations))
+	for _, a := range plan.Allocations {
+		if a.Kind == "remainder" {
+			continue
+		}
+		r := byID[a.RuleID]
+		method := r.AllocationMethod
+		if method == "" {
+			method = "percentage"
+		}
+		items = append(items, PreviewItem{
+			RuleID: a.RuleID, Name: a.Name, Destination: string(a.Type),
+			AllocationMethod: method, ValueBps: r.ValueBps, AmountKobo: a.AmountKobo,
+			RequestedKobo: a.RequestedKobo, AvailableKobo: a.AvailableKobo,
+			Status: a.Status, SkipReason: a.SkipReason, Priority: a.Priority, WalletID: r.WalletID,
+			AccountNumber: a.AccountNumber, BankCode: a.BankCode,
+		})
+	}
+	return items, plan.AllocatedKobo
 }
 
 // PreviewSplit simulates run-now without writing anything.
@@ -177,27 +211,54 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		return RunNowResult{}, errors.New("store: no active split rules")
 	}
 
+	successful, skipped := 0, 0
+	for _, item := range items {
+		if item.Status == "skipped" {
+			skipped++
+		} else {
+			successful++
+		}
+	}
+	runStatus := "successful"
+	if skipped > 0 {
+		if successful == 0 {
+			runStatus = "failed"
+		} else {
+			runStatus = "partially_completed"
+		}
+	}
+
 	var runID string
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO split_runs (salary_payment_id, user_id, total_kobo, allocated_kobo, remainder_kobo, status)
-		VALUES (NULL, $1::uuid, $2, $3, $4, 'completed')
-		RETURNING id::text`, userID, balance, allocated, balance-allocated).Scan(&runID); err != nil {
+		VALUES (NULL, $1::uuid, $2, $3, $4, $5)
+		RETURNING id::text`, userID, balance, allocated, balance-allocated, runStatus).Scan(&runID); err != nil {
 		return RunNowResult{}, err
 	}
 
 	credits := map[string]int64{}
 	result := RunNowResult{RunID: runID, TotalKobo: balance, AllocatedKobo: allocated,
-		RemainderKobo: balance - allocated, Allocations: len(items), Payouts: []PendingPayout{}}
+		RemainderKobo: balance - allocated, Allocations: successful, Skipped: skipped,
+		Status: runStatus, Payouts: []PendingPayout{}}
 
 	for _, item := range items {
+		allocStatus := item.Status
+		if allocStatus == "success" && item.Destination != "save" {
+			allocStatus = "pending"
+		}
 		var allocID string
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO split_allocations (split_run_id, split_rule_id, destination, name, amount_kobo, kind, priority, account_number, bank_code)
-			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, 'rule', $6, NULLIF($7, ''), NULLIF($8, ''))
+			INSERT INTO split_allocations (split_run_id, split_rule_id, destination, name, amount_kobo,
+				requested_kobo, available_kobo, status, skip_reason, kind, priority, account_number, bank_code)
+			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, 'rule', $10, NULLIF($11, ''), NULLIF($12, ''))
 			RETURNING id::text`,
-			runID, item.RuleID, item.Destination, item.Name, item.AmountKobo, item.ValueBps,
+			runID, item.RuleID, item.Destination, item.Name, item.AmountKobo,
+			item.RequestedKobo, item.AvailableKobo, allocStatus, item.SkipReason, item.Priority,
 			item.AccountNumber, item.BankCode).Scan(&allocID); err != nil {
 			return RunNowResult{}, err
+		}
+		if item.Status == "skipped" || item.AmountKobo <= 0 {
+			continue
 		}
 
 		reference := transferReference(allocID)
@@ -262,12 +323,14 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		})
 	}
 
-	entries := []ledgerEntry{{AccountCode: salaryAccount, AmountKobo: -allocated, Memo: "Run now " + runID}}
-	for code, amount := range credits {
-		entries = append(entries, ledgerEntry{AccountCode: code, AmountKobo: amount, Memo: "Run now " + runID})
-	}
-	if err := applyLedgerTx(ctx, tx, ledgerTxn{Ref: runID, Memo: "Run now split", Entries: entries}); err != nil {
-		return RunNowResult{}, err
+	if allocated > 0 {
+		entries := []ledgerEntry{{AccountCode: salaryAccount, AmountKobo: -allocated, Memo: "Run now " + runID}}
+		for code, amount := range credits {
+			entries = append(entries, ledgerEntry{AccountCode: code, AmountKobo: amount, Memo: "Run now " + runID})
+		}
+		if err := applyLedgerTx(ctx, tx, ledgerTxn{Ref: runID, Memo: "Run now split", Entries: entries}); err != nil {
+			return RunNowResult{}, err
+		}
 	}
 
 	body, err := json.Marshal(result)

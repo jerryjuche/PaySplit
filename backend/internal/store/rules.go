@@ -18,19 +18,21 @@ const (
 
 // SplitRule is one saved destination rule.
 type SplitRule struct {
-	ID            string    `json:"id,omitempty"`
-	Name          string    `json:"name"`
-	Destination   string    `json:"destination"`
-	ValueBps      int64     `json:"value_bps"`
-	Priority      int       `json:"priority"`
-	AccountName   string    `json:"account_name,omitempty"`
-	AccountNumber string    `json:"account_number,omitempty"`
-	BankCode      string    `json:"bank_code,omitempty"`
-	BankName      string    `json:"bank_name,omitempty"`
-	WalletID      string    `json:"wallet_id,omitempty"`
-	Status        string    `json:"status"`
-	Active        bool      `json:"active"`
-	CreatedAt     time.Time `json:"created_at,omitempty"`
+	ID               string    `json:"id,omitempty"`
+	Name             string    `json:"name"`
+	Destination      string    `json:"destination"`
+	AllocationMethod string    `json:"allocation_method"`
+	ValueBps         int64     `json:"value_bps"`
+	AmountKobo       int64     `json:"amount_kobo,omitempty"`
+	Priority         int       `json:"priority"`
+	AccountName      string    `json:"account_name,omitempty"`
+	AccountNumber    string    `json:"account_number,omitempty"`
+	BankCode         string    `json:"bank_code,omitempty"`
+	BankName         string    `json:"bank_name,omitempty"`
+	WalletID         string    `json:"wallet_id,omitempty"`
+	Status           string    `json:"status"`
+	Active           bool      `json:"active"`
+	CreatedAt        time.Time `json:"created_at,omitempty"`
 }
 
 // ErrInvalidRuleStatus is returned for unknown status values.
@@ -60,13 +62,13 @@ func RuleStatusFromActive(active bool) string {
 	return RuleStatusPaused
 }
 
-const ruleColumns = `id::text, name, destination, value_bps, priority,
+const ruleColumns = `id::text, name, destination, allocation_method, value_bps, fixed_amount_kobo, priority,
 	COALESCE(account_name, ''), COALESCE(account_number, ''), COALESCE(bank_code, ''), COALESCE(bank_name, ''),
 	COALESCE(wallet_id::text, ''), status, active, created_at`
 
 func scanRule(row rowScanner) (SplitRule, error) {
 	var r SplitRule
-	err := row.Scan(&r.ID, &r.Name, &r.Destination, &r.ValueBps, &r.Priority,
+	err := row.Scan(&r.ID, &r.Name, &r.Destination, &r.AllocationMethod, &r.ValueBps, &r.AmountKobo, &r.Priority,
 		&r.AccountName, &r.AccountNumber, &r.BankCode, &r.BankName,
 		&r.WalletID, &r.Status, &r.Active, &r.CreatedAt)
 	if isNotFound(err) {
@@ -136,13 +138,20 @@ func (s *Store) CreateRule(ctx context.Context, userID string, r SplitRule) (Spl
 		r.Status = RuleStatusFromActive(r.Active)
 	}
 	r.Active = r.Status == RuleStatusActive
+	if r.AllocationMethod == "" {
+		if r.AmountKobo > 0 {
+			r.AllocationMethod = "fixed"
+		} else {
+			r.AllocationMethod = "percentage"
+		}
+	}
 	return scanRule(s.pool.QueryRow(ctx, `
-		INSERT INTO split_rules (user_id, name, destination, value_bps, priority,
+		INSERT INTO split_rules (user_id, name, destination, allocation_method, value_bps, fixed_amount_kobo, priority,
 			account_name, account_number, bank_code, bank_name, wallet_id, status, active)
-		VALUES ($1::uuid, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''),
-			NULLIF($10, '')::uuid, $11, $12)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''),
+			NULLIF($12, '')::uuid, $13, $14)
 		RETURNING `+ruleColumns,
-		userID, r.Name, r.Destination, r.ValueBps, r.Priority,
+		userID, r.Name, r.Destination, r.AllocationMethod, r.ValueBps, r.AmountKobo, r.Priority,
 		r.AccountName, r.AccountNumber, r.BankCode, r.BankName,
 		r.WalletID, r.Status, r.Active))
 }
@@ -167,12 +176,20 @@ func (s *Store) ReplaceRules(ctx context.Context, userID string, rules []SplitRu
 			status = RuleStatusFromActive(r.Active)
 		}
 		active := status == RuleStatusActive
+		method := r.AllocationMethod
+		if method == "" {
+			if r.AmountKobo > 0 {
+				method = "fixed"
+			} else {
+				method = "percentage"
+			}
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO split_rules (user_id, name, destination, value_bps, priority,
+			INSERT INTO split_rules (user_id, name, destination, allocation_method, value_bps, fixed_amount_kobo, priority,
 				account_name, account_number, bank_code, bank_name, wallet_id, status, active)
-			VALUES ($1::uuid, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''),
-				NULLIF($10, '')::uuid, $11, $12)`,
-			userID, r.Name, r.Destination, r.ValueBps, r.Priority,
+			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''),
+				NULLIF($12, '')::uuid, $13, $14)`,
+			userID, r.Name, r.Destination, method, r.ValueBps, r.AmountKobo, r.Priority,
 			r.AccountName, r.AccountNumber, r.BankCode, r.BankName,
 			r.WalletID, status, active); err != nil {
 			return nil, err
@@ -187,10 +204,23 @@ func (s *Store) ReplaceRules(ctx context.Context, userID string, rules []SplitRu
 
 // UpdateRule applies a partial update to a live rule.
 func (s *Store) UpdateRule(ctx context.Context, userID, ruleID string, r SplitRule) (SplitRule, error) {
+	method := r.AllocationMethod
+	if method == "" && r.AmountKobo > 0 {
+		method = "fixed"
+	}
 	return scanRule(s.pool.QueryRow(ctx, `
 		UPDATE split_rules SET
 			name = COALESCE(NULLIF($3, ''), name),
-			value_bps = COALESCE(NULLIF($4, 0), value_bps),
+			value_bps = CASE
+				WHEN $10 = 'fixed' THEN 0
+				WHEN $4 > 0 THEN $4
+				ELSE value_bps END,
+			fixed_amount_kobo = CASE
+				WHEN $10 = 'percentage' THEN 0
+				WHEN $10 = 'fixed' THEN $11
+				ELSE fixed_amount_kobo END,
+			allocation_method = COALESCE(NULLIF($10, ''), allocation_method),
+			priority = CASE WHEN $12 > 0 THEN $12 ELSE priority END,
 			account_name = COALESCE(NULLIF($5, ''), account_name),
 			account_number = COALESCE(NULLIF($6, ''), account_number),
 			bank_code = COALESCE(NULLIF($7, ''), bank_code),
@@ -200,7 +230,7 @@ func (s *Store) UpdateRule(ctx context.Context, userID, ruleID string, r SplitRu
 		WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL
 		RETURNING `+ruleColumns,
 		ruleID, userID, r.Name, r.ValueBps, r.AccountName, r.AccountNumber,
-		r.BankCode, r.BankName, r.WalletID))
+		r.BankCode, r.BankName, r.WalletID, method, r.AmountKobo, r.Priority))
 }
 
 // ActiveRuleBpsTotal sums active rule percentages, optionally leaving one rule out.
@@ -264,7 +294,7 @@ func (s *Store) setRuleStatus(ctx context.Context, userID, ruleID, status string
 			UPDATE split_rules SET status = $3, active = true, updated_at = now()
 			WHERE id = $1::uuid AND user_id = $2::uuid
 			RETURNING `+ruleColumns, ruleID, userID, status).Scan(
-			&out.ID, &out.Name, &out.Destination, &out.ValueBps, &out.Priority,
+			&out.ID, &out.Name, &out.Destination, &out.AllocationMethod, &out.ValueBps, &out.AmountKobo, &out.Priority,
 			&out.AccountName, &out.AccountNumber, &out.BankCode, &out.BankName,
 			&out.WalletID, &out.Status, &out.Active, &out.CreatedAt)
 		if err != nil {

@@ -238,6 +238,20 @@ func (s *Store) ListPayinIntents(ctx context.Context, limit int) ([]PayinIntent,
 	return out, rows.Err()
 }
 
+// PayinIntentByID finds one pay-in for a sandbox action.
+func (s *Store) PayinIntentByID(ctx context.Context, id string) (PayinIntent, error) {
+	var p PayinIntent
+	err := s.pool.QueryRow(ctx, `
+		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
+			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
+		FROM payin_intents WHERE id = $1::uuid`, id).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status,
+		&p.Reference, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
+	if isNotFound(err) {
+		return PayinIntent{}, ErrNotFound
+	}
+	return p, err
+}
+
 // PayinIntentByReference finds a pay-in by our reference or the provider reference.
 func (s *Store) PayinIntentByReference(ctx context.Context, reference string) (PayinIntent, error) {
 	var p PayinIntent
@@ -501,7 +515,8 @@ func (s *Store) GetSplitRunAdmin(ctx context.Context, runID string) (SplitRun, e
 		return SplitRun{}, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, COALESCE(split_rule_id::text, ''), destination, name, amount_kobo, kind, priority,
+		SELECT id::text, COALESCE(split_rule_id::text, ''), destination, name, amount_kobo,
+		       requested_kobo, available_kobo, status, skip_reason, kind, priority,
 		       COALESCE(account_number, ''), COALESCE(bank_code, '')
 		FROM split_allocations WHERE split_run_id = $1::uuid ORDER BY priority, created_at`, runID)
 	if err != nil {
@@ -510,7 +525,9 @@ func (s *Store) GetSplitRunAdmin(ctx context.Context, runID string) (SplitRun, e
 	defer rows.Close()
 	for rows.Next() {
 		var a Allocation
-		if err := rows.Scan(&a.ID, &a.SplitRuleID, &a.Destination, &a.Name, &a.AmountKobo, &a.Kind, &a.Priority, &a.AccountNumber, &a.BankCode); err != nil {
+		if err := rows.Scan(&a.ID, &a.SplitRuleID, &a.Destination, &a.Name, &a.AmountKobo,
+			&a.RequestedKobo, &a.AvailableKobo, &a.Status, &a.SkipReason, &a.Kind,
+			&a.Priority, &a.AccountNumber, &a.BankCode); err != nil {
 			return SplitRun{}, err
 		}
 		run.Allocations = append(run.Allocations, a)

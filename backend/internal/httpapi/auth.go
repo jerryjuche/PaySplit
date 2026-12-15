@@ -30,10 +30,13 @@ type tokenPair struct {
 }
 
 type registerRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	FullName string `json:"full_name"`
-	Phone    string `json:"phone"`
+	Email           string `json:"email"`
+	Password        string `json:"password"`
+	ConfirmPassword string `json:"confirm_password"`
+	FirstName       string `json:"first_name"`
+	LastName        string `json:"last_name"`
+	FullName        string `json:"full_name"`
+	Phone           string `json:"phone"`
 }
 
 func (a *API) register(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +52,8 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	req.FirstName = strings.TrimSpace(req.FirstName)
+	req.LastName = strings.TrimSpace(req.LastName)
 	req.FullName = strings.TrimSpace(req.FullName)
 
 	if parsed, err := mail.ParseAddress(req.Email); err != nil || parsed.Address != req.Email {
@@ -59,8 +64,19 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "weak_password", "The password must have at least 8 characters.")
 		return
 	}
+	if req.ConfirmPassword != "" && req.ConfirmPassword != req.Password {
+		writeError(w, http.StatusBadRequest, "password_mismatch", "The passwords do not match.")
+		return
+	}
+	if req.FirstName != "" || req.LastName != "" {
+		if req.FirstName == "" || req.LastName == "" {
+			writeError(w, http.StatusBadRequest, "bad_name", "Enter both your first name and last name.")
+			return
+		}
+		req.FullName = strings.TrimSpace(req.FirstName + " " + req.LastName)
+	}
 	if req.FullName == "" {
-		writeError(w, http.StatusBadRequest, "bad_name", "Enter your full name.")
+		writeError(w, http.StatusBadRequest, "bad_name", "Enter your name.")
 		return
 	}
 

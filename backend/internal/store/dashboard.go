@@ -16,7 +16,13 @@ type Dashboard struct {
 	TotalSalaryReceivedKobo int64             `json:"total_salary_received_kobo"`
 	TotalAllocatedKobo      int64             `json:"total_allocated_kobo"`
 	RecentRuns              []SplitRunSummary `json:"recent_runs"`
+	Wallets                 []Wallet          `json:"wallets"`
+	RecentTransactions      []Transaction     `json:"recent_transactions"`
 	RunNowAvailable         bool              `json:"run_now_available"`
+	EmailVerified           bool              `json:"email_verified"`
+	ProfileComplete         bool              `json:"profile_complete"`
+	KYCStatus               string            `json:"kyc_status"`
+	NextStep                string            `json:"next_step"`
 	NextSalaryDate          *string           `json:"next_salary_date,omitempty"`
 	NextSplitDate           *string           `json:"next_split_date,omitempty"`
 	NextSalaryExpected      bool              `json:"next_salary_expected"`
@@ -25,7 +31,11 @@ type Dashboard struct {
 
 // DashboardForUser builds the home view from the ledger.
 func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard, error) {
-	d := Dashboard{RecentRuns: []SplitRunSummary{}}
+	d := Dashboard{
+		RecentRuns:         []SplitRunSummary{},
+		Wallets:            []Wallet{},
+		RecentTransactions: []Transaction{},
+	}
 
 	if va, err := s.VirtualAccountByUser(ctx, userID); err == nil {
 		d.VirtualAccount = &va
@@ -67,6 +77,17 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 	}
 	d.RecentRuns = runs
 
+	if wallets, err := s.ListWallets(ctx, userID); err != nil {
+		return Dashboard{}, err
+	} else {
+		d.Wallets = wallets
+	}
+	if txns, err := s.ListTransactions(ctx, userID, TransactionFilter{Limit: 5}); err != nil {
+		return Dashboard{}, err
+	} else {
+		d.RecentTransactions = txns
+	}
+
 	rules, err := s.ListRulesFiltered(ctx, userID, RuleStatusActive)
 	if err != nil {
 		return Dashboard{}, err
@@ -75,7 +96,25 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 	if err != nil {
 		return Dashboard{}, err
 	}
+	d.EmailVerified = user.EmailVerified
+	d.KYCStatus = user.KYCStatus
+	d.ProfileComplete = user.FirstName != "" && user.LastName != "" && user.Phone != "" && user.Country != ""
 	d.RunNowAvailable = user.KYCStatus == KYCStatusVerified && salary > 0 && len(rules) > 0
+
+	switch {
+	case !user.EmailVerified:
+		d.NextStep = "verify_email"
+	case !d.ProfileComplete:
+		d.NextStep = "complete_profile"
+	case user.KYCStatus != KYCStatusVerified:
+		d.NextStep = "verify_identity"
+	case d.VirtualAccount == nil:
+		d.NextStep = "create_salary_account"
+	case len(rules) == 0:
+		d.NextStep = "create_split_rules"
+	default:
+		d.NextStep = "ready"
+	}
 
 	if user.ExpectedSalaryDay >= 1 && user.ExpectedSalaryDay <= 31 {
 		now := time.Now().UTC()

@@ -252,17 +252,19 @@ func splitName(full string) (string, string) {
 // --- Split rules ---
 
 type ruleInput struct {
-	Name          string `json:"name"`
-	Destination   string `json:"destination"`
-	ValueBps      int64  `json:"value_bps"`
-	Priority      int    `json:"priority"`
-	AccountName   string `json:"account_name"`
-	AccountNumber string `json:"account_number"`
-	BankCode      string `json:"bank_code"`
-	BankName      string `json:"bank_name"`
-	WalletID      string `json:"wallet_id"`
-	Status        string `json:"status"`
-	Active        *bool  `json:"active"`
+	Name             string `json:"name"`
+	Destination      string `json:"destination"`
+	AllocationMethod string `json:"allocation_method"`
+	ValueBps         int64  `json:"value_bps"`
+	AmountKobo       int64  `json:"amount_kobo"`
+	Priority         int    `json:"priority"`
+	AccountName      string `json:"account_name"`
+	AccountNumber    string `json:"account_number"`
+	BankCode         string `json:"bank_code"`
+	BankName         string `json:"bank_name"`
+	WalletID         string `json:"wallet_id"`
+	Status           string `json:"status"`
+	Active           *bool  `json:"active"`
 }
 
 type rulesRequest struct {
@@ -285,6 +287,10 @@ func (a *API) listRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) replaceRules(w http.ResponseWriter, r *http.Request) {
+	current, ok := a.requireEmailVerified(w, r)
+	if !ok {
+		return
+	}
 	var req rulesRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -295,6 +301,12 @@ func (a *API) replaceRules(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_rules", err.Error())
 		return
+	}
+	for _, rule := range rules {
+		if rule.Active && current.KYCStatus != store.KYCStatusVerified {
+			writeError(w, http.StatusForbidden, "kyc_required", "Verify your BVN or NIN before activating rules.")
+			return
+		}
 	}
 
 	saved, err := a.db.ReplaceRules(r.Context(), userIDFrom(r), rules)
@@ -309,9 +321,23 @@ func (a *API) replaceRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) addRule(w http.ResponseWriter, r *http.Request) {
+	current, ok := a.requireEmailVerified(w, r)
+	if !ok {
+		return
+	}
 	var input ruleInput
 	if err := decodeJSON(w, r, &input); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	built, err := buildRules([]ruleInput{input})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_rules", err.Error())
+		return
+	}
+	if built[0].Active && current.KYCStatus != store.KYCStatusVerified {
+		writeError(w, http.StatusForbidden, "kyc_required", "Verify your BVN or NIN before activating rules.")
 		return
 	}
 
@@ -323,20 +349,14 @@ func (a *API) addRule(w http.ResponseWriter, r *http.Request) {
 
 	var activeBps []int64
 	for _, rule := range existing {
-		if rule.Active {
+		if rule.Active && rule.AllocationMethod == "percentage" {
 			activeBps = append(activeBps, rule.ValueBps)
 		}
 	}
-	if input.Active == nil || *input.Active {
-		activeBps = append(activeBps, input.ValueBps)
+	if built[0].Active && built[0].AllocationMethod == "percentage" {
+		activeBps = append(activeBps, built[0].ValueBps)
 	}
 	if err := splitter.ValidateRules(activeBps); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_rules", err.Error())
-		return
-	}
-
-	built, err := buildRules([]ruleInput{input})
-	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_rules", err.Error())
 		return
 	}
@@ -388,10 +408,10 @@ func buildRules(inputs []ruleInput) ([]store.SplitRule, error) {
 	copy(sorted, inputs)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		pi, pj := sorted[i].Priority, sorted[j].Priority
-		if pi == 0 {
+		if pi <= 0 || pi > 10 {
 			pi = i + 1
 		}
-		if pj == 0 {
+		if pj <= 0 || pj > 10 {
 			pj = j + 1
 		}
 		return pi < pj
@@ -399,10 +419,14 @@ func buildRules(inputs []ruleInput) ([]store.SplitRule, error) {
 
 	out := make([]store.SplitRule, 0, len(sorted))
 	var activeBps []int64
+	destinations := map[string]bool{}
 
 	for i, in := range sorted {
 		in.Name = strings.TrimSpace(in.Name)
 		in.Destination = strings.ToLower(strings.TrimSpace(in.Destination))
+		in.AccountNumber = strings.TrimSpace(in.AccountNumber)
+		in.BankCode = strings.TrimSpace(in.BankCode)
+		in.WalletID = strings.TrimSpace(in.WalletID)
 
 		if in.Name == "" {
 			return nil, errors.New("Every rule needs a name.")
@@ -412,12 +436,47 @@ func buildRules(inputs []ruleInput) ([]store.SplitRule, error) {
 		default:
 			return nil, errors.New(`destination must be "save", "transfer" or "bills".`)
 		}
-		if in.ValueBps <= 0 || in.ValueBps > splitter.BasisPoints {
-			return nil, errors.New("value_bps must be between 1 and 10000.")
+
+		method := strings.ToLower(strings.TrimSpace(in.AllocationMethod))
+		if method == "" {
+			if in.AmountKobo > 0 {
+				method = "fixed"
+			} else {
+				method = "percentage"
+			}
 		}
+		switch method {
+		case "percentage":
+			if in.ValueBps <= 0 || in.ValueBps > splitter.BasisPoints {
+				return nil, errors.New("value_bps must be between 1 and 10000 for a percentage rule.")
+			}
+			in.AmountKobo = 0
+		case "fixed":
+			if in.AmountKobo <= 0 {
+				return nil, errors.New("amount_kobo must be positive for a fixed rule.")
+			}
+			in.ValueBps = 0
+		default:
+			return nil, errors.New(`allocation_method must be "percentage" or "fixed".`)
+		}
+
 		if in.Destination != "save" && (in.AccountNumber == "" || in.BankCode == "") {
 			return nil, errors.New("A transfer or bills rule needs account_number and bank_code.")
 		}
+
+		key := ""
+		switch {
+		case in.WalletID != "":
+			key = "wallet:" + strings.ToLower(in.WalletID)
+		case in.Destination == "save":
+			key = "save:default"
+		default:
+			key = "payout:" + strings.ToLower(in.AccountNumber) + ":" + strings.ToLower(in.BankCode)
+		}
+		if destinations[key] {
+			return nil, errors.New("A rule for this destination already exists. Edit or delete it first.")
+		}
+		destinations[key] = true
 
 		active := in.Active == nil || *in.Active
 		status := store.RuleStatusFromActive(active)
@@ -429,22 +488,28 @@ func buildRules(inputs []ruleInput) ([]store.SplitRule, error) {
 			status = normalized
 		}
 		active = status == store.RuleStatusActive
-		if active {
+		if active && method == "percentage" {
 			activeBps = append(activeBps, in.ValueBps)
 		}
 
+		priority := in.Priority
+		if priority < 1 || priority > 10 {
+			priority = i + 1
+		}
 		out = append(out, store.SplitRule{
-			Name:          in.Name,
-			Destination:   in.Destination,
-			ValueBps:      in.ValueBps,
-			Priority:      i + 1,
-			AccountName:   strings.TrimSpace(in.AccountName),
-			AccountNumber: strings.TrimSpace(in.AccountNumber),
-			BankCode:      strings.TrimSpace(in.BankCode),
-			BankName:      strings.TrimSpace(in.BankName),
-			WalletID:      strings.TrimSpace(in.WalletID),
-			Status:        status,
-			Active:        active,
+			Name:             in.Name,
+			Destination:      in.Destination,
+			AllocationMethod: method,
+			ValueBps:         in.ValueBps,
+			AmountKobo:       in.AmountKobo,
+			Priority:         priority,
+			AccountName:      strings.TrimSpace(in.AccountName),
+			AccountNumber:    in.AccountNumber,
+			BankCode:         in.BankCode,
+			BankName:         strings.TrimSpace(in.BankName),
+			WalletID:         in.WalletID,
+			Status:           status,
+			Active:           active,
 		})
 	}
 

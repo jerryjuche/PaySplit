@@ -478,6 +478,37 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"payin": intent, "checkout_url": res.AuthorizationURL})
 }
 
+func (a *API) adminPayInsSimulate(w http.ResponseWriter, r *http.Request) {
+	if !a.cfg.SandboxToolsEnabled || a.cfg.IsProduction() {
+		writeError(w, http.StatusForbidden, "sandbox_disabled", "Sandbox tools are disabled.")
+		return
+	}
+	intent, err := a.db.PayinIntentByID(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Pay-in not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load payin", err)
+		return
+	}
+	if intent.Reference == "" {
+		writeError(w, http.StatusUnprocessableEntity, "payin_not_ready", "The pay-in has no reference yet.")
+		return
+	}
+	if err := a.processSalary(r, intent.UserID, "", "sandbox", intent.Reference,
+		intent.AmountKobo, "Sandbox pay-in"); err != nil {
+		a.fail(w, "simulate payin", err)
+		return
+	}
+	if err := a.db.MarkPayinIntentPaid(r.Context(), intent.ID); err != nil {
+		a.fail(w, "mark payin paid", err)
+		return
+	}
+	a.audit(r, "admin.payin.simulate", "payin_intent", intent.ID, map[string]any{"amount_kobo": intent.AmountKobo})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "paid", "payin_id": intent.ID})
+}
+
 func (a *API) adminPayInsList(w http.ResponseWriter, r *http.Request) {
 	list, err := a.db.ListPayinIntents(r.Context(), 100)
 	if err != nil {

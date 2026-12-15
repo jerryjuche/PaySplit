@@ -110,6 +110,8 @@ func (a *API) routes(prefix string) []route {
 		r("POST", "/auth/reset-password", http.HandlerFunc(a.resetPassword)),
 		r("GET", "/me", a.requireAuth(http.HandlerFunc(a.me))),
 		r("PATCH", "/users/profile", authed(a.updateProfile)),
+		r("GET", "/users/notifications", authed(a.getNotifications)),
+		r("PATCH", "/users/notifications", authed(a.updateNotifications)),
 
 		// KYC and salary account
 		r("POST", "/kyc/initiate", authed(a.initiateKYC)),
@@ -168,6 +170,7 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/admin/transactions/{id}", a.adminAuthed(a.adminTransactionDetail)),
 		r("POST", "/admin/pay-ins", a.adminAuthed(a.adminPayInsCreate)),
 		r("GET", "/admin/pay-ins", a.adminAuthed(a.adminPayInsList)),
+		r("POST", "/admin/pay-ins/{id}/simulate", a.adminAuthed(a.adminPayInsSimulate)),
 		r("GET", "/admin/runs", a.adminAuthed(a.adminRuns)),
 		r("GET", "/admin/runs/{id}", a.adminAuthed(a.adminRunDetail)),
 		r("GET", "/admin/reconciliation", a.adminAuthed(a.adminReconciliation)),
@@ -225,11 +228,13 @@ func (a *API) ready(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, status, map[string]any{
-		"status":   map[bool]string{true: "ok", false: "degraded"}[status == http.StatusOK],
-		"database": dbState,
-		"paystack": psState,
-		"kyc":      a.cfg.KYCProvider,
-		"env":      a.cfg.AppEnv,
+		"status":                map[bool]string{true: "ok", false: "degraded"}[status == http.StatusOK],
+		"database":              dbState,
+		"paystack":              psState,
+		"kyc":                   a.cfg.KYCProvider,
+		"kyc_widget_configured": a.cfg.Dojah.WidgetID != "",
+		"sandbox_tools_enabled": a.cfg.SandboxToolsEnabled,
+		"env":                   a.cfg.AppEnv,
 	})
 }
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,8 @@ type User struct {
 	Email              string    `json:"email"`
 	PasswordHash       string    `json:"-"`
 	FullName           string    `json:"full_name"`
+	FirstName          string    `json:"first_name"`
+	LastName           string    `json:"last_name"`
 	Phone              string    `json:"phone,omitempty"`
 	KYCStatus          string    `json:"kyc_status"`
 	EmailVerified      bool      `json:"email_verified"`
@@ -42,6 +45,25 @@ type User struct {
 	CreatedAt          time.Time `json:"created_at"`
 }
 
+// SplitFullName returns the display parts without adding database columns.
+func SplitFullName(full string) (string, string) {
+	parts := strings.Fields(strings.TrimSpace(full))
+	switch len(parts) {
+	case 0:
+		return "", ""
+	case 1:
+		return parts[0], ""
+	default:
+		return parts[0], strings.Join(parts[1:], " ")
+	}
+}
+
+func (u *User) ensureNames() {
+	if u.FirstName == "" && u.LastName == "" {
+		u.FirstName, u.LastName = SplitFullName(u.FullName)
+	}
+}
+
 // CreateUser inserts a user. A duplicate email gives ErrDuplicate.
 func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, phone string) (User, error) {
 	var u User
@@ -54,6 +76,7 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 	if isUnique(err) {
 		return User{}, ErrDuplicate
 	}
+	u.ensureNames()
 	return u, err
 }
 
@@ -99,6 +122,26 @@ func (s *Store) UpdateProfile(ctx context.Context, userID, fullName, phone, coun
 	return nil
 }
 
+// UpdateNotificationPrefs stores the four email switches. Nil values keep the
+// current preference so a settings form can save one switch at a time.
+func (s *Store) UpdateNotificationPrefs(ctx context.Context, userID string, salary, splits, transfers, receipts *bool) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE users SET
+			notify_salary = COALESCE($2, notify_salary),
+			notify_splits = COALESCE($3, notify_splits),
+			notify_transfers = COALESCE($4, notify_transfers),
+			notify_receipts = COALESCE($5, notify_receipts),
+			updated_at = now()
+		WHERE id = $1::uuid`, userID, salary, splits, transfers, receipts)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteUser removes a user. Related rows cascade.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1::uuid`, id)
@@ -115,6 +158,7 @@ func (s *Store) scanUser(row rowScanner) (User, error) {
 	if isNotFound(err) {
 		return User{}, ErrNotFound
 	}
+	u.ensureNames()
 	return u, err
 }
 

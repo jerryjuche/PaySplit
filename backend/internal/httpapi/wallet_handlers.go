@@ -218,13 +218,16 @@ func (a *API) handleWalletMovement(w http.ResponseWriter, r *http.Request, toSal
 // --- Split rule lifecycle ---
 
 type rulePatchRequest struct {
-	Name          *string `json:"name"`
-	ValueBps      *int64  `json:"value_bps"`
-	AccountName   *string `json:"account_name"`
-	AccountNumber *string `json:"account_number"`
-	BankCode      *string `json:"bank_code"`
-	BankName      *string `json:"bank_name"`
-	WalletID      *string `json:"wallet_id"`
+	Name             *string `json:"name"`
+	AllocationMethod *string `json:"allocation_method"`
+	ValueBps         *int64  `json:"value_bps"`
+	AmountKobo       *int64  `json:"amount_kobo"`
+	Priority         *int    `json:"priority"`
+	AccountName      *string `json:"account_name"`
+	AccountNumber    *string `json:"account_number"`
+	BankCode         *string `json:"bank_code"`
+	BankName         *string `json:"bank_name"`
+	WalletID         *string `json:"wallet_id"`
 }
 
 type confirmRequest struct {
@@ -245,9 +248,22 @@ func (a *API) getRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateRule(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
 	var req rulePatchRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	current, err := a.db.GetRule(r.Context(), userIDFrom(r), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Rule not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load rule", err)
 		return
 	}
 
@@ -255,12 +271,66 @@ func (a *API) updateRule(w http.ResponseWriter, r *http.Request) {
 	if req.Name != nil {
 		patch.Name = strings.TrimSpace(*req.Name)
 	}
-	if req.ValueBps != nil {
-		patch.ValueBps = *req.ValueBps
-		if patch.ValueBps <= 0 || patch.ValueBps > 10000 {
+	method := current.AllocationMethod
+	if req.AllocationMethod != nil {
+		method = strings.ToLower(strings.TrimSpace(*req.AllocationMethod))
+	}
+	if req.AmountKobo != nil && *req.AmountKobo < 0 {
+		writeError(w, http.StatusBadRequest, "invalid_rules", "amount_kobo cannot be negative.")
+		return
+	}
+	if req.AmountKobo != nil && *req.AmountKobo > 0 && req.AllocationMethod == nil {
+		method = "fixed"
+	}
+	if method != "percentage" && method != "fixed" {
+		writeError(w, http.StatusBadRequest, "invalid_rules", `allocation_method must be "percentage" or "fixed".`)
+		return
+	}
+
+	switch method {
+	case "fixed":
+		amount := current.AmountKobo
+		if req.AmountKobo != nil {
+			amount = *req.AmountKobo
+		}
+		if amount <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid_rules", "amount_kobo must be positive for a fixed rule.")
+			return
+		}
+		patch.AllocationMethod = "fixed"
+		patch.AmountKobo = amount
+		patch.ValueBps = 0
+	case "percentage":
+		bps := current.ValueBps
+		if req.ValueBps != nil {
+			bps = *req.ValueBps
+		}
+		if bps <= 0 || bps > 10000 {
 			writeError(w, http.StatusBadRequest, "invalid_rules", "value_bps must be between 1 and 10000.")
 			return
 		}
+		patch.AllocationMethod = "percentage"
+		patch.ValueBps = bps
+		patch.AmountKobo = 0
+		if current.Active {
+			total, err := a.db.ActiveRuleBpsTotal(r.Context(), userIDFrom(r), current.ID)
+			if err != nil {
+				a.fail(w, "check active rules", err)
+				return
+			}
+			if total+bps > 10000 {
+				writeError(w, http.StatusUnprocessableEntity, "PERCENT_TOTAL_EXCEEDED",
+					"The active rules would pass 100%. Pause another rule first.")
+				return
+			}
+		}
+	}
+	if req.Priority != nil {
+		if *req.Priority < 1 || *req.Priority > 10 {
+			writeError(w, http.StatusBadRequest, "invalid_rules", "priority must be between 1 and 10.")
+			return
+		}
+		patch.Priority = *req.Priority
 	}
 	if req.AccountName != nil {
 		patch.AccountName = strings.TrimSpace(*req.AccountName)
