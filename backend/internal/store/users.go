@@ -73,7 +73,8 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO users (email, password_hash, full_name, phone, virtual_account_number, virtual_bank_name, virtual_currency)
 		VALUES ($1, $2, $3, NULLIF($4, ''), NULL, NULL, NULL)
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at, virtual_account_number, virtual_bank_name, virtual_currency`,
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at,
+			COALESCE(virtual_account_number, ''), COALESCE(virtual_bank_name, ''), COALESCE(virtual_currency, '')`,
 		email, passwordHash, fullName, phone).
 		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Role, &u.MustChangePassword, &u.CreatedAt, &u.VirtualAccountNumber, &u.VirtualBankName, &u.VirtualCurrency)
 	if isUnique(err) {
