@@ -72,7 +72,7 @@ func TestResolveProviderError(t *testing.T) {
 	if status != http.StatusTooManyRequests || code != "provider_rate_limited" {
 		t.Fatalf("test-mode limit = %d %q", status, code)
 	}
-	if !strings.Contains(msg, "001") {
+	if !strings.Contains(msg, "057") || !strings.Contains(msg, "1000000001") {
 		t.Fatalf("message = %q", msg)
 	}
 

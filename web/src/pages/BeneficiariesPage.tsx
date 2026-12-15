@@ -203,7 +203,7 @@ export function BeneficiariesPage() {
             <div className="form-grid three">
               <Field
                 label="Bank"
-                hint={testMode ? 'Test mode: choose Paystack Test Bank (001) for sandbox account checks.' : undefined}
+                hint={testMode ? 'Test mode: choose Zenith Bank (057) with account 1000000001 for sandbox payouts.' : undefined}
               >
                 <Select
                   value={form.bank_code}

@@ -138,7 +138,7 @@ func TestCreateDedicatedAccountUsesUnderscorePath(t *testing.T) {
 	}
 }
 
-func TestListBanksAddsTestBankOnlyInTestMode(t *testing.T) {
+func TestListBanksReturnsProviderBanksInTestMode(t *testing.T) {
 	bankMu.Lock()
 	oldCache, oldExpires := bankCache, bankExpires
 	bankCache, bankExpires = nil, time.Time{}
@@ -164,11 +164,8 @@ func TestListBanksAddsTestBankOnlyInTestMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list test banks: %v", err)
 	}
-	if len(testBanks) != 2 || testBanks[0].Code != TestBankCode || testBanks[0].Name != "Paystack Test Bank" || testBanks[1].Code != "044" {
+	if len(testBanks) != 1 || testBanks[0].Code != "044" {
 		t.Fatalf("test banks = %+v", testBanks)
-	}
-	if len(bankCache) != 1 || bankCache[0].Code == TestBankCode {
-		t.Fatalf("cache must hold only provider banks: %+v", bankCache)
 	}
 
 	liveClient := New(c.baseURL, "sk_live_secret", "sk_live_secret")
@@ -184,6 +181,39 @@ func TestListBanksAddsTestBankOnlyInTestMode(t *testing.T) {
 	}
 	if c.TestMode() != true || liveClient.TestMode() != false {
 		t.Fatalf("test mode detection: test=%v live=%v", c.TestMode(), liveClient.TestMode())
+	}
+}
+
+func TestResolveAccountUsesTestTransferFixture(t *testing.T) {
+	calls := 0
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/bank/resolve" {
+			t.Errorf("path = %q", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"status":true,"data":{"account_number":"1000000001","account_name":"PROVIDER NAME","bank_code":"057"}}`)
+	})
+
+	res, err := c.ResolveAccount(context.Background(), TestTransferAccountNumber, TestTransferBankCode)
+	if err != nil {
+		t.Fatalf("resolve test fixture: %v", err)
+	}
+	if res.AccountName != TestTransferAccountName || res.BankCode != TestTransferBankCode || res.AccountNumber != TestTransferAccountNumber {
+		t.Fatalf("fixture result = %+v", res)
+	}
+	if calls != 0 {
+		t.Fatalf("test fixture called provider %d times, want 0", calls)
+	}
+
+	liveClient := New(c.baseURL, "sk_live_secret", "sk_live_secret")
+	liveRes, err := liveClient.ResolveAccount(context.Background(), TestTransferAccountNumber, TestTransferBankCode)
+	if err != nil {
+		t.Fatalf("resolve live account: %v", err)
+	}
+	if liveRes.AccountName != "PROVIDER NAME" || calls != 1 {
+		t.Fatalf("live result = %+v, calls = %d", liveRes, calls)
 	}
 }
 

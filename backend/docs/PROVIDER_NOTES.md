@@ -15,7 +15,7 @@ What the code expects from each provider, and what to check in the sandbox.
 - Customer creation must not send a top-level `reference`; PaySplit stores the user ID in `metadata.paysplit_user_id`. Paystack deduplicates customers by email and returns the existing customer.
 - `PAYSTACK_PREFERRED_BANK`: optional dedicated-account bank slug. Defaults to `test-bank` for `sk_test_` keys and `titan-paystack` for live keys.
 - Dedicated accounts require Dedicated Virtual Accounts to be enabled for the Paystack business. PaySplit never fabricates a test NUBAN; `feature_unavailable` is returned as `503 salary_account_unavailable`.
-- Test-mode bank resolution: Paystack omits bank code `001` from `/bank`, so test-mode `/v1/banks` prepends `Paystack Test Bank` (`code: 001`). Resolving account `0123456789` with bank code `001` avoids the 3/day live lookup limit.
+- Test-mode payouts: use Paystack's official transfer fixture, Zenith Bank (`057`) with account `1000000001`. In test mode the backend resolves this exact pair locally (`QA TEST`) so it works after the 3/day live lookup limit, and Paystack accepts it for transfer recipients. Paystack's resolve-only test bank code `001` is not accepted by `/transferrecipient`, so do not use it for beneficiaries.
 
 ### Flow
 
@@ -42,7 +42,7 @@ The code verifies the signature using `PAYSTACK_SECRET_KEY`. There is no timesta
 - Duplicate provider reference: treat as already processed (`store.ErrDuplicate`).
 - Invalid customer code: log and ignore event.
 - `feature_unavailable` (HTTP 403): Dedicated Virtual Accounts are not enabled for the business; surface as `503 salary_account_unavailable` until Paystack enables them.
-- HTTP 429 in test mode: 3/day live bank lookup limit; use Paystack Test Bank code `001` or a live key.
+- HTTP 429 in test mode: 3/day live bank lookup limit; use Zenith Bank (`057`) with account `1000000001` or a live key.
 
 ### To confirm in the sandbox
 

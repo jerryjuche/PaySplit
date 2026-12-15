@@ -66,7 +66,8 @@ func resolveProviderError(err error) (int, string, string) {
 	if errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests &&
 		strings.Contains(strings.ToLower(apiErr.Message), "test mode") {
 		return http.StatusTooManyRequests, "provider_rate_limited",
-			"Paystack test mode allows 3 live bank account lookups per day. Choose Paystack Test Bank (code 001) or use a Paystack live key."
+			fmt.Sprintf("Paystack test mode allows 3 live bank account lookups per day. Use Zenith Bank (code %s) with account %s, or use a Paystack live key.",
+				paystack.TestTransferBankCode, paystack.TestTransferAccountNumber)
 	}
 	return http.StatusUnprocessableEntity, "resolve_failed",
 		"The account could not be resolved. Check the account number and bank, then try again."

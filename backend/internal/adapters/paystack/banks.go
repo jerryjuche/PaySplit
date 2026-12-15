@@ -8,10 +8,13 @@ import (
 	"time"
 )
 
-// TestBankCode is the bank code Paystack accepts for test-mode account resolution.
-const TestBankCode = "001"
-
-var testBank = Bank{Name: "Paystack Test Bank", Code: TestBankCode, Slug: "test-bank"}
+// Paystack's official test-mode transfer fixture. Code 001 resolves accounts
+// but is rejected by /transferrecipient; this pair is accepted for recipients.
+const (
+	TestTransferBankCode      = "057"
+	TestTransferAccountNumber = "1000000001"
+	TestTransferAccountName   = "QA TEST"
+)
 
 // Bank cache: Paystack banks change rarely.
 var (
@@ -21,8 +24,6 @@ var (
 )
 
 // ListBanks returns Nigerian banks. It caches the result for one hour.
-// Paystack omits its test bank from the live list, so test-mode clients get
-// it added explicitly to keep beneficiary and split-rule testing possible.
 func (c *Client) ListBanks(ctx context.Context) ([]Bank, error) {
 	bankMu.Lock()
 	defer bankMu.Unlock()
@@ -35,16 +36,20 @@ func (c *Client) ListBanks(ctx context.Context) ([]Bank, error) {
 		bankCache = banks
 		bankExpires = time.Now().Add(time.Hour)
 	}
-
-	banks := append([]Bank(nil), bankCache...)
-	if c.TestMode() {
-		banks = append([]Bank{testBank}, banks...)
-	}
-	return banks, nil
+	return append([]Bank(nil), bankCache...), nil
 }
 
-// ResolveAccount checks that an account number belongs to a bank.
+// ResolveAccount checks that an account number belongs to a bank. In test mode
+// Paystack's official transfer fixture is resolved locally so it works even
+// after the 3/day live lookup limit and matches what /transferrecipient accepts.
 func (c *Client) ResolveAccount(ctx context.Context, accountNumber, bankCode string) (ResolveResult, error) {
+	if c.TestMode() && bankCode == TestTransferBankCode && accountNumber == TestTransferAccountNumber {
+		return ResolveResult{
+			AccountNumber: accountNumber,
+			AccountName:   TestTransferAccountName,
+			BankCode:      bankCode,
+		}, nil
+	}
 	q := url.Values{"account_number": {accountNumber}, "bank_code": {bankCode}}
 	var out ResolveResult
 	err := c.do(ctx, http.MethodGet, "/bank/resolve?"+q.Encode(), "", nil, &out)

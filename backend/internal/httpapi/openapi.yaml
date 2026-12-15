@@ -868,7 +868,7 @@ paths:
     get:
       tags: [Account]
       summary: List Nigerian banks.
-      description: In Paystack test mode, Paystack Test Bank (code 001) is prepended for sandbox account checks.
+      description: In Paystack test mode, use Zenith Bank (code 057) with account 1000000001 for beneficiary and split-rule testing.
       responses:
         "200":
           description: Banks
