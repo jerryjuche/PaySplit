@@ -37,10 +37,11 @@ type Dojah struct {
 }
 
 type Paystack struct {
-	SecretKey     string
-	PublicKey     string
-	BaseURL       string
-	PreferredBank string
+	SecretKey      string
+	PublicKey      string
+	BaseURL        string
+	PreferredBank  string
+	WebhookSecret  string
 }
 
 type Email struct {
@@ -72,12 +73,13 @@ func Load() (Config, error) {
 			BaseURL:       strings.TrimRight(env("DOJAH_BASE_URL", "https://sandbox.dojah.io"), "/"),
 			WebhookSecret: os.Getenv("DOJAH_WEBHOOK_SECRET"),
 		},
-		Paystack: Paystack{
-			SecretKey:     os.Getenv("PAYSTACK_SECRET_KEY"),
-			PublicKey:     os.Getenv("PAYSTACK_PUBLIC_KEY"),
-			BaseURL:       strings.TrimRight(env("PAYSTACK_BASE_URL", "https://api.paystack.co"), "/"),
-			PreferredBank: strings.TrimSpace(os.Getenv("PAYSTACK_PREFERRED_BANK")),
-		},
+	Paystack: Paystack{
+		SecretKey:     os.Getenv("PAYSTACK_SECRET_KEY"),
+		PublicKey:     os.Getenv("PAYSTACK_PUBLIC_KEY"),
+		BaseURL:       strings.TrimRight(env("PAYSTACK_BASE_URL", "https://api.paystack.co"), "/"),
+		PreferredBank: strings.TrimSpace(os.Getenv("PAYSTACK_PREFERRED_BANK")),
+		WebhookSecret: os.Getenv("PAYSTACK_WEBHOOK_SECRET"),
+	},
 		Email: Email{
 			APIToken: os.Getenv("EMAIL_API_TOKEN"),
 			From:     os.Getenv("EMAIL_FROM"),

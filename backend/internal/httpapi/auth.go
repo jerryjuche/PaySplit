@@ -13,6 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
 
@@ -94,6 +95,33 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, "create user", err)
 		return
+	}
+
+	// ---- auto-assign a Paystack Dedicated (Virtual) Account ----
+	ctx := r.Context()
+	customerInput := paystack.CreateVirtualAccountInput{
+		CustomerRef: user.ID,
+		FirstName:   user.FirstName,
+		LastName:    user.LastName,
+		Email:       user.Email,
+		Phone:       user.Phone,
+	}
+	customerCode, err := a.paystack.CreateCustomer(ctx, customerInput)
+	if err != nil {
+		a.log.Warn("auto VA: create customer failed, continuing without VA", "user", user.ID, "error", err)
+	} else {
+		preferredBank := a.cfg.Paystack.PreferredBank
+		if preferredBank == "" {
+			preferredBank = "titan-paystack" // live default per config
+		}
+		va, err := a.paystack.CreateDedicatedAccount(ctx, customerCode, preferredBank)
+		if err != nil {
+			a.log.Warn("auto VA: create dedicated account failed, continuing without VA", "user", user.ID, "error", err)
+		} else {
+			if updErr := a.db.UpdateUserVirtualAccount(ctx, user.ID, va.AccountNumber, va.BankName, "NGN"); updErr != nil {
+				a.log.Error("auto VA: update user fields failed", "user", user.ID, "error", updErr)
+			}
+		}
 	}
 
 	tokens, err := a.issueTokens(r, user.ID)

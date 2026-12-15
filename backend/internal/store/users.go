@@ -43,6 +43,9 @@ type User struct {
 	Role               string    `json:"role"`
 	MustChangePassword bool      `json:"must_change_password"`
 	CreatedAt          time.Time `json:"created_at"`
+	VirtualAccountNumber  string   `json:"virtual_account_number,omitempty"`
+	VirtualBankName     string   `json:"virtual_bank_name,omitempty"`
+	VirtualCurrency     string   `json:"virtual_currency,omitempty"`
 }
 
 // SplitFullName returns the display parts without adding database columns.
@@ -68,11 +71,11 @@ func (u *User) ensureNames() {
 func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, phone string) (User, error) {
 	var u User
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO users (email, password_hash, full_name, phone)
-		VALUES ($1, $2, $3, NULLIF($4, ''))
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at`,
+		INSERT INTO users (email, password_hash, full_name, phone, virtual_account_number, virtual_bank_name, virtual_currency)
+		VALUES ($1, $2, $3, NULLIF($4, ''), NULL, NULL, NULL)
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at, virtual_account_number, virtual_bank_name, virtual_currency`,
 		email, passwordHash, fullName, phone).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Role, &u.MustChangePassword, &u.CreatedAt)
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Role, &u.MustChangePassword, &u.CreatedAt, &u.VirtualAccountNumber, &u.VirtualBankName, &u.VirtualCurrency)
 	if isUnique(err) {
 		return User{}, ErrDuplicate
 	}
@@ -266,3 +269,11 @@ func (s *Store) RevokeAllRefreshTokens(ctx context.Context, userID string) error
 
 // ErrUserNotVerified is returned when KYC is missing.
 var ErrUserNotVerified = errors.New("store: user is not KYC verified")
+
+// UpdateUserVirtualAccount updates the virtual account fields for a user.
+func (s *Store) UpdateUserVirtualAccount(ctx context.Context, userID string, accountNumber, bankName, currency string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE users SET virtual_account_number = $1, virtual_bank_name = $2, virtual_currency = $3
+		WHERE id = $4::uuid`, accountNumber, bankName, currency, userID)
+	return err
+}
