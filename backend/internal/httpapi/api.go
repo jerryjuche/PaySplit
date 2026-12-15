@@ -17,10 +17,12 @@ import (
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
 
-// Verifier checks a BVN or a NIN.
+// Verifier checks a BVN or a NIN and drives hosted verification sessions.
 type Verifier interface {
 	VerifyBVN(ctx context.Context, bvn string) (dojah.Result, error)
 	VerifyNIN(ctx context.Context, nin string) (dojah.Result, error)
+	InitiateVerification(ctx context.Context, in dojah.InitiateRequest) (dojah.InitiateResponse, error)
+	GetVerification(ctx context.Context, referenceID string) (dojah.Verification, error)
 }
 
 // FakeVerifier approves any 11 digit id. It is used when KYC_PROVIDER=fake.
@@ -32,6 +34,14 @@ func (FakeVerifier) VerifyBVN(_ context.Context, bvn string) (dojah.Result, erro
 
 func (FakeVerifier) VerifyNIN(_ context.Context, nin string) (dojah.Result, error) {
 	return dojah.Result{Reference: nin, FirstName: "Test"}, nil
+}
+
+func (FakeVerifier) InitiateVerification(_ context.Context, in dojah.InitiateRequest) (dojah.InitiateResponse, error) {
+	return dojah.InitiateResponse{Ucode: "fake-" + in.ReferenceID, ReferenceID: in.ReferenceID}, nil
+}
+
+func (FakeVerifier) GetVerification(_ context.Context, referenceID string) (dojah.Verification, error) {
+	return dojah.Verification{ReferenceID: referenceID, VerificationStatus: "Ongoing"}, nil
 }
 
 // API holds the dependencies of every handler.
@@ -103,6 +113,7 @@ func (a *API) routes(prefix string) []route {
 		// KYC and salary account
 		r("POST", "/kyc/initiate", authed(a.initiateKYC)),
 		r("GET", "/kyc/status", authed(a.kycStatus)),
+		r("POST", "/kyc/refresh", authed(a.refreshKYC)),
 		r("POST", "/kyc/callback", http.HandlerFunc(a.dojahCallback)),
 		r("POST", "/kyc/verify", authed(a.verifyKYC)),
 		r("GET", "/virtual-account", authed(a.getVirtualAccount)),
@@ -151,6 +162,7 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/admin/overview", a.adminAuthed(a.adminOverview)),
 		r("GET", "/admin/users", a.adminAuthed(a.adminUsers)),
 		r("GET", "/admin/users/{id}", a.adminAuthed(a.adminUserDetail)),
+		r("POST", "/admin/users/{id}/kyc/approve", a.adminAuthed(a.adminApproveKYC)),
 		r("GET", "/admin/transactions", a.adminAuthed(a.adminTransactions)),
 		r("GET", "/admin/transactions/{id}", a.adminAuthed(a.adminTransactionDetail)),
 		r("POST", "/admin/pay-ins", a.adminAuthed(a.adminPayInsCreate)),

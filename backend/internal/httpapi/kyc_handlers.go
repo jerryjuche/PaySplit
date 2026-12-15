@@ -10,13 +10,16 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
+	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
 
 type kycInitiateRequest struct {
-	IDType string `json:"id_type"`
+	IDType   string `json:"id_type"`
+	WidgetID string `json:"widget_id"`
 }
 
 func makeWidgetRef() (string, error) {
@@ -25,6 +28,42 @@ func makeWidgetRef() (string, error) {
 		return "", err
 	}
 	return "ps_" + hex.EncodeToString(raw), nil
+}
+
+func (a *API) kycWidgetID(override string) (string, error) {
+	override = strings.TrimSpace(override)
+	if override != "" {
+		if !a.cfg.SandboxToolsEnabled || a.cfg.IsProduction() {
+			return "", errors.New("widget_id overrides are disabled")
+		}
+		return override, nil
+	}
+	if a.cfg.KYCProvider == "fake" {
+		return "fake_widget", nil
+	}
+	if id := strings.TrimSpace(a.cfg.Dojah.WidgetID); id != "" {
+		return id, nil
+	}
+	return "", errors.New("DOJAH_WIDGET_ID is not configured")
+}
+
+func splitFullName(full string) (string, string) {
+	fields := strings.Fields(full)
+	if len(fields) == 0 {
+		return "", ""
+	}
+	if len(fields) == 1 {
+		return fields[0], ""
+	}
+	return fields[0], strings.Join(fields[1:], " ")
+}
+
+func dojahHostedURL(ucode string) string {
+	ucode = strings.TrimSpace(ucode)
+	if ucode == "" {
+		return ""
+	}
+	return "https://identity.dojah.io/verify/" + url.PathEscape(ucode)
 }
 
 func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +86,12 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	widgetID, err := a.kycWidgetID(req.WidgetID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "kyc_not_configured", err.Error())
+		return
+	}
+
 	widgetRef, err := makeWidgetRef()
 	if err != nil {
 		a.fail(w, "widget ref", err)
@@ -58,24 +103,51 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "save kyc session", err)
 		return
 	}
+
+	first, last := splitFullName(user.FullName)
+	initiated, err := a.kyc.InitiateVerification(r.Context(), dojah.InitiateRequest{
+		WidgetID:    widgetID,
+		ReferenceID: session.WidgetRef,
+		IDType:      req.IDType,
+		FirstName:   first,
+		LastName:    last,
+	})
+	if err != nil {
+		a.log.Warn("dojah initiate failed", "user", user.ID, "error", err)
+		writeError(w, http.StatusBadGateway, "kyc_provider_failed", "The identity provider could not start the session. Try again.")
+		return
+	}
+
+	session, err = a.db.SetKYCSessionProvider(r.Context(), session.WidgetRef, initiated.ReferenceID, initiated.Ucode)
+	if err != nil {
+		a.fail(w, "save dojah session", err)
+		return
+	}
 	if err := a.db.SetKYCStatus(r.Context(), user.ID, store.KYCStatusInProgress); err != nil {
 		a.fail(w, "set kyc status", err)
 		return
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"widget_ref":      session.WidgetRef,
-		"provider":        "dojah",
-		"id_type":         session.IDType,
-		"status":          "in_progress",
-		"kyc_status":      store.KYCStatusInProgress,
-		"id_check_status": session.IDCheckStatus,
-		"liveness_status": session.LivenessStatus,
+		"widget_ref":         session.WidgetRef,
+		"provider":           "dojah",
+		"id_type":            session.IDType,
+		"status":             "in_progress",
+		"kyc_status":         store.KYCStatusInProgress,
+		"id_check_status":    session.IDCheckStatus,
+		"liveness_status":    session.LivenessStatus,
+		"provider_reference": session.ProviderRef,
+		"provider_ucode":     session.ProviderUcode,
+		"hosted_url":         dojahHostedURL(session.ProviderUcode),
 		"config": map[string]any{
-			"app_id":     a.cfg.Dojah.AppID,
-			"public_key": a.cfg.Dojah.PublicKey,
-			"type":       "easyonboard",
-			"widget_ref": session.WidgetRef,
+			"app_id":             a.cfg.Dojah.AppID,
+			"public_key":         a.cfg.Dojah.PublicKey,
+			"widget_id":          widgetID,
+			"ucode":              session.ProviderUcode,
+			"type":               "custom",
+			"reference_id":       session.WidgetRef,
+			"provider_reference": session.ProviderRef,
+			"hosted_url":         dojahHostedURL(session.ProviderUcode),
 		},
 	})
 }
@@ -87,31 +159,151 @@ func (a *API) kycStatus(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "load user", err)
 		return
 	}
+	payload, err := a.kycStatusPayload(r.Context(), user)
+	if err != nil {
+		a.fail(w, "load kyc session", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
 
+func (a *API) kycStatusPayload(ctx context.Context, user store.User) (map[string]any, error) {
 	idStatus, liveStatus := "not_started", "not_started"
-	widgetRef, idType := "", ""
-	if session, err := a.db.LatestKYCSessionByUser(r.Context(), user.ID); err == nil {
+	widgetRef, idType, providerRef, providerUcode := "", "", "", ""
+	if session, err := a.db.LatestKYCSessionByUser(ctx, user.ID); err == nil {
 		idStatus = session.IDCheckStatus
 		liveStatus = session.LivenessStatus
 		widgetRef = session.WidgetRef
 		idType = session.IDType
+		providerRef = session.ProviderRef
+		providerUcode = session.ProviderUcode
 	} else if !errors.Is(err, store.ErrNotFound) {
-		a.fail(w, "load kyc session", err)
+		return nil, err
+	}
+
+	return map[string]any{
+		"kyc_status":            user.KYCStatus,
+		"id_check_status":       idStatus,
+		"liveness_status":       liveStatus,
+		"widget_ref":            widgetRef,
+		"id_type":               idType,
+		"provider":              "dojah",
+		"app_id":                a.cfg.Dojah.AppID,
+		"public_key":            a.cfg.Dojah.PublicKey,
+		"widget_id":             a.cfg.Dojah.WidgetID,
+		"provider_reference":    providerRef,
+		"provider_ucode":        providerUcode,
+		"hosted_url":            dojahHostedURL(providerUcode),
+		"next_step":             kycNextStep(user.KYCStatus),
+		"email_verified":        user.EmailVerified,
+		"profile_complete":      strings.TrimSpace(user.Country) != "" && strings.TrimSpace(user.Phone) != "",
+		"country":               user.Country,
+		"country_supported":     strings.EqualFold(user.Country, "NG"),
+		"widget_id_configured":  strings.TrimSpace(a.cfg.Dojah.WidgetID) != "",
+		"sandbox_tools_enabled": a.cfg.SandboxToolsEnabled,
+	}, nil
+}
+
+// refreshKYC asks Dojah for the latest result. It is the recovery path when a
+// webhook is delayed; the webhook remains the primary source of truth.
+func (a *API) refreshKYC(w http.ResponseWriter, r *http.Request) {
+	user, err := a.db.UserByID(r.Context(), userIDFrom(r))
+	if err != nil {
+		a.fail(w, "load user", err)
+		return
+	}
+	if user.KYCStatus == store.KYCStatusApproved {
+		payload, err := a.kycStatusPayload(r.Context(), user)
+		if err != nil {
+			a.fail(w, "load kyc status", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, payload)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"kyc_status":        user.KYCStatus,
-		"id_check_status":   idStatus,
-		"liveness_status":   liveStatus,
-		"widget_ref":        widgetRef,
-		"id_type":           idType,
-		"next_step":         kycNextStep(user.KYCStatus),
-		"email_verified":    user.EmailVerified,
-		"profile_complete":  strings.TrimSpace(user.Country) != "" && strings.TrimSpace(user.Phone) != "",
-		"country":           user.Country,
-		"country_supported": strings.EqualFold(user.Country, "NG"),
-	})
+	session, err := a.db.LatestKYCSessionByUser(r.Context(), user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no_kyc_session", "Start identity verification first.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load kyc session", err)
+		return
+	}
+	if session.ProviderRef == "" {
+		writeError(w, http.StatusConflict, "no_provider_reference", "This session has no provider reference yet. Start a new verification.")
+		return
+	}
+
+	result, err := a.kyc.GetVerification(r.Context(), session.ProviderRef)
+	if err != nil {
+		a.log.Warn("dojah refresh failed", "user", user.ID, "error", err)
+		writeError(w, http.StatusBadGateway, "kyc_provider_failed", "Could not refresh the identity result. Try again.")
+		return
+	}
+
+	idStatus, liveStatus := verificationStageStatus(result)
+	if _, verified, err := a.db.RecordDojahOutcome(r.Context(), session.WidgetRef,
+		idStatus, liveStatus, last4Value(result.Value), result.ReferenceID,
+		verificationEventStatus(result)); err != nil {
+		a.fail(w, "record dojah result", err)
+		return
+	} else if verified {
+		a.provisionSalaryAccount(r.Context(), user)
+	}
+
+	updated, err := a.db.UserByID(r.Context(), user.ID)
+	if err != nil {
+		a.fail(w, "reload user", err)
+		return
+	}
+	payload, err := a.kycStatusPayload(r.Context(), updated)
+	if err != nil {
+		a.fail(w, "load kyc status", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func verificationStageStatus(v dojah.Verification) (string, string) {
+	idOK := v.GovernmentDataOK || v.IDCheckOK
+	status := strings.ToLower(strings.TrimSpace(v.VerificationStatus))
+	switch status {
+	case "completed":
+		return passedOr(idOK, "failed"), passedOr(v.SelfieOK, "failed")
+	case "pending":
+		return "pending", "pending_review"
+	case "failed":
+		return passedOr(idOK, "failed"), passedOr(v.SelfieOK, "failed")
+	case "abandoned":
+		return passedOr(idOK, "not_started"), passedOr(v.SelfieOK, "not_started")
+	default:
+		return "pending", "in_progress"
+	}
+}
+
+func verificationEventStatus(v dojah.Verification) string {
+	status := strings.ToLower(strings.TrimSpace(v.VerificationStatus))
+	if status == "completed" && !v.Status {
+		return "failed"
+	}
+	return status
+}
+
+func passedOr(ok bool, fallback string) string {
+	if ok {
+		return "passed"
+	}
+	return fallback
+}
+
+func last4Value(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) <= 4 {
+		return value
+	}
+	return value[len(value)-4:]
 }
 
 func kycNextStep(status string) string {
@@ -158,21 +350,122 @@ func verifyDojahSignature(secret string, body []byte, header string) bool {
 	return hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(strings.ToLower(strings.TrimSpace(header))))
 }
 
-type dojahEvent struct {
-	ID    string `json:"id"`
-	Event string `json:"event"`
-	Data  struct {
-		WidgetRef   string `json:"widget_ref"`
-		Reference   string `json:"reference"`
-		IDVerified  bool   `json:"id_verified"`
-		IDCheck     bool   `json:"id_check"`
-		Liveness    bool   `json:"liveness"`
-		LivenessOK  bool   `json:"liveness_ok"`
-		IDLast4     string `json:"id_last4"`
-		Last4       string `json:"last4"`
-		ProviderRef string `json:"provider_ref"`
-		Status      string `json:"status"`
+// verifyDojahSignatureV2 accepts the alternate SHA256(secret) header.
+func verifyDojahSignatureV2(secret, header string) bool {
+	if secret == "" || header == "" {
+		return false
+	}
+	sum := sha256.Sum256([]byte(secret))
+	return hmac.Equal([]byte(hex.EncodeToString(sum[:])), []byte(strings.ToLower(strings.TrimSpace(header))))
+}
+
+type dojahOutcome struct {
+	EventID        string
+	Reference      string
+	ProviderRef    string
+	EventStatus    string
+	IDType         string
+	Value          string
+	IDStatus       string
+	LivenessStatus string
+}
+
+type dojahPayload struct {
+	ID                 string `json:"id"`
+	ReferenceID        string `json:"reference_id"`
+	WidgetRef          string `json:"widget_ref"`
+	VerificationStatus string `json:"verification_status"`
+	Status             bool   `json:"status"`
+	IDType             string `json:"id_type"`
+	Value              string `json:"value"`
+	VerificationValue  string `json:"verification_value"`
+	Data               struct {
+		WidgetRef      string `json:"widget_ref"`
+		Reference      string `json:"reference"`
+		IDVerified     bool   `json:"id_verified"`
+		IDCheck        bool   `json:"id_check"`
+		Liveness       bool   `json:"liveness"`
+		LivenessOK     bool   `json:"liveness_ok"`
+		IDLast4        string `json:"id_last4"`
+		Last4          string `json:"last4"`
+		ProviderRef    string `json:"provider_ref"`
+		Status         string `json:"status"`
+		GovernmentData struct {
+			Status bool `json:"status"`
+		} `json:"government_data"`
+		ID struct {
+			Status bool `json:"status"`
+		} `json:"id"`
+		Selfie struct {
+			Status bool `json:"status"`
+		} `json:"selfie"`
 	} `json:"data"`
+}
+
+func parseDojahOutcome(body []byte) (dojahOutcome, error) {
+	var p dojahPayload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return dojahOutcome{}, err
+	}
+
+	// Legacy test payloads and older integrations used a small, flat shape.
+	if strings.TrimSpace(p.VerificationStatus) == "" {
+		ref := firstNonEmpty(p.Data.WidgetRef, p.Data.Reference)
+		idOK := p.Data.IDVerified || p.Data.IDCheck
+		liveOK := p.Data.Liveness || p.Data.LivenessOK
+		return dojahOutcome{
+			EventID:        firstNonEmpty(p.ID, ref, hashBody(body)),
+			Reference:      ref,
+			ProviderRef:    p.Data.ProviderRef,
+			EventStatus:    p.Data.Status,
+			Value:          firstNonEmpty(p.Data.IDLast4, p.Data.Last4),
+			IDStatus:       kycStageStatus(idOK, p.Data.Status, false),
+			LivenessStatus: kycStageStatus(liveOK, p.Data.Status, true),
+		}, nil
+	}
+
+	ref := firstNonEmpty(p.ReferenceID, p.WidgetRef, p.Data.Reference, p.Data.WidgetRef)
+	status := strings.ToLower(strings.TrimSpace(p.VerificationStatus))
+	eventStatus := status
+	if status == "completed" && !p.Status {
+		eventStatus = "failed"
+	}
+	idOK := p.Data.GovernmentData.Status || p.Data.ID.Status
+	liveOK := p.Data.Selfie.Status
+
+	var idStatus, liveStatus string
+	switch status {
+	case "completed":
+		idStatus = passedOr(idOK, "failed")
+		liveStatus = passedOr(liveOK, "failed")
+	case "pending":
+		idStatus = "pending"
+		liveStatus = "pending_review"
+	case "failed":
+		idStatus = passedOr(idOK, "failed")
+		liveStatus = passedOr(liveOK, "failed")
+	case "abandoned":
+		idStatus = passedOr(idOK, "not_started")
+		liveStatus = passedOr(liveOK, "not_started")
+	default:
+		idStatus = "pending"
+		liveStatus = "in_progress"
+	}
+
+	eventID := ref + "|" + status
+	if ref == "" {
+		eventID = hashBody(body)
+	}
+	return dojahOutcome{
+		EventID:        eventID,
+		Reference:      ref,
+		ProviderRef:    p.ReferenceID,
+		EventStatus:    eventStatus,
+		IDType:         p.IDType,
+		Value:          firstNonEmpty(p.Value, p.VerificationValue),
+		IDStatus:       idStatus,
+		LivenessStatus: liveStatus,
+	}, nil
 }
 
 func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
@@ -187,19 +480,20 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !verifyDojahSignature(a.cfg.Dojah.WebhookSecret, body, r.Header.Get("x-dojah-signature")) {
+	signatureOK := verifyDojahSignature(a.cfg.Dojah.WebhookSecret, body, r.Header.Get("x-dojah-signature")) ||
+		verifyDojahSignatureV2(a.cfg.Dojah.WebhookSecret, r.Header.Get("x-dojah-signature-v2"))
+	if !signatureOK {
 		writeError(w, http.StatusUnauthorized, "bad_signature", "Signature check failed.")
 		return
 	}
 
-	var event dojahEvent
-	if err := json.Unmarshal(body, &event); err != nil {
+	outcome, err := parseDojahOutcome(body)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "The body is not JSON.")
 		return
 	}
 
-	eventID := firstNonEmpty(event.ID, event.Data.Reference, event.Data.WidgetRef, hashBody(body))
-	fresh, err := a.db.BeginWebhook(r.Context(), "dojah", eventID, body)
+	fresh, err := a.db.BeginWebhook(r.Context(), "dojah", outcome.EventID, body)
 	if err != nil {
 		a.fail(w, "record webhook", err)
 		return
@@ -209,26 +503,25 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ref := firstNonEmpty(event.Data.WidgetRef, event.Data.Reference)
-	session, err := a.db.KYCSessionByRef(r.Context(), ref)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "not_found", "Unknown KYC session.")
-			return
+	session, err := a.db.KYCSessionByRef(r.Context(), outcome.Reference)
+	if errors.Is(err, store.ErrNotFound) {
+		session, err = a.db.KYCSessionByProviderRef(r.Context(), outcome.Reference)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		if err := a.db.MarkWebhookProcessed(r.Context(), "dojah", outcome.EventID); err != nil {
+			a.log.Error("mark webhook processed", "id", outcome.EventID, "error", err)
 		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored_unknown_reference"})
+		return
+	}
+	if err != nil {
 		a.fail(w, "load kyc session", err)
 		return
 	}
 
-	idOK := event.Data.IDVerified || event.Data.IDCheck
-	liveOK := event.Data.Liveness || event.Data.LivenessOK
-	last4 := firstNonEmpty(event.Data.IDLast4, event.Data.Last4)
-
-	idStatus := kycStageStatus(idOK, event.Data.Status, false)
-	liveStatus := kycStageStatus(liveOK, event.Data.Status, true)
-
+	last4 := last4Value(outcome.Value)
 	session, verified, err := a.db.RecordDojahOutcome(r.Context(), session.WidgetRef,
-		idStatus, liveStatus, last4, event.Data.ProviderRef, event.Data.Status)
+		outcome.IDStatus, outcome.LivenessStatus, last4, outcome.ProviderRef, outcome.EventStatus)
 	if err != nil {
 		a.fail(w, "record dojah result", err)
 		return
@@ -240,8 +533,8 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := a.db.MarkWebhookProcessed(r.Context(), "dojah", eventID); err != nil {
-		a.log.Error("mark webhook processed", "id", eventID, "error", err)
+	if err := a.db.MarkWebhookProcessed(r.Context(), "dojah", outcome.EventID); err != nil {
+		a.log.Error("mark webhook processed", "id", outcome.EventID, "error", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "processed", "verified": verified})
 }

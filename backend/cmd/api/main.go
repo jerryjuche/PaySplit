@@ -84,31 +84,6 @@ func main() {
 		}
 	}
 
-	if db != nil && cfg.AdminSeedEmail != "" {
-		password := cfg.AdminSeedPass
-		mustChange := false
-		if password == "" {
-			raw := make([]byte, 12)
-			if _, err := rand.Read(raw); err != nil {
-				log.Error("generate admin password", "error", err)
-			} else {
-				password = base64.RawURLEncoding.EncodeToString(raw)
-				mustChange = true
-				log.Info("generated admin password", "email", cfg.AdminSeedEmail, "password", password, "must_change", true)
-			}
-		}
-		if password != "" {
-			hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
-			if err != nil {
-				log.Error("hash admin password", "error", err)
-			} else if _, err := db.SeedAdmin(ctx, cfg.AdminSeedEmail, string(hash), mustChange); err != nil {
-				log.Error("seed admin", "error", err)
-			} else {
-				log.Info("admin seeded", "email", cfg.AdminSeedEmail)
-			}
-		}
-	}
-
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           api.Handler(),

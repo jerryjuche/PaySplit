@@ -526,7 +526,19 @@ paths:
   /v1/kyc/initiate:
     post:
       tags: [KYC]
-      summary: Start Dojah EasyOnboard and return widget config.
+      summary: Start a hosted Dojah EasyOnboard session and return widget config.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_type]
+              properties:
+                id_type: {type: string, enum: [bvn, nin]}
+                widget_id:
+                  type: string
+                  description: Development-only widget override. Ignored unless SANDBOX_TOOLS_ENABLED=true.
       responses:
         "201":
           description: Created
@@ -542,12 +554,17 @@ paths:
                   kyc_status: {$ref: "#/components/schemas/KYCStatus"}
                   id_check_status: {type: string, enum: [not_started, pending, passed, failed]}
                   liveness_status: {type: string, enum: [not_started, in_progress, pending_review, passed, failed]}
+                  provider_reference: {type: string}
+                  provider_ucode: {type: string}
+                  hosted_url: {type: string, format: uri}
                   config:
                     type: object
                     additionalProperties: true
         "403": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
         "422": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
 
   /v1/kyc/status:
     get:
@@ -566,12 +583,38 @@ paths:
                   liveness_status: {type: string, enum: [not_started, in_progress, pending_review, passed, failed]}
                   widget_ref: {type: string}
                   id_type: {type: string, enum: [bvn, nin]}
+                  provider: {type: string, example: dojah}
+                  app_id: {type: string}
+                  public_key: {type: string}
+                  widget_id: {type: string}
+                  provider_reference: {type: string}
+                  provider_ucode: {type: string}
+                  hosted_url: {type: string, format: uri}
                   next_step: {type: string}
                   email_verified: {type: boolean}
                   profile_complete: {type: boolean}
                   country: {type: string, example: NG}
                   country_supported: {type: boolean}
+                  widget_id_configured: {type: boolean}
+                  sandbox_tools_enabled: {type: boolean}
         "401": {$ref: "#/components/responses/Error"}
+
+  /v1/kyc/refresh:
+    post:
+      tags: [KYC]
+      summary: Fetch the latest hosted verification result from Dojah.
+      responses:
+        "200":
+          description: Current KYC state after refresh
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
 
   /v1/kyc/callback:
     post:
@@ -923,6 +966,19 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         "200": {description: User}
+
+  /v1/admin/users/{id}/kyc/approve:
+    post:
+      tags: [Admin]
+      summary: Development-only sandbox KYC approval. Disabled in production.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Approved}
+        "403": {$ref: "#/components/responses/Error"}
 
   /v1/admin/transactions:
     get:

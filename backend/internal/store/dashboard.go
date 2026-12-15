@@ -126,17 +126,18 @@ type KYCSession struct {
 	LivenessOK     bool      `json:"liveness_ok"`
 	IDCheckStatus  string    `json:"id_check_status"`
 	LivenessStatus string    `json:"liveness_status"`
+	ProviderUcode  string    `json:"provider_ucode,omitempty"`
 	ProviderRef    string    `json:"provider_ref,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-const kycSessionColumns = `widget_ref, user_id::text, id_type, status, id_last4, id_verified, liveness_ok, id_check_status, liveness_status, provider_ref, created_at`
+const kycSessionColumns = `widget_ref, user_id::text, id_type, status, id_last4, id_verified, liveness_ok, id_check_status, liveness_status, provider_ucode, provider_ref, created_at`
 
 func scanKYCSession(row rowScanner) (KYCSession, error) {
 	var k KYCSession
 	err := row.Scan(&k.WidgetRef, &k.UserID, &k.IDType, &k.Status, &k.IDLast4,
 		&k.IDVerified, &k.LivenessOK, &k.IDCheckStatus, &k.LivenessStatus,
-		&k.ProviderRef, &k.CreatedAt)
+		&k.ProviderUcode, &k.ProviderRef, &k.CreatedAt)
 	if isNotFound(err) {
 		return KYCSession{}, ErrNotFound
 	}
@@ -155,6 +156,26 @@ func (s *Store) CreateKYCSession(ctx context.Context, widgetRef, userID, idType 
 func (s *Store) KYCSessionByRef(ctx context.Context, widgetRef string) (KYCSession, error) {
 	return scanKYCSession(s.pool.QueryRow(ctx, `
 		SELECT `+kycSessionColumns+` FROM kyc_sessions WHERE widget_ref = $1`, widgetRef))
+}
+
+// KYCSessionByProviderRef loads a session by the provider reference. It is a
+// fallback for webhooks that echo Dojah's own reference instead of ours.
+func (s *Store) KYCSessionByProviderRef(ctx context.Context, providerRef string) (KYCSession, error) {
+	return scanKYCSession(s.pool.QueryRow(ctx, `
+		SELECT `+kycSessionColumns+`
+		FROM kyc_sessions WHERE provider_ref = $1
+		ORDER BY created_at DESC LIMIT 1`, providerRef))
+}
+
+// SetKYCSessionProvider stores the hosted session code and provider reference.
+func (s *Store) SetKYCSessionProvider(ctx context.Context, widgetRef, providerRef, providerUcode string) (KYCSession, error) {
+	return scanKYCSession(s.pool.QueryRow(ctx, `
+		UPDATE kyc_sessions SET
+			provider_ref = CASE WHEN $2 <> '' THEN $2 ELSE provider_ref END,
+			provider_ucode = CASE WHEN $3 <> '' THEN $3 ELSE provider_ucode END,
+			updated_at = now()
+		WHERE widget_ref = $1
+		RETURNING `+kycSessionColumns, widgetRef, providerRef, providerUcode))
 }
 
 // LatestKYCSessionByUser loads the most recent attempt for the status view.
@@ -235,7 +256,11 @@ func (s *Store) RecordDojahOutcome(ctx context.Context, widgetRef, idStatus, liv
 		return KYCSession{}, false, err
 	}
 
-	verified := k.IDVerified && k.LivenessOK
+	terminalFailure := strings.EqualFold(eventStatus, "failed") || strings.EqualFold(eventStatus, "abandoned")
+	terminalSuccess := eventStatus == "" ||
+		strings.EqualFold(eventStatus, "completed") ||
+		strings.EqualFold(eventStatus, "verified")
+	verified := k.IDVerified && k.LivenessOK && terminalSuccess && !terminalFailure
 	if verified {
 		if err := s.SetKYCVerified(ctx, k.UserID, "dojah", k.IDType, k.IDLast4, k.ProviderRef); err != nil && !isUniqueErr(err) {
 			return KYCSession{}, false, err
@@ -247,13 +272,18 @@ func (s *Store) RecordDojahOutcome(ctx context.Context, widgetRef, idStatus, liv
 	_ = s.pool.QueryRow(ctx, `SELECT kyc_status FROM users WHERE id = $1::uuid`, k.UserID).Scan(&prev)
 	next := KYCStatusInProgress
 	switch {
-	case k.IDCheckStatus == "failed" || k.LivenessStatus == "failed":
-		switch {
-		case strings.EqualFold(eventStatus, "rejected"):
-			next = KYCStatusRejected
-		case prev == KYCStatusApproved:
+	case strings.EqualFold(eventStatus, "rejected"):
+		next = KYCStatusRejected
+	case terminalFailure:
+		if prev == KYCStatusApproved {
 			next = KYCStatusReverificationRequired
-		default:
+		} else {
+			next = KYCStatusActionRequired
+		}
+	case k.IDCheckStatus == "failed" || k.LivenessStatus == "failed":
+		if prev == KYCStatusApproved {
+			next = KYCStatusReverificationRequired
+		} else {
 			next = KYCStatusActionRequired
 		}
 	case k.LivenessStatus == "pending_review":

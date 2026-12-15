@@ -286,6 +286,77 @@ func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": detail})
 }
 
+// adminApproveKYC is a development-only fallback when the Dojah widget cannot
+// be completed. It is never enabled in production.
+func (a *API) adminApproveKYC(w http.ResponseWriter, r *http.Request) {
+	if a.cfg.IsProduction() || !a.cfg.SandboxToolsEnabled {
+		writeError(w, http.StatusForbidden, "sandbox_disabled", "Sandbox KYC approval is disabled.")
+		return
+	}
+	userID := strings.TrimSpace(r.PathValue("id"))
+	user, err := a.db.UserByID(r.Context(), userID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "User not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "admin approve kyc", err)
+		return
+	}
+	if user.KYCStatus == store.KYCStatusApproved {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "already_approved", "user": user})
+		return
+	}
+
+	widgetRef, idType, last4 := "", "bvn", "0000"
+	if session, err := a.db.LatestKYCSessionByUser(r.Context(), user.ID); err == nil {
+		widgetRef = session.WidgetRef
+		if session.IDType != "" {
+			idType = session.IDType
+		}
+		if session.IDLast4 != "" {
+			last4 = session.IDLast4
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, "load kyc session", err)
+		return
+	}
+	if widgetRef == "" {
+		widgetRef, err = makeWidgetRef()
+		if err != nil {
+			a.fail(w, "widget ref", err)
+			return
+		}
+		if _, err := a.db.CreateKYCSession(r.Context(), widgetRef, user.ID, idType); err != nil {
+			a.fail(w, "create kyc session", err)
+			return
+		}
+	}
+	if _, err := a.db.SetKYCSessionProvider(r.Context(), widgetRef, "sandbox", ""); err != nil {
+		a.fail(w, "mark sandbox session", err)
+		return
+	}
+
+	_, verified, err := a.db.RecordDojahOutcome(r.Context(), widgetRef,
+		"passed", "passed", last4, "sandbox", "completed")
+	if err != nil {
+		a.fail(w, "approve kyc", err)
+		return
+	}
+	a.provisionSalaryAccount(r.Context(), user)
+
+	updated, err := a.db.UserByID(r.Context(), user.ID)
+	if err != nil {
+		a.fail(w, "reload user", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":   "approved",
+		"verified": verified,
+		"user":     updated,
+	})
+}
+
 func (a *API) adminTransactions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.TransactionFilter{Limit: 50}

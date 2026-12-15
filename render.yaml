@@ -33,9 +33,17 @@ services:
         sync: false
       - key: DOJAH_PUBLIC_KEY
         sync: false
+      - key: DOJAH_WIDGET_ID
+        sync: false
       - key: DOJAH_BASE_URL
         value: https://sandbox.dojah.io
       - key: DOJAH_WEBHOOK_SECRET
+        sync: false
+      - key: SANDBOX_TOOLS_ENABLED
+        value: "false"
+      - key: ADMIN_SEED_EMAIL
+        sync: false
+      - key: ADMIN_SEED_PASSWORD
         sync: false
       - key: PAYSTACK_SECRET_KEY
         sync: false
