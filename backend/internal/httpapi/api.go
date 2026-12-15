@@ -76,6 +76,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /readyz", a.ready)
 	mux.HandleFunc("GET /auth-test", a.authTestPage)
+	mux.HandleFunc("GET /kyc-test", a.kycTestPage)
 
 	for _, prefix := range []string{"/v1", "/api/v1"} {
 		for _, r := range a.routes(prefix) {

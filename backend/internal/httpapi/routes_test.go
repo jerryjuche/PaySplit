@@ -26,6 +26,7 @@ func TestRoutesMountUnderBothPrefixes(t *testing.T) {
 		{http.MethodGet, "/healthz", http.StatusOK},
 		{http.MethodGet, "/readyz", http.StatusOK},
 		{http.MethodGet, "/api/v1/health/ready", http.StatusOK},
+		{http.MethodGet, "/kyc-test", http.StatusOK},
 		// Auth is public; without a database it reports 503, not 404.
 		{http.MethodPost, "/v1/auth/login", http.StatusServiceUnavailable},
 		{http.MethodPost, "/api/v1/auth/login", http.StatusServiceUnavailable},

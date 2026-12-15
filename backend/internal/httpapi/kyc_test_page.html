@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>PaySplit KYC Lab</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #10231b;
+      --muted: #5d7168;
+      --line: #d7e3dc;
+      --panel: #ffffff;
+      --canvas: #eef4f0;
+      --brand: #087a52;
+      --brand-dark: #045c3d;
+      --brand-soft: #e2f3eb;
+      --danger: #a82f2f;
+      --danger-soft: #fbe9e9;
+      --warn: #8a5a00;
+      --warn-soft: #fff4d6;
+      --ok: #146c43;
+      --ok-soft: #e4f5eb;
+      --shadow: 0 18px 45px rgba(16, 35, 27, 0.09);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 8% 0%, #d9efe4 0, transparent 38rem),
+        radial-gradient(circle at 95% 8%, #dce9ff 0, transparent 34rem),
+        var(--canvas);
+      color: var(--ink);
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    header {
+      background: linear-gradient(120deg, #063d2a, var(--brand));
+      color: #fff;
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+      box-shadow: 0 10px 30px rgba(4, 92, 61, 0.22);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; font-weight: 800; letter-spacing: -0.02em; font-size: 21px; }
+    .brand span { font-weight: 500; opacity: 0.78; font-size: 14px; letter-spacing: 0.02em; }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .env {
+      border: 1px solid rgba(255,255,255,0.3);
+      background: rgba(255,255,255,0.12);
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    a.env { color: #fff; text-decoration: none; }
+    a.env:hover { background: rgba(255,255,255,0.2); }
+    main { width: min(1180px, calc(100% - 32px)); margin: 28px auto 60px; }
+    .hero { max-width: 780px; margin-bottom: 22px; }
+    .hero h1 { margin: 0 0 8px; font-size: clamp(28px, 4vw, 42px); line-height: 1.05; letter-spacing: -0.035em; }
+    .hero p { margin: 0; color: var(--muted); font-size: 15px; }
+    .hero code { font-family: var(--mono); font-size: 0.9em; color: var(--brand-dark); }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 18px; align-items: start; }
+    .stack { display: grid; gap: 18px; min-width: 0; }
+    .card {
+      background: rgba(255,255,255,0.9);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+    }
+    .card h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: -0.02em; }
+    .card .hint { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+    label { display: block; font-size: 12px; font-weight: 750; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); margin: 13px 0 6px; }
+    input, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: #fbfdfc;
+      border-radius: 11px;
+      padding: 11px 12px;
+      font: inherit;
+      color: var(--ink);
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus, select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(8, 122, 82, 0.14); }
+    .input-wrap { display: flex; gap: 8px; align-items: center; }
+    .input-wrap input { flex: 1; min-width: 0; }
+    .input-wrap button { flex: 0 0 auto; }
+    .actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 16px; }
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font: inherit;
+      font-weight: 750;
+      cursor: pointer;
+      background: var(--brand);
+      color: #fff;
+      transition: transform 0.1s, background 0.15s, opacity 0.15s;
+    }
+    button:hover { background: var(--brand-dark); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+    button.secondary { background: var(--brand-soft); color: var(--brand-dark); }
+    button.secondary:hover { background: #d2ebdf; }
+    button.ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    button.ghost:hover { background: #f4f8f6; }
+    button.danger { background: var(--danger-soft); color: var(--danger); }
+    button.danger:hover { background: #f6d6d6; }
+    .status {
+      min-height: 44px;
+      margin-top: 14px;
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: #fbfdfc;
+      color: var(--muted);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .status.ok { background: var(--ok-soft); border-color: #b9dfc9; color: var(--ok); }
+    .status.err { background: var(--danger-soft); border-color: #efc2c2; color: var(--danger); }
+    .status.warn { background: var(--warn-soft); border-color: #ecd899; color: var(--warn); }
+    .status.info { background: #eef5ff; border-color: #c8daf6; color: #24548f; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 5px 9px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+    .pill.on { background: var(--ok-soft); color: var(--ok); }
+    .pill.off { background: #edf1ef; color: var(--muted); }
+    .pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .session-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+    .user-box { margin-top: 14px; background: #f7faf8; border: 1px solid var(--line); border-radius: 11px; padding: 11px 12px; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+    .fact { background: #f7faf8; border: 1px solid var(--line); border-radius: 11px; padding: 10px 11px; min-width: 0; }
+    .fact .k { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+    .fact .v { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+    .token {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      background: #0e241b;
+      color: #d8f5e7;
+      border-radius: 10px;
+      padding: 10px 11px;
+      min-height: 39px;
+      word-break: break-all;
+      white-space: pre-wrap;
+      margin-top: 10px;
+    }
+    .log { margin-top: 12px; max-height: 360px; overflow: auto; display: grid; gap: 8px; }
+    .log-empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+    .log-item { border: 1px solid var(--line); border-radius: 10px; background: #fbfdfc; overflow: hidden; }
+    .log-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font: 11.5px/1.4 var(--mono); border-bottom: 1px solid var(--line); }
+    .log-method { font-weight: 800; color: var(--brand-dark); }
+    .log-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .log-code { font-weight: 800; }
+    .log-code.ok { color: var(--ok); }
+    .log-code.bad { color: var(--danger); }
+    .log-body { margin: 0; padding: 9px 10px; font: 11px/1.55 var(--mono); color: #29443a; white-space: pre-wrap; word-break: break-word; max-height: 190px; overflow: auto; }
+    .footer-note { margin-top: 18px; color: var(--muted); font-size: 12px; }
+    .footer-note strong { color: var(--ink); }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .linkbox { margin-top: 12px; }
+    .linkbox a { color: var(--brand-dark); font-weight: 700; overflow-wrap: anywhere; }
+    @media (max-width: 880px) {
+      .grid { grid-template-columns: 1fr; }
+      main { margin-top: 20px; }
+    }
+    @media (max-width: 520px) {
+      header { padding: 15px 16px; }
+      main { width: min(100% - 20px, 1180px); }
+      .card { padding: 16px; border-radius: 15px; }
+      .actions button { flex: 1 1 auto; }
+      .split, .facts { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">PaySplit <span>KYC Lab</span></div>
+    <div class="header-actions">
+      <a class="env" href="/auth-test">Auth Lab</a>
+      <div class="env" id="envBadge">Checking live environment…</div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Run the hosted identity flow.</h1>
+      <p>Log in, complete your profile, launch Dojah EasyOnboard, and watch the signed webhook update your KYC state. Sandbox sessions are real but cannot move money.</p>
+    </section>
+
+    <div class="grid">
+      <div class="stack">
+        <section class="card">
+          <div class="session-head">
+            <h2>1. Customer session</h2>
+            <span class="pill off" id="sessionPill">No session</span>
+          </div>
+          <p class="hint">This reuses the customer tokens saved by the Auth Lab on this origin. You can also log in here.</p>
+          <form id="loginForm">
+            <label for="loginEmail">Email</label>
+            <input id="loginEmail" type="email" autocomplete="email" required placeholder="maxjerry242@gmail.com">
+            <label for="loginPassword">Password</label>
+            <input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Customer password">
+            <div class="actions">
+              <button type="submit" id="loginBtn">Log in</button>
+              <button type="button" class="ghost" id="logoutBtn">Log out</button>
+            </div>
+          </form>
+          <div class="status" id="loginStatus">No customer session loaded.</div>
+          <div class="user-box" id="userBox">No profile loaded.</div>
+          <button type="button" class="secondary" id="reloadBtn" style="margin-top:12px">Reload profile + KYC</button>
+        </section>
+
+        <section class="card">
+          <h2>2. Profile prerequisites</h2>
+          <p class="hint">KYC requires a verified email, a Nigerian country code, and a phone number.</p>
+          <form id="profileForm">
+            <div class="split">
+              <div>
+                <label for="fullName">Full name</label>
+                <input id="fullName" autocomplete="name" placeholder="Live KYC Test">
+              </div>
+              <div>
+                <label for="country">Country</label>
+                <input id="country" maxlength="2" placeholder="NG">
+              </div>
+            </div>
+            <label for="phone">Phone</label>
+            <input id="phone" autocomplete="tel" placeholder="+2348012345678">
+            <div class="actions">
+              <button type="submit" id="profileBtn">Save profile</button>
+              <button type="button" class="ghost" id="emailVerifyBtn">Resend verification email</button>
+            </div>
+          </form>
+          <div class="status" id="profileStatus">Load your profile to begin.</div>
+        </section>
+
+        <section class="card">
+          <h2>3. Identity verification</h2>
+          <p class="hint">Dojah EasyOnboard opens the hosted widget with a server-created session code.</p>
+          <form id="kycForm">
+            <div class="split">
+              <div>
+                <label for="idType">ID type</label>
+                <select id="idType">
+                  <option value="bvn">BVN</option>
+                  <option value="nin">NIN</option>
+                </select>
+              </div>
+              <div>
+                <label for="widgetId">Dojah widget ID</label>
+                <input id="widgetId" placeholder="Paste the published widget ID" autocomplete="off">
+              </div>
+            </div>
+            <div class="actions">
+              <button type="submit" id="startBtn">Start verification</button>
+              <button type="button" class="secondary" id="openWidgetBtn" disabled>Open Dojah widget</button>
+              <button type="button" class="ghost" id="openHostedBtn" disabled>Open hosted link</button>
+              <button type="button" class="ghost" id="refreshKycBtn" disabled>Refresh result</button>
+            </div>
+          </form>
+          <div class="status" id="kycStatus">Start a verification session.</div>
+          <div class="facts" id="kycFacts"></div>
+          <div class="linkbox" id="hostedLinkBox"></div>
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="card">
+          <h2>Live KYC state</h2>
+          <p class="hint">Values come from the backend, not the widget callback.</p>
+          <div class="status" id="stateStatus">No KYC state loaded.</div>
+          <pre class="token" id="kycJson">No KYC state loaded.</pre>
+        </section>
+
+        <section class="card">
+          <h2>Admin sandbox fallback</h2>
+          <p class="hint">Disabled in production. Use only when the hosted widget cannot complete in the sandbox.</p>
+          <form id="adminForm">
+            <label for="adminEmail">Admin email</label>
+            <input id="adminEmail" type="email" autocomplete="username" placeholder="Seed admin email">
+            <label for="adminPassword">Admin password</label>
+            <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Seed admin password">
+            <div class="actions">
+              <button type="submit" class="secondary" id="adminLoginBtn">Admin log in</button>
+              <button type="button" class="danger" id="approveBtn" disabled>Approve KYC (sandbox)</button>
+              <button type="button" class="ghost" id="adminLogoutBtn">Forget admin</button>
+            </div>
+          </form>
+          <div class="status" id="adminStatus">No admin session.</div>
+        </section>
+
+        <section class="card">
+          <h2>Request log</h2>
+          <p class="hint">Every API call this page makes, newest first.</p>
+          <div class="log" id="log"><div class="log-empty">No requests yet.</div></div>
+          <div class="actions"><button type="button" class="ghost" id="clearLogBtn">Clear log</button></div>
+        </section>
+      </div>
+    </div>
+
+    <p class="footer-note"><strong>Safety:</strong> tokens are masked here, stored only in <code>sessionStorage</code>, and never sent anywhere except this API. Do not use production credentials.</p>
+  </main>
+
+  <script src="https://widget.dojah.io/widget.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var TOKEN_KEY = "paysplit.authLab.tokens";
+      var WIDGET_KEY = "paysplit.kycLab.widgetId";
+      var ADMIN_KEY = "paysplit.kycLab.adminToken";
+      var API = "/v1";
+      var state = { tokens: null, me: null, kyc: null, adminToken: null };
+      var els = {};
+
+      function $(id) { return document.getElementById(id); }
+
+      function initEls() {
+        [
+          "envBadge", "sessionPill", "loginForm", "loginEmail", "loginPassword", "loginBtn", "logoutBtn",
+          "loginStatus", "userBox", "reloadBtn", "profileForm", "fullName", "country", "phone",
+          "profileBtn", "emailVerifyBtn", "profileStatus", "kycForm", "idType", "widgetId", "startBtn",
+          "openWidgetBtn", "openHostedBtn", "refreshKycBtn", "kycStatus", "kycFacts", "hostedLinkBox",
+          "stateStatus", "kycJson", "adminForm", "adminEmail", "adminPassword", "adminLoginBtn",
+          "approveBtn", "adminLogoutBtn", "adminStatus", "log", "clearLogBtn"
+        ].forEach(function (id) { els[id] = $(id); });
+      }
+
+      function setStatus(el, message, kind) {
+        el.textContent = message;
+        el.className = "status" + (kind ? " " + kind : "");
+      }
+
+      function friendly(status, data) {
+        if (data && data.error) return data.error.code + ": " + data.error.message;
+        if (typeof data === "string" && data) return data;
+        return "HTTP " + status;
+      }
+
+      function pretty(data) {
+        if (typeof data === "string") return data;
+        return JSON.stringify(data, null, 2);
+      }
+
+      function mask(value) {
+        if (!value) return "No token.";
+        if (value.length <= 24) return value;
+        return value.slice(0, 12) + " … " + value.slice(-6);
+      }
+
+      function addLog(method, path, status, data) {
+        var empty = els.log.querySelector(".log-empty");
+        if (empty) empty.remove();
+
+        var item = document.createElement("div");
+        item.className = "log-item";
+        var top = document.createElement("div");
+        top.className = "log-top";
+
+        var methodEl = document.createElement("span");
+        methodEl.className = "log-method";
+        methodEl.textContent = method;
+        var pathEl = document.createElement("span");
+        pathEl.className = "log-path";
+        pathEl.textContent = path;
+        var codeEl = document.createElement("span");
+        codeEl.className = "log-code " + (status >= 200 && status < 300 ? "ok" : "bad");
+        codeEl.textContent = status === "ERR" ? "ERR" : String(status);
+        top.append(methodEl, pathEl, codeEl);
+
+        var body = document.createElement("pre");
+        body.className = "log-body";
+        body.textContent = pretty(data);
+        item.append(top, body);
+        els.log.prepend(item);
+      }
+
+      async function request(method, path, body, token) {
+        var headers = { "Accept": "application/json" };
+        var options = { method: method, headers: headers };
+        if (body !== undefined) {
+          headers["Content-Type"] = "application/json";
+          options.body = JSON.stringify(body);
+        }
+        if (token) headers["Authorization"] = "Bearer " + token;
+
+        var response;
+        var text = "";
+        try {
+          response = await fetch(path, options);
+          text = await response.text();
+        } catch (err) {
+          addLog(method, path, "ERR", { error: { code: "network_error", message: String(err) } });
+          return { ok: false, status: 0, data: null };
+        }
+
+        var data = text;
+        try { data = text ? JSON.parse(text) : {}; } catch (err) { /* keep text */ }
+        addLog(method, path, response.status, data);
+        return { ok: response.ok, status: response.status, data: data };
+      }
+
+      function saveTokens(tokens) {
+        state.tokens = tokens || null;
+        if (tokens) sessionStorage.setItem(TOKEN_KEY, JSON.stringify(tokens));
+        else sessionStorage.removeItem(TOKEN_KEY);
+        renderSession();
+      }
+
+      function loadTokens() {
+        try {
+          var raw = sessionStorage.getItem(TOKEN_KEY);
+          if (raw) state.tokens = JSON.parse(raw);
+        } catch (err) {
+          state.tokens = null;
+        }
+        renderSession();
+      }
+
+      function accessToken() { return state.tokens && state.tokens.access_token ? state.tokens.access_token : ""; }
+
+      async function refreshAccess() {
+        if (!state.tokens || !state.tokens.refresh_token) return false;
+        var res = await request("POST", API + "/auth/refresh", { refresh_token: state.tokens.refresh_token });
+        if (!res.ok || !res.data || !res.data.tokens) return false;
+        saveTokens(res.data.tokens);
+        return true;
+      }
+
+      async function authed(method, path, body) {
+        var res = await request(method, path, body, accessToken());
+        if (res.status === 401 && await refreshAccess()) {
+          res = await request(method, path, body, accessToken());
+        }
+        return res;
+      }
+
+      function renderSession() {
+        var has = !!accessToken();
+        state.adminToken = state.adminToken || sessionStorage.getItem(ADMIN_KEY) || "";
+        els.sessionPill.textContent = has ? "Customer session" : "No session";
+        els.sessionPill.className = "pill " + (has ? "on" : "off");
+        els.logoutBtn.disabled = !has;
+        els.reloadBtn.disabled = !has;
+        els.startBtn.disabled = !has;
+        els.refreshKycBtn.disabled = !has || !state.kyc || !state.kyc.provider_reference;
+        if (!has) {
+          els.userBox.textContent = "No profile loaded.";
+          els.kycJson.textContent = "No KYC state loaded.";
+          setStatus(els.stateStatus, "Log in to load KYC state.");
+        }
+      }
+
+      function renderMe(user) {
+        state.me = user;
+        if (!user) {
+          els.userBox.textContent = "No profile loaded.";
+          return;
+        }
+        var lines = [
+          "ID: " + user.id,
+          "Email: " + user.email + (user.email_verified ? " (verified)" : " (unverified)"),
+          "Name: " + (user.full_name || "—"),
+          "Country: " + (user.country || "—"),
+          "Phone: " + (user.phone || "—"),
+          "KYC: " + (user.kyc_status || "—")
+        ];
+        els.userBox.textContent = lines.join("\n");
+        if (!els.fullName.value) els.fullName.value = user.full_name || "";
+        if (!els.country.value) els.country.value = user.country || "NG";
+        if (!els.phone.value) els.phone.value = user.phone || "";
+      }
+
+      function renderKyc(kyc) {
+        state.kyc = kyc;
+        if (!kyc) {
+          els.kycJson.textContent = "No KYC state loaded.";
+          els.kycFacts.textContent = "";
+          setStatus(els.stateStatus, "No KYC state loaded.");
+          renderSession();
+          return;
+        }
+        els.kycJson.textContent = pretty(kyc);
+        if (kyc.widget_id_configured) setStatus(els.stateStatus, "Dojah widget ID is configured on the server.", "ok");
+        else if (kyc.sandbox_tools_enabled) setStatus(els.stateStatus, "No server widget ID. Paste a sandbox widget ID to start.", "warn");
+        else setStatus(els.stateStatus, "Dojah widget ID is not configured.", "err");
+
+        var facts = [
+          ["KYC status", kyc.kyc_status || "—"],
+          ["Next step", kyc.next_step || "—"],
+          ["ID check", kyc.id_check_status || "—"],
+          ["Liveness", kyc.liveness_status || "—"],
+          ["Provider ref", kyc.provider_reference || "—"],
+          ["Session code", kyc.provider_ucode || "—"]
+        ];
+        els.kycFacts.textContent = "";
+        facts.forEach(function (f) {
+          var box = document.createElement("div");
+          box.className = "fact";
+          var k = document.createElement("span");
+          k.className = "k";
+          k.textContent = f[0];
+          var v = document.createElement("span");
+          v.className = "v";
+          v.textContent = f[1];
+          box.append(k, v);
+          els.kycFacts.append(box);
+        });
+
+        els.hostedLinkBox.textContent = "";
+        if (kyc.hosted_url) {
+          var a = document.createElement("a");
+          a.href = kyc.hosted_url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = "Open hosted verification page";
+          els.hostedLinkBox.append(a);
+        }
+        els.openHostedBtn.disabled = !kyc.hosted_url;
+        var cfg = dojahConfig();
+        els.openWidgetBtn.disabled = !window.Connect || !cfg.widget_id || !cfg.ucode;
+        els.refreshKycBtn.disabled = !kyc.provider_reference;
+      }
+
+      async function loadMe(quiet) {
+        if (!accessToken()) return;
+        var res = await authed("GET", API + "/me");
+        if (!res.ok) {
+          if (!quiet) setStatus(els.loginStatus, friendly(res.status, res.data), "err");
+          return;
+        }
+        renderMe(res.data.user);
+        if (!quiet) setStatus(els.loginStatus, "Customer session is active.", "ok");
+      }
+
+      async function loadKyc(quiet) {
+        if (!accessToken()) return;
+        var res = await authed("GET", API + "/kyc/status");
+        if (!res.ok) {
+          if (!quiet) setStatus(els.kycStatus, friendly(res.status, res.data), "err");
+          renderKyc(null);
+          return;
+        }
+        renderKyc(res.data);
+        if (!quiet) setStatus(els.kycStatus, "KYC state loaded.", "ok");
+      }
+
+      function saveWidgetId(value) {
+        if (value) sessionStorage.setItem(WIDGET_KEY, value);
+        else sessionStorage.removeItem(WIDGET_KEY);
+      }
+
+      function dojahConfig() {
+        var kyc = state.kyc || {};
+        var cfg = kyc.config || {};
+        return {
+          app_id: cfg.app_id || kyc.app_id || "",
+          public_key: cfg.public_key || kyc.public_key || "",
+          widget_id: cfg.widget_id || kyc.widget_id || els.widgetId.value.trim(),
+          ucode: cfg.ucode || kyc.provider_ucode || "",
+          reference_id: cfg.reference_id || kyc.widget_ref || "",
+          hosted_url: cfg.hosted_url || kyc.hosted_url || ""
+        };
+      }
+
+      async function openDojahWidget() {
+        if (!window.Connect) {
+          setStatus(els.kycStatus, "The Dojah widget script did not load. Use the hosted link instead.", "err");
+          return;
+        }
+        var cfg = dojahConfig();
+        if (!cfg.widget_id || !cfg.ucode) {
+          setStatus(els.kycStatus, "Start a verification session first.", "warn");
+          return;
+        }
+        var user = state.me || {};
+        var name = (user.full_name || "").trim().split(/\s+/);
+        try {
+          var widget = new window.Connect({
+            app_id: cfg.app_id,
+            p_key: cfg.public_key,
+            type: "custom",
+            config: { widget_id: cfg.widget_id, ucode: cfg.ucode },
+            reference_id: cfg.reference_id,
+            user_data: {
+              first_name: name[0] || "",
+              last_name: name.slice(1).join(" ") || "",
+              email: user.email || "",
+              phone_number: user.phone || ""
+            },
+            metadata: { user_id: user.id || "" },
+            onSuccess: function (response) {
+              setStatus(els.kycStatus, "Widget completed. Refreshing the signed result…", "info");
+              loadKyc(true).then(function () { refreshKyc(); });
+            },
+            onError: function (err) {
+              setStatus(els.kycStatus, "Widget error: " + pretty(err), "err");
+            },
+            onClose: function () {
+              setStatus(els.kycStatus, "Widget closed. Use Refresh result if you completed it.", "warn");
+            }
+          });
+          widget.setup();
+          widget.open();
+          setStatus(els.kycStatus, "Dojah widget opened.", "info");
+        } catch (err) {
+          setStatus(els.kycStatus, "Could not open the widget: " + String(err), "err");
+        }
+      }
+
+      async function refreshKyc() {
+        setStatus(els.kycStatus, "Asking Dojah for the latest result…", "info");
+        var res = await authed("POST", API + "/kyc/refresh", {});
+        if (!res.ok) {
+          setStatus(els.kycStatus, friendly(res.status, res.data), "err");
+          return;
+        }
+        renderKyc(res.data);
+        setStatus(els.kycStatus, "Result refreshed.", "ok");
+        await loadMe(true);
+      }
+
+      async function loadAdminToken() {
+        state.adminToken = sessionStorage.getItem(ADMIN_KEY) || "";
+        renderAdmin();
+      }
+
+      function renderAdmin() {
+        var has = !!state.adminToken;
+        els.approveBtn.disabled = !has || !state.me;
+        els.adminLogoutBtn.disabled = !has;
+        if (!has) setStatus(els.adminStatus, "No admin session.");
+        else setStatus(els.adminStatus, "Admin token loaded: " + mask(state.adminToken), "ok");
+      }
+
+      async function saveAdminToken(token) {
+        state.adminToken = token || "";
+        if (token) sessionStorage.setItem(ADMIN_KEY, token);
+        else sessionStorage.removeItem(ADMIN_KEY);
+        renderAdmin();
+      }
+
+      async function approveKyc() {
+        if (!state.me) {
+          setStatus(els.adminStatus, "Load a customer first.", "warn");
+          return;
+        }
+        setStatus(els.adminStatus, "Approving KYC in sandbox…", "info");
+        var res = await request("POST", API + "/admin/users/" + encodeURIComponent(state.me.id) + "/kyc/approve", {}, state.adminToken);
+        if (!res.ok) {
+          setStatus(els.adminStatus, friendly(res.status, res.data), "err");
+          return;
+        }
+        setStatus(els.adminStatus, "Approved. Reloading customer state.", "ok");
+        await loadMe(true);
+        await loadKyc(true);
+      }
+
+      async function checkEnvironment() {
+        var res = await request("GET", "/healthz");
+        if (!res.ok) {
+          els.envBadge.textContent = "API unavailable";
+          return;
+        }
+        var ready = await request("GET", API + "/health/ready");
+        var env = ready.data && ready.data.env ? ready.data.env : "unknown";
+        els.envBadge.textContent = "env: " + env;
+      }
+
+      function wire() {
+        els.loginForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          setStatus(els.loginStatus, "Logging in…", "info");
+          var res = await request("POST", API + "/auth/login", {
+            email: els.loginEmail.value.trim(),
+            password: els.loginPassword.value
+          });
+          if (!res.ok || !res.data.tokens) {
+            setStatus(els.loginStatus, friendly(res.status, res.data), "err");
+            return;
+          }
+          saveTokens(res.data.tokens);
+          setStatus(els.loginStatus, "Logged in.", "ok");
+          await loadMe(true);
+          await loadKyc(true);
+        });
+
+        els.logoutBtn.addEventListener("click", async function () {
+          if (state.tokens && state.tokens.refresh_token) {
+            await request("POST", API + "/auth/logout", { refresh_token: state.tokens.refresh_token });
+          }
+          saveTokens(null);
+          state.me = null;
+          state.kyc = null;
+          renderMe(null);
+          renderKyc(null);
+          setStatus(els.loginStatus, "Logged out.", "ok");
+        });
+
+        els.reloadBtn.addEventListener("click", async function () {
+          await loadMe(false);
+          await loadKyc(false);
+        });
+
+        els.profileForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          setStatus(els.profileStatus, "Saving profile…", "info");
+          var res = await authed("PATCH", API + "/users/profile", {
+            full_name: els.fullName.value.trim(),
+            country: els.country.value.trim().toUpperCase(),
+            phone: els.phone.value.trim()
+          });
+          if (!res.ok) {
+            setStatus(els.profileStatus, friendly(res.status, res.data), "err");
+            return;
+          }
+          renderMe(res.data.user);
+          setStatus(els.profileStatus, "Profile saved. Country and phone are ready for KYC.", "ok");
+          await loadKyc(true);
+        });
+
+        els.emailVerifyBtn.addEventListener("click", async function () {
+          if (!state.me || !state.me.email) {
+            setStatus(els.profileStatus, "Load a customer first.", "warn");
+            return;
+          }
+          setStatus(els.profileStatus, "Requesting another verification email…", "info");
+          var res = await request("POST", API + "/auth/resend-verification", { email: state.me.email });
+          if (!res.ok) setStatus(els.profileStatus, friendly(res.status, res.data), "err");
+          else setStatus(els.profileStatus, "If the account is unverified, a new email is on the way.", "ok");
+        });
+
+        els.widgetId.addEventListener("input", function () {
+          saveWidgetId(els.widgetId.value.trim());
+        });
+
+        els.kycForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          if (!accessToken()) {
+            setStatus(els.kycStatus, "Log in first.", "err");
+            return;
+          }
+          var widgetId = els.widgetId.value.trim();
+          saveWidgetId(widgetId);
+          setStatus(els.kycStatus, "Creating a Dojah session…", "info");
+          var body = { id_type: els.idType.value };
+          if (widgetId) body.widget_id = widgetId;
+          var res = await authed("POST", API + "/kyc/initiate", body);
+          if (!res.ok) {
+            setStatus(els.kycStatus, friendly(res.status, res.data), "err");
+            return;
+          }
+          state.kyc = res.data;
+          renderKyc(res.data);
+          setStatus(els.kycStatus, "Session created. Open the widget or hosted link.", "ok");
+          await loadMe(true);
+        });
+
+        els.openWidgetBtn.addEventListener("click", openDojahWidget);
+        els.openHostedBtn.addEventListener("click", function () {
+          if (state.kyc && state.kyc.hosted_url) window.open(state.kyc.hosted_url, "_blank", "noopener,noreferrer");
+        });
+        els.refreshKycBtn.addEventListener("click", refreshKyc);
+
+        els.adminForm.addEventListener("submit", async function (event) {
+          event.preventDefault();
+          setStatus(els.adminStatus, "Logging in as admin…", "info");
+          var res = await request("POST", API + "/admin/auth/login", {
+            email: els.adminEmail.value.trim(),
+            password: els.adminPassword.value
+          });
+          if (!res.ok || !res.data.tokens) {
+            setStatus(els.adminStatus, friendly(res.status, res.data), "err");
+            return;
+          }
+          await saveAdminToken(res.data.tokens.access_token);
+          setStatus(els.adminStatus, "Admin session ready.", "ok");
+        });
+        els.approveBtn.addEventListener("click", approveKyc);
+        els.adminLogoutBtn.addEventListener("click", function () {
+          saveAdminToken("");
+          setStatus(els.adminStatus, "Admin session forgotten.", "ok");
+        });
+
+        els.clearLogBtn.addEventListener("click", function () {
+          els.log.textContent = "";
+          var empty = document.createElement("div");
+          empty.className = "log-empty";
+          empty.textContent = "No requests yet.";
+          els.log.append(empty);
+        });
+      }
+
+      async function boot() {
+        initEls();
+        wire();
+        checkEnvironment();
+        els.widgetId.value = sessionStorage.getItem(WIDGET_KEY) || "";
+        loadTokens();
+        await loadAdminToken();
+        if (accessToken()) {
+          await loadMe(true);
+          await loadKyc(true);
+        } else {
+          renderSession();
+        }
+        if (!window.Connect) {
+          setStatus(els.kycStatus, "Dojah widget script is unavailable. Use the hosted link after starting a session.", "warn");
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>
