@@ -1,0 +1,93 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AuthProvider, useAuth } from './auth'
+import { GuestOnly, RequireAdmin, RequireAuth } from './components/Protected'
+import { Layout } from './components/Layout'
+import { ActivityPage } from './pages/ActivityPage'
+import { AdminPage } from './pages/AdminPage'
+import { BeneficiariesPage } from './pages/BeneficiariesPage'
+import { DashboardPage } from './pages/DashboardPage'
+import { KYCPage } from './pages/KYCPage'
+import { LoginPage } from './pages/LoginPage'
+import { OnboardingPage } from './pages/OnboardingPage'
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages'
+import { RegisterPage } from './pages/RegisterPage'
+import { RulesPage } from './pages/RulesPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { VerifyEmailPage } from './pages/VerifyEmailPage'
+import { WalletsPage } from './pages/WalletsPage'
+import { Loading } from './ui'
+
+function HomeRedirect() {
+  const { user, loading } = useAuth()
+  if (loading) return <Loading />
+  if (!user) return <Navigate to="/login" replace />
+  return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />
+}
+
+function NotFound() {
+  return (
+    <div className="centered-page">
+      <div className="auth-card">
+        <h2>Page not found</h2>
+        <p className="muted">That page does not exist in the console.</p>
+        <a href="/" className="btn btn-primary">
+          Go home
+        </a>
+      </div>
+    </div>
+  )
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<HomeRedirect />} />
+          <Route
+            path="/login"
+            element={
+              <GuestOnly>
+                <LoginPage />
+              </GuestOnly>
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <GuestOnly>
+                <RegisterPage />
+              </GuestOnly>
+            }
+          />
+          <Route path="/verify" element={<VerifyEmailPage />} />
+          <Route
+            element={
+              <RequireAuth>
+                <Layout />
+              </RequireAuth>
+            }
+          >
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/kyc" element={<KYCPage />} />
+            <Route path="/wallets" element={<WalletsPage />} />
+            <Route path="/rules" element={<RulesPage />} />
+            <Route path="/beneficiaries" element={<BeneficiariesPage />} />
+            <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route
+              path="/admin"
+              element={
+                <RequireAdmin>
+                  <AdminPage />
+                </RequireAdmin>
+              }
+            />
+          </Route>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
+  )
+}

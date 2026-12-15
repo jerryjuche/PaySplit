@@ -1,21 +1,2 @@
-# Secrets — never commit these
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-
-# Go build output
-backend/bin/
-backend/tmp/
-*.exe
-*.test
-*.out
-
-# Local logs and data
-*.log
-
-# OS and editor
-.DS_Store
-.idea/
-.vscode/
+node_modules
+dist
