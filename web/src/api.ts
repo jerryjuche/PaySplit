@@ -414,6 +414,9 @@ export const api = {
   adminSimulatePayin(id: string) {
     return request<{ status: string; payin_id: string }>(`/admin/pay-ins/${id}/simulate`, { method: 'POST' })
   },
+  deleteAccount() {
+    return request<void>('/auth/delete', { method: 'DELETE' })
+  },
 }
 
 export type NotificationPrefs = {

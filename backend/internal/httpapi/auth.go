@@ -289,6 +289,22 @@ func (a *API) hashRefresh(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func (a *API) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(userIDKey).(string)
+	if !ok || userID == "" {
+		writeError(w, http.StatusUnauthorized, "missing_user", "User context not found.")
+		return
+	}
+	if err := a.db.DeleteUser(r.Context(), userID); err != nil {
+		a.log.Error("delete user", "id", userID, "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "Could not delete your account.")
+		return
+	}
+	// Optionally revoke all refresh tokens for this user so the session immediately ends.
+	a.db.RevokeAllRefreshTokens(r.Context(), userID)
+	writeJSON(w, http.StatusNoContent, nil)
+}
+
 func (a *API) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))

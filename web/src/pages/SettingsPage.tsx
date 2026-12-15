@@ -37,6 +37,7 @@ export function SettingsPage() {
   const [savingPrefs, setSavingPrefs] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -101,6 +102,22 @@ export function SettingsPage() {
       setError(err instanceof Error ? err.message : 'Could not save notification preferences.')
     } finally {
       setSavingPrefs(false)
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!window.confirm('Are you sure you want to permanently delete your PaySplit account? This action cannot be undone.')) return
+    setDeletingAccount(true)
+    setError('')
+    setNotice('')
+    try {
+      await api.deleteAccount()
+      logout()
+      setNotice('Your account has been deleted.')
+      setDeletingAccount(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete your account.')
+      setDeletingAccount(false)
     }
   }
 
@@ -225,6 +242,13 @@ export function SettingsPage() {
             </div>
             <div className="row gap">
               {!current?.email_verified ? <Link className="btn btn-secondary" to="/verify">Verify email</Link> : null}
+              <Button
+                variant="danger"
+                onClick={() => handleDeleteAccount()}
+                disabled={deletingAccount}
+              >
+                {deletingAccount ? 'Deleting…' : 'Delete account'}
+              </Button>
               <Button variant="ghost" onClick={() => logout()}>
                 Sign out
               </Button>
