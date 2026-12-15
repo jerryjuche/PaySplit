@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/http"
@@ -170,7 +168,7 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 	va, err := a.ensureVirtualAccount(r.Context(), user)
 	if err != nil {
 		a.log.Warn("create virtual account", "error", err)
-		writeError(w, http.StatusBadGateway, "provider_error", "Paystack did not create the account. Try again.")
+		writeSalaryAccountProvisionError(w, err)
 		return
 	}
 
@@ -204,23 +202,27 @@ func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.
 		return store.VirtualAccount{}, err
 	}
 
-	accountNumber, accountName, bankName := "", "", ""
-	if created, err := a.paystack.CreateDedicatedAccount(ctx, customerCode, "test-bank"); err == nil {
-		accountNumber, accountName, bankName = created.AccountNumber, created.AccountName, created.BankName
-	} else {
-		a.log.Warn("dedicated account unavailable; using test NUBAN", "error", err)
+	created, err := a.paystack.CreateDedicatedAccount(ctx, customerCode, a.cfg.PaystackPreferredBank())
+	if err != nil {
+		return store.VirtualAccount{}, fmt.Errorf("create dedicated account: %w", err)
 	}
-	if accountNumber == "" {
-		accountNumber = testNUBAN(user.ID)
+	if strings.TrimSpace(created.AccountNumber) == "" {
+		return store.VirtualAccount{}, errors.New("paystack returned an empty dedicated account number")
+	}
+	accountName := strings.TrimSpace(created.AccountName)
+	if accountName == "" {
 		accountName = user.FullName
-		bankName = "Paystack-Titan"
+	}
+	bankName := strings.TrimSpace(created.BankName)
+	if bankName == "" {
+		bankName = "Paystack"
 	}
 
 	va, err := a.db.SaveVirtualAccount(ctx, store.VirtualAccount{
 		UserID:        user.ID,
 		Provider:      "paystack",
 		ProviderRef:   customerCode,
-		AccountNumber: accountNumber,
+		AccountNumber: created.AccountNumber,
 		AccountName:   accountName,
 		BankName:      bankName,
 		Status:        "active",
@@ -231,10 +233,13 @@ func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.
 	return va, err
 }
 
-func testNUBAN(seed string) string {
-	sum := sha256.Sum256([]byte("paysplit-test-nuban:" + seed))
-	n := binary.BigEndian.Uint32(sum[:4]) % 100_000_000
-	return fmt.Sprintf("99%08d", n)
+func writeSalaryAccountProvisionError(w http.ResponseWriter, err error) {
+	if paystack.IsCode(err, "feature_unavailable") {
+		writeError(w, http.StatusServiceUnavailable, "salary_account_unavailable",
+			"Paystack has not enabled dedicated salary accounts for this business yet. Enable Dedicated Virtual Accounts with Paystack, then try again.")
+		return
+	}
+	writeError(w, http.StatusBadGateway, "provider_error", "Paystack did not create the account. Try again.")
 }
 
 func splitName(full string) (string, string) {

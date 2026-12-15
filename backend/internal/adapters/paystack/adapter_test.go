@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func testClient(t *testing.T, handler http.HandlerFunc) *Client {
@@ -53,22 +54,136 @@ func TestInitializeCheckoutSendsReference(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &got)
-		_, _ = io.WriteString(w, `{"status":true,"data":{"authorization_url":"https://pay.test/abc","access_code":"ac","reference":"ps_pi_1"}}`)
+		_, _ = io.WriteString(w, `{"status":true,"data":{"authorization_url":"https://pay.test/abc","access_code":"ac","reference":"pspi-1"}}`)
 	})
 
 	res, err := c.InitializeCheckout(context.Background(), InitializeCheckoutInput{
 		AmountKobo: 50000,
 		Email:      "a@example.test",
-		Reference:  "ps_pi_1",
+		Reference:  "pspi-1",
 	})
 	if err != nil {
 		t.Fatalf("checkout: %v", err)
 	}
-	if got["reference"] != "ps_pi_1" {
+	if got["reference"] != "pspi-1" {
 		t.Fatalf("payload reference = %v", got["reference"])
 	}
-	if res.Reference != "ps_pi_1" {
+	if res.Reference != "pspi-1" {
 		t.Fatalf("result reference = %q", res.Reference)
+	}
+}
+
+func TestCreateCustomerOmitsReferenceAndUsesMetadata(t *testing.T) {
+	var got map[string]any
+	var idemKey, method, path string
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		idemKey = r.Header.Get("Idempotency-Key")
+		method = r.Method
+		path = r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &got)
+		_, _ = io.WriteString(w, `{"status":true,"data":{"customer_code":"CUS_123"}}`)
+	})
+
+	code, err := c.CreateCustomer(context.Background(), CreateVirtualAccountInput{
+		CustomerRef: "user-123",
+		FirstName:   "Ada",
+		LastName:    "Lovelace",
+		Email:       "ada@example.test",
+		Phone:       "08012345678",
+	})
+	if err != nil {
+		t.Fatalf("create customer: %v", err)
+	}
+	if code != "CUS_123" {
+		t.Fatalf("customer code = %q", code)
+	}
+	if method != http.MethodPost || path != "/customer" {
+		t.Fatalf("request = %s %s", method, path)
+	}
+	if idemKey != "" {
+		t.Fatalf("unexpected Idempotency-Key = %q", idemKey)
+	}
+	if _, ok := got["reference"]; ok {
+		t.Fatalf("customer payload must omit reference: %v", got)
+	}
+	metadata, ok := got["metadata"].(map[string]any)
+	if !ok || metadata["paysplit_user_id"] != "user-123" {
+		t.Fatalf("metadata = %v", got["metadata"])
+	}
+}
+
+func TestCreateDedicatedAccountUsesUnderscorePath(t *testing.T) {
+	var got map[string]any
+	var path string
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &got)
+		_, _ = io.WriteString(w, `{"status":true,"data":{"id":637,"account_number":"0123456789","account_name":"PAYSPLIT / ADA","bank":{"name":"Paystack Test Bank"},"customer":{"customer_code":"CUS_123"}}}`)
+	})
+
+	va, err := c.CreateDedicatedAccount(context.Background(), "CUS_123", "test-bank")
+	if err != nil {
+		t.Fatalf("create dedicated account: %v", err)
+	}
+	if path != "/dedicated_account" {
+		t.Fatalf("path = %q", path)
+	}
+	if got["customer"] != "CUS_123" || got["preferred_bank"] != "test-bank" {
+		t.Fatalf("payload = %v", got)
+	}
+	if va.AccountNumber != "0123456789" || va.AccountName != "PAYSPLIT / ADA" || va.BankName != "Paystack Test Bank" {
+		t.Fatalf("virtual account = %+v", va)
+	}
+}
+
+func TestListBanksAddsTestBankOnlyInTestMode(t *testing.T) {
+	bankMu.Lock()
+	oldCache, oldExpires := bankCache, bankExpires
+	bankCache, bankExpires = nil, time.Time{}
+	bankMu.Unlock()
+	t.Cleanup(func() {
+		bankMu.Lock()
+		bankCache, bankExpires = oldCache, oldExpires
+		bankMu.Unlock()
+	})
+
+	providerCalls := 0
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		providerCalls++
+		if r.URL.Path != "/bank" {
+			t.Errorf("path = %q", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"status":true,"data":[{"name":"Access Bank","code":"044","slug":"access-bank"}]}`)
+	})
+
+	testBanks, err := c.ListBanks(context.Background())
+	if err != nil {
+		t.Fatalf("list test banks: %v", err)
+	}
+	if len(testBanks) != 2 || testBanks[0].Code != TestBankCode || testBanks[0].Name != "Paystack Test Bank" || testBanks[1].Code != "044" {
+		t.Fatalf("test banks = %+v", testBanks)
+	}
+	if len(bankCache) != 1 || bankCache[0].Code == TestBankCode {
+		t.Fatalf("cache must hold only provider banks: %+v", bankCache)
+	}
+
+	liveClient := New(c.baseURL, "sk_live_secret", "sk_live_secret")
+	liveBanks, err := liveClient.ListBanks(context.Background())
+	if err != nil {
+		t.Fatalf("list live banks: %v", err)
+	}
+	if len(liveBanks) != 1 || liveBanks[0].Code != "044" {
+		t.Fatalf("live banks = %+v", liveBanks)
+	}
+	if providerCalls != 1 {
+		t.Fatalf("provider bank calls = %d, want 1 cached call", providerCalls)
+	}
+	if c.TestMode() != true || liveClient.TestMode() != false {
+		t.Fatalf("test mode detection: test=%v live=%v", c.TestMode(), liveClient.TestMode())
 	}
 }
 

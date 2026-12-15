@@ -37,9 +37,10 @@ type Dojah struct {
 }
 
 type Paystack struct {
-	SecretKey string
-	PublicKey string
-	BaseURL   string
+	SecretKey     string
+	PublicKey     string
+	BaseURL       string
+	PreferredBank string
 }
 
 type Email struct {
@@ -72,9 +73,10 @@ func Load() (Config, error) {
 			WebhookSecret: os.Getenv("DOJAH_WEBHOOK_SECRET"),
 		},
 		Paystack: Paystack{
-			SecretKey: os.Getenv("PAYSTACK_SECRET_KEY"),
-			PublicKey: os.Getenv("PAYSTACK_PUBLIC_KEY"),
-			BaseURL:   strings.TrimRight(env("PAYSTACK_BASE_URL", "https://api.paystack.co"), "/"),
+			SecretKey:     os.Getenv("PAYSTACK_SECRET_KEY"),
+			PublicKey:     os.Getenv("PAYSTACK_PUBLIC_KEY"),
+			BaseURL:       strings.TrimRight(env("PAYSTACK_BASE_URL", "https://api.paystack.co"), "/"),
+			PreferredBank: strings.TrimSpace(os.Getenv("PAYSTACK_PREFERRED_BANK")),
 		},
 		Email: Email{
 			APIToken: os.Getenv("EMAIL_API_TOKEN"),
@@ -127,6 +129,18 @@ func (c Config) DojahSandbox() bool {
 
 // DatabaseReady reports if the database URL is set.
 func (c Config) DatabaseReady() bool { return c.DatabaseURL != "" }
+
+// PaystackPreferredBank returns the dedicated-account bank slug. Test keys
+// default to Paystack's test bank; live keys default to Paystack-Titan.
+func (c Config) PaystackPreferredBank() string {
+	if bank := strings.TrimSpace(c.Paystack.PreferredBank); bank != "" {
+		return bank
+	}
+	if strings.HasPrefix(c.Paystack.SecretKey, "sk_test_") {
+		return "test-bank"
+	}
+	return "titan-paystack"
+}
 
 // ValidateForMoney is a last check before provider calls.
 func (c Config) ValidateForMoney() error {

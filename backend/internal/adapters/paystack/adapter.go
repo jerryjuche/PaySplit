@@ -35,6 +35,11 @@ func New(baseURL, secret, hmacKey string) *Client {
 	}
 }
 
+// TestMode reports whether the client uses a Paystack test secret key.
+func (c *Client) TestMode() bool {
+	return strings.HasPrefix(c.secret, "sk_test_")
+}
+
 // APIError is a provider error with its code.
 type APIError struct {
 	Status  int
@@ -206,28 +211,30 @@ func (v *VirtualAccount) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// CreateCustomer creates a customer in Paystack.
+// CreateCustomer creates a customer in Paystack. Paystack deduplicates by
+// email and returns the existing customer, so retries are safe. The internal
+// user reference belongs in metadata, not in a top-level reference field.
 func (c *Client) CreateCustomer(ctx context.Context, in CreateVirtualAccountInput) (string, error) {
 	type customerPayload struct {
-		Reference string `json:"reference"`
-		FirstName string `json:"first_name"`
-		LastName  string `json:"last_name"`
-		Email     string `json:"email"`
-		Phone     string `json:"phone"`
+		FirstName string            `json:"first_name"`
+		LastName  string            `json:"last_name"`
+		Email     string            `json:"email"`
+		Phone     string            `json:"phone,omitempty"`
+		Metadata  map[string]string `json:"metadata,omitempty"`
 	}
 	payload := customerPayload{
-		Reference: in.CustomerRef,
 		FirstName: in.FirstName,
 		LastName:  in.LastName,
 		Email:     in.Email,
 		Phone:     in.Phone,
+		Metadata:  map[string]string{"paysplit_user_id": in.CustomerRef},
 	}
 
 	var out struct {
 		CustomerCode string `json:"customer_code"`
 	}
 
-	err := c.do(ctx, http.MethodPost, "/customer", "cust-"+in.CustomerRef, payload, &out)
+	err := c.do(ctx, http.MethodPost, "/customer", "", payload, &out)
 	if err != nil {
 		return "", err
 	}
@@ -242,7 +249,7 @@ func (c *Client) CreateDedicatedAccount(ctx context.Context, customerCode string
 	}
 
 	var out VirtualAccount
-	err := c.do(ctx, http.MethodPost, "/dedicated-account", "", payload, &out)
+	err := c.do(ctx, http.MethodPost, "/dedicated_account", "", payload, &out)
 	if err != nil {
 		return VirtualAccount{}, err
 	}

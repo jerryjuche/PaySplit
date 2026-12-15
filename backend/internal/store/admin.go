@@ -200,7 +200,7 @@ func (s *Store) CreatePayinIntent(ctx context.Context, userID, createdBy string,
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO payin_intents (user_id, source, amount_kobo, status, created_by, reference)
 		VALUES ($1::uuid, 'admin_test_payin', $2, 'pending', NULLIF($3, '')::uuid,
-			'ps_pi_' || replace(gen_random_uuid()::text, '-', ''))
+			'pspi-' || replace(gen_random_uuid()::text, '-', ''))
 		RETURNING id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
 			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at`,
 		userID, amountKobo, createdBy).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status,

@@ -57,6 +57,7 @@ export function RulesPage() {
   const [rules, setRules] = useState<SplitRule[]>([])
   const [wallets, setWallets] = useState<Wallet[]>([])
   const [banks, setBanks] = useState<Bank[]>([])
+  const [testMode, setTestMode] = useState(false)
   const [preview, setPreview] = useState<SplitPreview | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -73,11 +74,12 @@ export function RulesPage() {
       const [rulesRes, walletsRes, banksRes] = await Promise.all([
         api.rules(),
         api.wallets(),
-        api.banks().catch(() => ({ banks: [] as Bank[] })),
+        api.banks().catch(() => ({ banks: [] as Bank[], test_mode: false })),
       ])
       setRules(rulesRes.rules)
       setWallets(walletsRes.wallets)
       setBanks(banksRes.banks)
+      setTestMode(Boolean(banksRes.test_mode))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load split rules.')
     } finally {
@@ -491,7 +493,10 @@ export function RulesPage() {
                 </Field>
               ) : (
                 <div className="stack">
-                  <Field label="Bank">
+                  <Field
+                    label="Bank"
+                    hint={testMode ? 'Test mode: choose Paystack Test Bank (001) for sandbox account checks.' : undefined}
+                  >
                     <Select
                       value={draft.bank_code}
                       onChange={(e) => {

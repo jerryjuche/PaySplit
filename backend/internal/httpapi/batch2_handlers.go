@@ -26,7 +26,7 @@ func (a *API) listBanks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "provider_error", "Could not load banks. Try again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"banks": banks})
+	writeJSON(w, http.StatusOK, map[string]any{"banks": banks, "test_mode": a.paystack.TestMode()})
 }
 
 type resolveRequest struct {
@@ -54,10 +54,22 @@ func (a *API) resolveBankAccount(w http.ResponseWriter, r *http.Request) {
 	resolved, err := a.paystack.ResolveAccount(r.Context(), req.AccountNumber, req.BankCode)
 	if err != nil {
 		a.log.Warn("resolve account", "error", err)
-		writeError(w, http.StatusUnprocessableEntity, "resolve_failed", "The account could not be resolved.")
+		status, code, msg := resolveProviderError(err)
+		writeError(w, status, code, msg)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"account": resolved})
+}
+
+func resolveProviderError(err error) (int, string, string) {
+	var apiErr *paystack.APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests &&
+		strings.Contains(strings.ToLower(apiErr.Message), "test mode") {
+		return http.StatusTooManyRequests, "provider_rate_limited",
+			"Paystack test mode allows 3 live bank account lookups per day. Choose Paystack Test Bank (code 001) or use a Paystack live key."
+	}
+	return http.StatusUnprocessableEntity, "resolve_failed",
+		"The account could not be resolved. Check the account number and bank, then try again."
 }
 
 // --- Beneficiaries ---
@@ -145,7 +157,8 @@ func (a *API) createBeneficiary(w http.ResponseWriter, r *http.Request) {
 	resolved, err := a.paystack.ResolveAccount(r.Context(), req.AccountNumber, req.BankCode)
 	if err != nil {
 		a.log.Warn("resolve beneficiary", "error", err)
-		writeError(w, http.StatusUnprocessableEntity, "resolve_failed", "The account could not be resolved.")
+		status, code, msg := resolveProviderError(err)
+		writeError(w, status, code, msg)
 		return
 	}
 

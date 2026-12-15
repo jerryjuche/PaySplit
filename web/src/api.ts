@@ -341,7 +341,7 @@ export const api = {
     return fetchBlob(`/transactions/${id}/receipt`)
   },
   banks() {
-    return request<{ banks: Bank[] }>('/banks')
+    return request<{ banks: Bank[]; test_mode?: boolean }>('/banks')
   },
   resolveAccount(account_number: string, bank_code: string) {
     return request<{ account: { account_number: string; account_name: string; bank_code: string } }>(

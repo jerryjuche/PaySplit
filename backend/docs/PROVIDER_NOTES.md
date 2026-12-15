@@ -11,12 +11,16 @@ What the code expects from each provider, and what to check in the sandbox.
 - Webhook secret to set in Render dashboard: `PAYSTACK_SECRET_KEY`.
 - Events: `charge.success` → salary credit, `transfer.success`/`transfer.failed`/`transfer.reversed` → settle transfer.
 - Minimum transfer: 10000 kobo (per decision D11).
-- Test-mode deterministic NUBAN fallback: `99` + 8 digits linked to `CUS_...` customer code.
+- Transaction references allow only letters, digits, `-`, `.`, and `=`. PaySplit pay-ins use `pspi-<uuidhex>`.
+- Customer creation must not send a top-level `reference`; PaySplit stores the user ID in `metadata.paysplit_user_id`. Paystack deduplicates customers by email and returns the existing customer.
+- `PAYSTACK_PREFERRED_BANK`: optional dedicated-account bank slug. Defaults to `test-bank` for `sk_test_` keys and `titan-paystack` for live keys.
+- Dedicated accounts require Dedicated Virtual Accounts to be enabled for the Paystack business. PaySplit never fabricates a test NUBAN; `feature_unavailable` is returned as `503 salary_account_unavailable`.
+- Test-mode bank resolution: Paystack omits bank code `001` from `/bank`, so test-mode `/v1/banks` prepends `Paystack Test Bank` (`code: 001`). Resolving account `0123456789` with bank code `001` avoids the 3/day live lookup limit.
 
 ### Flow
 
 1. User registers with customer code.
-2. Create dedicated account via `POST /dedicated_account` (Paystack API).
+2. Create customer (`POST /customer`) then create dedicated account via `POST /dedicated_account` (Paystack API).
 3. Initialize checkout or transfer as needed.
 4. Paystack sends `charge.success` to `/v1/webhooks/paystack` when salary is received.
 5. Backend splits salary by rules and writes ledger.
@@ -37,6 +41,8 @@ The code verifies the signature using `PAYSTACK_SECRET_KEY`. There is no timesta
 - Network/timeout errors: retry webhook later.
 - Duplicate provider reference: treat as already processed (`store.ErrDuplicate`).
 - Invalid customer code: log and ignore event.
+- `feature_unavailable` (HTTP 403): Dedicated Virtual Accounts are not enabled for the business; surface as `503 salary_account_unavailable` until Paystack enables them.
+- HTTP 429 in test mode: 3/day live bank lookup limit; use Paystack Test Bank code `001` or a live key.
 
 ### To confirm in the sandbox
 

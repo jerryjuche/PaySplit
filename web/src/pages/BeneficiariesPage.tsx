@@ -21,6 +21,7 @@ const categories = ['Family', 'Personal', 'Rent', 'Utilities', 'Education', 'Bil
 export function BeneficiariesPage() {
   const [items, setItems] = useState<Beneficiary[]>([])
   const [banks, setBanks] = useState<Bank[]>([])
+  const [testMode, setTestMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -42,10 +43,11 @@ export function BeneficiariesPage() {
     try {
       const [benRes, bankRes] = await Promise.all([
         api.beneficiaries(),
-        api.banks().catch(() => ({ banks: [] as Bank[] })),
+        api.banks().catch(() => ({ banks: [] as Bank[], test_mode: false })),
       ])
       setItems(benRes.beneficiaries)
       setBanks(bankRes.banks)
+      setTestMode(Boolean(bankRes.test_mode))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load beneficiaries.')
     } finally {
@@ -199,7 +201,10 @@ export function BeneficiariesPage() {
               </Field>
             </div>
             <div className="form-grid three">
-              <Field label="Bank">
+              <Field
+                label="Bank"
+                hint={testMode ? 'Test mode: choose Paystack Test Bank (001) for sandbox account checks.' : undefined}
+              >
                 <Select
                   value={form.bank_code}
                   onChange={(e) => {

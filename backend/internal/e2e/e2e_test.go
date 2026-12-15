@@ -69,7 +69,7 @@ func (m *mockPaystack) handle(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/customer":
 		ok(map[string]any{"customer_code": "CUS_e2e"})
-	case r.URL.Path == "/dedicated-account":
+	case r.URL.Path == "/dedicated_account":
 		ok(map[string]any{
 			"id":             637,
 			"account_number": m.accountNumber,
@@ -494,7 +494,7 @@ func TestPaystackSalaryPath(t *testing.T) {
 	}
 	payin := resp["payin"].(map[string]any)
 	reference := mustString(t, payin, "reference")
-	if !strings.HasPrefix(reference, "ps_pi_") {
+	if !strings.HasPrefix(reference, "pspi-") {
 		t.Fatalf("pay-in reference = %q", reference)
 	}
 

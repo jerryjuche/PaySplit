@@ -378,6 +378,7 @@ paths:
                   virtual_account: {$ref: "#/components/schemas/VirtualAccount"}
         "403": {$ref: "#/components/responses/Error"}
         "502": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
 
   /v1/split-rules:
     get:
@@ -867,8 +868,24 @@ paths:
     get:
       tags: [Account]
       summary: List Nigerian banks.
+      description: In Paystack test mode, Paystack Test Bank (code 001) is prepended for sandbox account checks.
       responses:
-        "200": {description: Banks}
+        "200":
+          description: Banks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  banks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        code: {type: string}
+                        slug: {type: string}
+                  test_mode: {type: boolean}
 
   /v1/banks/resolve:
     post:
@@ -876,6 +893,8 @@ paths:
       summary: Resolve an account number.
       responses:
         "200": {description: Account name}
+        "422": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
 
   /v1/beneficiaries:
     get:

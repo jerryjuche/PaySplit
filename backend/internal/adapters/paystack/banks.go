@@ -8,6 +8,11 @@ import (
 	"time"
 )
 
+// TestBankCode is the bank code Paystack accepts for test-mode account resolution.
+const TestBankCode = "001"
+
+var testBank = Bank{Name: "Paystack Test Bank", Code: TestBankCode, Slug: "test-bank"}
+
 // Bank cache: Paystack banks change rarely.
 var (
 	bankMu      sync.Mutex
@@ -16,20 +21,25 @@ var (
 )
 
 // ListBanks returns Nigerian banks. It caches the result for one hour.
+// Paystack omits its test bank from the live list, so test-mode clients get
+// it added explicitly to keep beneficiary and split-rule testing possible.
 func (c *Client) ListBanks(ctx context.Context) ([]Bank, error) {
 	bankMu.Lock()
 	defer bankMu.Unlock()
-	if len(bankCache) > 0 && time.Now().Before(bankExpires) {
-		return bankCache, nil
+	if len(bankCache) == 0 || !time.Now().Before(bankExpires) {
+		var banks []Bank
+		q := url.Values{"country": {"nigeria"}, "currency": {"NGN"}, "perPage": {"100"}}
+		if err := c.do(ctx, http.MethodGet, "/bank?"+q.Encode(), "", nil, &banks); err != nil {
+			return nil, err
+		}
+		bankCache = banks
+		bankExpires = time.Now().Add(time.Hour)
 	}
 
-	var banks []Bank
-	q := url.Values{"country": {"nigeria"}, "currency": {"NGN"}, "perPage": {"100"}}
-	if err := c.do(ctx, http.MethodGet, "/bank?"+q.Encode(), "", nil, &banks); err != nil {
-		return nil, err
+	banks := append([]Bank(nil), bankCache...)
+	if c.TestMode() {
+		banks = append([]Bank{testBank}, banks...)
 	}
-	bankCache = banks
-	bankExpires = time.Now().Add(time.Hour)
 	return banks, nil
 }
 
