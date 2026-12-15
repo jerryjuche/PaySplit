@@ -33,7 +33,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS split_rules_one_per_payout_account
 
 -- Split runs: PRD outcome vocabulary --------------------------------------
 
-UPDATE split_runs SET status = 'successful' WHERE status = 'completed';
+-- Map any existing statuses to the PRD vocabulary before adding the constraint
+UPDATE split_runs SET status = 'successful' WHERE status NOT IN (
+    'successful', 'partially_completed', 'failed', 'pending', 'reversed'
+);
 
 ALTER TABLE split_runs DROP CONSTRAINT IF EXISTS split_runs_status_check;
 ALTER TABLE split_runs
