@@ -119,4 +119,9 @@ func TestVerifyDoojahSignatureV2(t *testing.T) {
 	if verifyDojahSignatureV2("", good) {
 		t.Fatal("empty secret accepted")
 	}
+
+	webhookSum := sha256.Sum256([]byte("webhook-secret"))
+	if verifyDojahSignatureV2(secret, hex.EncodeToString(webhookSum[:])) {
+		t.Fatal("v2 signature derived from webhook secret accepted")
+	}
 }

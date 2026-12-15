@@ -128,7 +128,8 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{
+	sandboxMode := a.cfg.DojahSandbox()
+	response := map[string]any{
 		"widget_ref":         session.WidgetRef,
 		"provider":           "dojah",
 		"id_type":            session.IDType,
@@ -139,6 +140,7 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		"provider_reference": session.ProviderRef,
 		"provider_ucode":     session.ProviderUcode,
 		"hosted_url":         dojahHostedURL(session.ProviderUcode),
+		"sandbox_mode":       sandboxMode,
 		"config": map[string]any{
 			"app_id":             a.cfg.Dojah.AppID,
 			"public_key":         a.cfg.Dojah.PublicKey,
@@ -148,8 +150,13 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 			"reference_id":       session.WidgetRef,
 			"provider_reference": session.ProviderRef,
 			"hosted_url":         dojahHostedURL(session.ProviderUcode),
+			"sandbox_mode":       sandboxMode,
 		},
-	})
+	}
+	if sandboxMode {
+		response["sandbox_test_ids"] = dojahSandboxTestIDs()
+	}
+	writeJSON(w, http.StatusCreated, response)
 }
 
 // kycStatus returns the overall FR-05 state plus the latest stage results.
@@ -181,7 +188,8 @@ func (a *API) kycStatusPayload(ctx context.Context, user store.User) (map[string
 		return nil, err
 	}
 
-	return map[string]any{
+	sandboxMode := a.cfg.DojahSandbox()
+	payload := map[string]any{
 		"kyc_status":            user.KYCStatus,
 		"id_check_status":       idStatus,
 		"liveness_status":       liveStatus,
@@ -201,7 +209,19 @@ func (a *API) kycStatusPayload(ctx context.Context, user store.User) (map[string
 		"country_supported":     strings.EqualFold(user.Country, "NG"),
 		"widget_id_configured":  strings.TrimSpace(a.cfg.Dojah.WidgetID) != "",
 		"sandbox_tools_enabled": a.cfg.SandboxToolsEnabled,
-	}, nil
+		"sandbox_mode":          sandboxMode,
+	}
+	if sandboxMode {
+		payload["sandbox_test_ids"] = dojahSandboxTestIDs()
+	}
+	return payload, nil
+}
+
+func dojahSandboxTestIDs() map[string]string {
+	return map[string]string{
+		"bvn": "22222222222",
+		"nin": "70123456789",
+	}
 }
 
 // refreshKYC asks Dojah for the latest result. It is the recovery path when a
@@ -350,7 +370,8 @@ func verifyDojahSignature(secret string, body []byte, header string) bool {
 	return hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(strings.ToLower(strings.TrimSpace(header))))
 }
 
-// verifyDojahSignatureV2 accepts the alternate SHA256(secret) header.
+// verifyDojahSignatureV2 checks x-dojah-signature-v2. Dojah documents this as
+// SHA256(DOJAH_SECRET_KEY), not SHA256(DOJAH_WEBHOOK_SECRET).
 func verifyDojahSignatureV2(secret, header string) bool {
 	if secret == "" || header == "" {
 		return false
@@ -480,9 +501,16 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	signatureOK := verifyDojahSignature(a.cfg.Dojah.WebhookSecret, body, r.Header.Get("x-dojah-signature")) ||
-		verifyDojahSignatureV2(a.cfg.Dojah.WebhookSecret, r.Header.Get("x-dojah-signature-v2"))
+	signatureV1 := r.Header.Get("x-dojah-signature")
+	signatureV2 := r.Header.Get("x-dojah-signature-v2")
+	signatureOK := verifyDojahSignature(a.cfg.Dojah.WebhookSecret, body, signatureV1) ||
+		verifyDojahSignatureV2(a.cfg.Dojah.SecretKey, signatureV2)
 	if !signatureOK {
+		a.log.Warn("dojah webhook signature rejected",
+			"has_v1_header", signatureV1 != "",
+			"has_v2_header", signatureV2 != "",
+			"v1_secret_configured", a.cfg.Dojah.WebhookSecret != "",
+			"secret_key_configured", a.cfg.Dojah.SecretKey != "")
 		writeError(w, http.StatusUnauthorized, "bad_signature", "Signature check failed.")
 		return
 	}

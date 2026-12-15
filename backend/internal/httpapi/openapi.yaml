@@ -712,6 +712,12 @@ paths:
                   provider_reference: {type: string}
                   provider_ucode: {type: string}
                   hosted_url: {type: string, format: uri}
+                  sandbox_mode: {type: boolean}
+                  sandbox_test_ids:
+                    type: object
+                    properties:
+                      bvn: {type: string, example: "22222222222"}
+                      nin: {type: string, example: "70123456789"}
                   config:
                     type: object
                     additionalProperties: true
@@ -752,6 +758,12 @@ paths:
                   country_supported: {type: boolean}
                   widget_id_configured: {type: boolean}
                   sandbox_tools_enabled: {type: boolean}
+                  sandbox_mode: {type: boolean}
+                  sandbox_test_ids:
+                    type: object
+                    properties:
+                      bvn: {type: string, example: "22222222222"}
+                      nin: {type: string, example: "70123456789"}
         "401": {$ref: "#/components/responses/Error"}
 
   /v1/kyc/refresh:

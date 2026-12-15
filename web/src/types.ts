@@ -202,6 +202,11 @@ export type KYCStatus = {
   country_supported: boolean
   widget_id_configured: boolean
   sandbox_tools_enabled: boolean
+  sandbox_mode: boolean
+  sandbox_test_ids?: {
+    bvn?: string
+    nin?: string
+  }
 }
 
 export type KYCInitiate = {
@@ -211,6 +216,11 @@ export type KYCInitiate = {
   status: string
   kyc_status: string
   hosted_url: string
+  sandbox_mode?: boolean
+  sandbox_test_ids?: {
+    bvn?: string
+    nin?: string
+  }
   config: Record<string, unknown>
 }
 

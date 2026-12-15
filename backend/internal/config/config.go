@@ -120,6 +120,11 @@ func (c Config) validate() error {
 // IsProduction tells the HTTP layer to use strict cookies and no test helpers.
 func (c Config) IsProduction() bool { return c.AppEnv == "production" }
 
+// DojahSandbox reports whether KYC calls target Dojah's sandbox API.
+func (c Config) DojahSandbox() bool {
+	return strings.Contains(strings.ToLower(c.Dojah.BaseURL), "sandbox.dojah.io")
+}
+
 // DatabaseReady reports if the database URL is set.
 func (c Config) DatabaseReady() bool { return c.DatabaseURL != "" }
 

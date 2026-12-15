@@ -91,6 +91,13 @@ export function KYCPage() {
 
   const approved = status.kyc_status === 'approved'
   const inProgress = status.kyc_status === 'in_progress' || status.kyc_status === 'pending_review'
+  const testBvn = status.sandbox_test_ids?.bvn ?? '22222222222'
+  const testNin = status.sandbox_test_ids?.nin ?? '70123456789'
+  const sandboxFailure =
+    status.sandbox_mode &&
+    (status.id_check_status === 'failed' ||
+      status.kyc_status === 'action_required' ||
+      status.kyc_status === 'rejected')
 
   return (
     <>
@@ -102,6 +109,19 @@ export function KYCPage() {
       />
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {status.sandbox_mode ? (
+        <Alert tone="warning">
+          Dojah sandbox is active. Real BVN and NIN lookups fail in sandbox. Use Test BVN <strong>{testBvn}</strong>{' '}
+          or Test NIN <strong>{testNin}</strong> to complete the flow. Live identity verification requires production
+          Dojah credentials.
+        </Alert>
+      ) : null}
+      {sandboxFailure ? (
+        <Alert tone="warning">
+          Dojah sandbox rejected the last ID lookup. Retry with Test BVN <strong>{testBvn}</strong> or Test NIN{' '}
+          <strong>{testNin}</strong>.
+        </Alert>
+      ) : null}
       {!status.profile_complete ? (
         <Alert tone="warning">
           Complete your phone number and country first. <Link to="/onboarding">Open onboarding →</Link>
@@ -145,6 +165,7 @@ export function KYCPage() {
               label="Widget configured"
               value={status.widget_id_configured ? 'Yes' : 'No — contact the operator'}
             />
+            <Info label="Environment" value={status.sandbox_mode ? 'Dojah sandbox' : 'Dojah production'} />
           </div>
 
           {!approved ? (
@@ -189,11 +210,22 @@ export function KYCPage() {
               Refresh provider result
             </Button>
           </Card>
-          <Card title="Sandbox">
-            <p className="muted small">
-              This is a test environment. The admin console has a sandbox KYC approval action for QA when the hosted
-              provider cannot be completed.
-            </p>
+          <Card title={status.sandbox_mode ? 'Dojah sandbox' : 'Provider environment'}>
+            {status.sandbox_mode ? (
+              <>
+                <p className="muted small">
+                  Real identity numbers cannot be validated in Dojah sandbox. Use these test values instead:
+                </p>
+                <div className="detail-list">
+                  <Info label="Test BVN" value={testBvn} mono />
+                  <Info label="Test NIN" value={testNin} mono />
+                </div>
+              </>
+            ) : (
+              <p className="muted small">
+                Dojah production lookups are enabled. Use the identity number that belongs to you.
+              </p>
+            )}
             {status.sandbox_tools_enabled ? <Badge tone="warning">Sandbox tools on</Badge> : null}
           </Card>
           <Card title="Timeline">
