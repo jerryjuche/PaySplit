@@ -107,7 +107,28 @@ func (s *Store) ListTransactions(ctx context.Context, userID string, f Transacti
 }
 
 // GetTransaction returns one transaction of the user.
+func validUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) GetTransaction(ctx context.Context, userID, id string) (Transaction, error) {
+	if !validUUID(id) || !validUUID(userID) {
+		return Transaction{}, ErrNotFound
+	}
 	return scanTransaction(s.pool.QueryRow(ctx, `SELECT `+transactionColumns+`
 		FROM transactions WHERE id = $1::uuid AND user_id = $2::uuid`, id, userID))
 }

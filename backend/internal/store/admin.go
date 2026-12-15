@@ -594,6 +594,9 @@ func (s *Store) UpdateUserProfile(ctx context.Context, userID, fullName, phone s
 
 // GetTransactionAdmin returns a transaction without an owner check.
 func (s *Store) GetTransactionAdmin(ctx context.Context, id string) (Transaction, error) {
+	if !validUUID(id) {
+		return Transaction{}, ErrNotFound
+	}
 	return scanTransaction(s.pool.QueryRow(ctx, `SELECT `+transactionColumns+`
 		FROM transactions WHERE id = $1::uuid`, id))
 }
