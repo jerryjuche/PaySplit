@@ -87,10 +87,13 @@ export function KYCPage() {
   const [hostedUrl, setHostedUrl] = useState('')
   const [retryOpen, setRetryOpen] = useState(false)
   const initialized = useRef(false)
+  const statusRef = useRef<KYCStatus | null>(null)
+  const checkingRef = useRef(false)
 
-  async function load() {
+  async function load(autoCheck = false) {
     try {
       const res = await api.kycStatus()
+      statusRef.current = res
       setStatus(res)
       setHostedUrl(res.hosted_url || '')
       if (res.id_type === 'bvn' || res.id_type === 'nin') setIdType(res.id_type)
@@ -99,6 +102,7 @@ export function KYCPage() {
         initialized.current = true
       }
       if (res.kyc_status === 'approved') await refreshUser()
+      if (autoCheck && res.kyc_status === 'in_progress' && res.hosted_url) void silentRefresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load verification status.')
     } finally {
@@ -107,13 +111,30 @@ export function KYCPage() {
   }
 
   useEffect(() => {
-    void load()
+    void load(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
+    statusRef.current = status
+  }, [status])
+
+  useEffect(() => {
     setPhoneDigits(localPhone(user?.phone ?? ''))
   }, [user?.phone])
+
+  useEffect(() => {
+    function checkOnReturn() {
+      if (document.visibilityState === 'visible') void silentRefresh()
+    }
+    window.addEventListener('focus', checkOnReturn)
+    document.addEventListener('visibilitychange', checkOnReturn)
+    return () => {
+      window.removeEventListener('focus', checkOnReturn)
+      document.removeEventListener('visibilitychange', checkOnReturn)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function goToStep(next: Step) {
     setError('')
@@ -176,12 +197,35 @@ export function KYCPage() {
     }
   }
 
+  async function silentRefresh() {
+    const current = statusRef.current
+    if (!current || checkingRef.current) return
+    if (!current.hosted_url) return
+    if (!['in_progress', 'pending_review', 'pending'].includes(current.kyc_status)) return
+    checkingRef.current = true
+    setRefreshing(true)
+    try {
+      const res = await api.refreshKYC()
+      statusRef.current = res
+      setStatus(res)
+      setHostedUrl(res.hosted_url || '')
+      if (res.id_type === 'bvn' || res.id_type === 'nin') setIdType(res.id_type)
+      if (res.kyc_status === 'approved') await refreshUser()
+    } catch {
+      // Background checks stay quiet. The manual Check button shows errors.
+    } finally {
+      setRefreshing(false)
+      checkingRef.current = false
+    }
+  }
+
   async function checkStatus() {
     setError('')
     setNotice('')
     setRefreshing(true)
     try {
       const res = await api.refreshKYC()
+      statusRef.current = res
       setStatus(res)
       setHostedUrl(res.hosted_url || '')
       if (res.id_type === 'bvn' || res.id_type === 'nin') setIdType(res.id_type)
@@ -539,7 +583,7 @@ export function KYCPage() {
               </div>
               {hostedUrl ? (
                 <div className="kyc-handoff-actions">
-                  <a href={hostedUrl} target="_blank" rel="noreferrer" className="btn btn-primary kyc-open-btn">
+                  <a href={hostedUrl} className="btn btn-primary kyc-open-btn">
                     Open secure verification page
                     <ExternalIcon />
                   </a>
@@ -555,7 +599,8 @@ export function KYCPage() {
                 </div>
               )}
               <p className="kyc-handoff-hint">
-                The secure page opens in a new tab. Finish there, then return here and check your status.
+                The secure page opens in this tab. After verification, you will return here and your result will load
+                automatically.
               </p>
               <button type="button" className="kyc-text-btn" onClick={() => goToStep(2)}>
                 Change identity document
