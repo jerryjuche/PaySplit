@@ -299,9 +299,9 @@ func (s *Store) RecordDojahOutcome(ctx context.Context, widgetRef, idStatus, liv
 	terminalSuccess := eventStatus == "" ||
 		strings.EqualFold(eventStatus, "completed") ||
 		strings.EqualFold(eventStatus, "verified")
-	// Dojah is the liveness check. BVN/NIN is collected separately for the
-	// salary account, so approval needs a passed liveness check only.
-	verified := k.LivenessOK && terminalSuccess && !terminalFailure
+	// FR-04: approval needs both the BVN/NIN identity check and the liveness
+	// check. RecordDojahOutcome never downgrades a check that already passed.
+	verified := k.IDVerified && k.LivenessOK && terminalSuccess && !terminalFailure
 	if verified {
 		if err := s.SetKYCVerified(ctx, k.UserID, "dojah", k.IDType, k.IDLast4, k.ProviderRef); err != nil && !isUniqueErr(err) {
 			return KYCSession{}, false, err

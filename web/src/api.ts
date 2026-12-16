@@ -260,6 +260,12 @@ export const api = {
   refreshKYC() {
     return request<KYCStatus>('/kyc/refresh', { method: 'POST' })
   },
+  verifyKYC(input: { id_type: 'bvn' | 'nin'; id_number: string }) {
+    return request<{ status: string; widget_ref: string; id_check_status: string; liveness_status: string }>(
+      '/kyc/verify',
+      { method: 'POST', body: JSON.stringify(input) },
+    )
+  },
   systemStatus() {
     return fetch('/readyz').then((res) => parseResponse<SystemStatus>(res))
   },

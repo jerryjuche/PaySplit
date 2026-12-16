@@ -12,7 +12,6 @@ import (
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/monnify"
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/core/splitter"
-	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
 
@@ -63,8 +62,7 @@ func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reference, err := a.verifyIdentity(r.Context(), req.IDType, req.IDNumber)
-	if err != nil {
+	if err := a.verifyIdentity(r.Context(), req.IDType, req.IDNumber); err != nil {
 		a.log.Warn("kyc provider failed", "error", err)
 		writeError(w, http.StatusBadGateway, "kyc_failed", "The identity check failed. Check the number and try again.")
 		return
@@ -80,8 +78,10 @@ func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "widget ref", err)
 		return
 	}
+	// Do not store the full BVN or NIN. provider_ref stays empty and only
+	// the last four digits are kept; the session is then used for liveness.
 	session, err := a.db.RecordIDCheckForUser(r.Context(), userIDFrom(r), widgetRef,
-		req.IDType, last4, reference)
+		req.IDType, last4, "")
 	if err != nil {
 		a.fail(w, "save kyc", err)
 		return
@@ -92,25 +92,22 @@ func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
 		"widget_ref":      session.WidgetRef,
 		"id_check_status": session.IDCheckStatus,
 		"liveness_status": session.LivenessStatus,
+		"next_step":       "complete_liveness",
 	})
 }
 
-func (a *API) verifyIdentity(ctx context.Context, idType, number string) (string, error) {
+func (a *API) verifyIdentity(ctx context.Context, idType, number string) error {
 	if a.cfg.KYCProvider == "fake" {
-		// Never keep the full number as a provider reference.
-		return "", nil
+		return nil
 	}
 
-	var (
-		result dojah.Result
-		err    error
-	)
+	var err error
 	if idType == "bvn" {
-		result, err = a.kyc.VerifyBVN(ctx, number)
+		_, err = a.kyc.VerifyBVN(ctx, number)
 	} else {
-		result, err = a.kyc.VerifyNIN(ctx, number)
+		_, err = a.kyc.VerifyNIN(ctx, number)
 	}
-	return result.Reference, err
+	return err
 }
 
 func validateIDNumber(number string) error {
@@ -156,7 +153,7 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user.KYCStatus != store.KYCStatusVerified {
-		writeError(w, http.StatusForbidden, "kyc_required", "Complete the liveness check first.")
+		writeError(w, http.StatusForbidden, "kyc_required", "Complete identity and liveness verification first.")
 		return
 	}
 

@@ -76,19 +76,32 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req kycInitiateRequest
-	if err := decodeJSON(w, r, &req); err != nil {
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	req.IDType = strings.ToLower(strings.TrimSpace(req.IDType))
-	if req.IDType == "" {
-		// The published Dojah flow decides which checks run. id_type is kept
-		// for the session record only and defaults to bvn.
-		req.IDType = "bvn"
-	}
-	if req.IDType != "bvn" && req.IDType != "nin" {
+	if req.IDType != "" && req.IDType != "bvn" && req.IDType != "nin" {
 		writeError(w, http.StatusBadRequest, "bad_id_type", `id_type must be "bvn" or "nin".`)
 		return
+	}
+
+	// FR-04 order: the BVN/NIN identity check must pass before liveness starts.
+	session, err := a.db.LatestKYCSessionByUser(r.Context(), user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusConflict, "identity_check_required", "Complete your BVN or NIN identity check first.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load kyc session", err)
+		return
+	}
+	if !session.IDVerified {
+		writeError(w, http.StatusConflict, "identity_check_required", "Complete your BVN or NIN identity check first.")
+		return
+	}
+	if session.IDType == "" {
+		session.IDType = firstNonEmpty(req.IDType, "bvn")
 	}
 
 	widgetID, err := a.kycWidgetID(req.WidgetID)
@@ -97,23 +110,11 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	widgetRef, err := makeWidgetRef()
-	if err != nil {
-		a.fail(w, "widget ref", err)
-		return
-	}
-
-	session, err := a.db.CreateKYCSession(r.Context(), widgetRef, userIDFrom(r), req.IDType)
-	if err != nil {
-		a.fail(w, "save kyc session", err)
-		return
-	}
-
 	first, last := splitFullName(user.FullName)
 	initiated, err := a.kyc.InitiateVerification(r.Context(), dojah.InitiateRequest{
 		WidgetID:    widgetID,
 		ReferenceID: session.WidgetRef,
-		IDType:      req.IDType,
+		IDType:      session.IDType,
 		FirstName:   first,
 		LastName:    last,
 	})
@@ -207,7 +208,7 @@ func (a *API) kycStatusPayload(ctx context.Context, user store.User) (map[string
 		"provider_reference":    providerRef,
 		"provider_ucode":        providerUcode,
 		"hosted_url":            dojahHostedURL(providerUcode),
-		"next_step":             kycNextStep(user.KYCStatus),
+		"next_step":             kycNextStep(user.KYCStatus, idStatus, liveStatus),
 		"email_verified":        user.EmailVerified,
 		"profile_complete":      strings.TrimSpace(user.Country) != "" && strings.TrimSpace(user.Phone) != "",
 		"country":               user.Country,
@@ -331,21 +332,27 @@ func last4Value(value string) string {
 	return value[len(value)-4:]
 }
 
-func kycNextStep(status string) string {
+func kycNextStep(status, idStatus, liveStatus string) string {
 	switch status {
 	case store.KYCStatusApproved:
 		return "none"
 	case store.KYCStatusPendingReview:
 		return "wait_for_review"
 	case store.KYCStatusActionRequired, store.KYCStatusRejected:
+		if idStatus == "passed" {
+			return "retry_liveness"
+		}
 		return "retry_identity_verification"
 	case store.KYCStatusReverificationRequired:
 		return "reverify_identity"
-	case store.KYCStatusInProgress:
-		return "complete_liveness"
-	default:
-		return "start_identity_verification"
 	}
+	if idStatus != "passed" {
+		return "complete_identity_check"
+	}
+	if liveStatus == "pending_review" {
+		return "wait_for_review"
+	}
+	return "complete_liveness"
 }
 
 // dojahCallback never trusts the body. It only tells the client to wait for

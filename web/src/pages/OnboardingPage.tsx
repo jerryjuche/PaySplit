@@ -71,7 +71,7 @@ export function OnboardingPage() {
         </Step>
         <Step done={kycApproved} index="3" title="Verify identity">
           <span className="muted">
-            {kycApproved ? 'Your face check is approved.' : 'Complete a quick face check.'}
+            {kycApproved ? 'Your identity and face check are approved.' : 'Verify your BVN or NIN and complete a face check.'}
           </span>
           {!kycApproved ? <Link to="/kyc">Open verification →</Link> : null}
         </Step>
@@ -81,7 +81,7 @@ export function OnboardingPage() {
               ? `${va.bank_name} · ${va.account_number}`
               : kycApproved
                 ? 'Add your BVN or NIN to create your dedicated account number.'
-                : 'Available after the face check.'}
+                : 'Available after identity verification.'}
           </span>
           {!va && kycApproved ? <Link to="/kyc">Add BVN or NIN →</Link> : null}
         </Step>
@@ -93,6 +93,10 @@ export function OnboardingPage() {
           action={<StatusBadge status={kyc?.kyc_status ?? currentUser?.kyc_status ?? 'not_started'} />}
         >
           <div className="detail-list">
+            <div>
+              <span className="muted">Identity check</span>
+              <StatusBadge status={kyc?.id_check_status ?? 'not_started'} />
+            </div>
             <div>
               <span className="muted">Face check</span>
               <StatusBadge status={kyc?.liveness_status ?? 'not_started'} />
@@ -149,7 +153,7 @@ export function OnboardingPage() {
             </div>
           ) : (
             <>
-              <p className="muted">Your salary account is created after the face check and BVN or NIN check.</p>
+              <p className="muted">Your salary account is created after your identity and face checks pass.</p>
               <p className="muted small checklist-card-hint">
                 Complete verification first. <Link to="/kyc">Open verification →</Link>
               </p>

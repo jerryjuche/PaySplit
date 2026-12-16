@@ -33,7 +33,7 @@ const nextSteps: Record<string, { title: string; body: string; cta: string; to: 
   },
   verify_identity: {
     title: 'Verify your identity',
-    body: 'Complete your BVN or NIN and face check before receiving salary.',
+    body: 'Complete your BVN or NIN check, then the face check, before receiving salary.',
     cta: 'Start verification',
     to: '/kyc',
   },

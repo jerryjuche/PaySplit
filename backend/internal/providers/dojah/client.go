@@ -289,8 +289,10 @@ func (c *Client) verify(ctx context.Context, path, param, value string) (Result,
 		return Result{}, errors.New("dojah: no identity data in response")
 	}
 
+	// Never return the raw BVN or NIN as a reference. Callers store the last
+	// four digits only and must not persist the full identifier.
 	return Result{
-		Reference: value,
+		Reference: "",
 		FirstName: body.Entity.FirstName,
 		LastName:  body.Entity.LastName,
 		Phone:     body.Entity.Phone,

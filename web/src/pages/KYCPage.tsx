@@ -24,7 +24,7 @@ const RETRY_STATUSES = new Set(['action_required', 'rejected', 'reverification_r
 
 const STEPS: Array<{ step: Step; label: string }> = [
   { step: 1, label: 'Profile Basics' },
-  { step: 2, label: 'Verification Region' },
+  { step: 2, label: 'Identity Check' },
   { step: 3, label: 'Face Check' },
 ]
 
@@ -49,26 +49,27 @@ function cleanPhoneInput(raw: string): string {
 
 function startStep(status: KYCStatus): Step {
   if (!status.profile_complete || !status.country_supported) return 1
-  if (status.kyc_status === 'in_progress' && status.hosted_url) return 3
-  return 2
+  // Identity check must pass before the face check (FR-04).
+  if (status.id_check_status !== 'passed') return 2
+  return 3
 }
 
 function retryCopy(status: string): { title: string; body: string } {
   if (status === 'reverification_required') {
     return {
-      title: 'Please complete the face check again',
-      body: 'We need a fresh liveness check before your salary account can be used. This usually takes about 3 minutes.',
+      title: 'Please complete verification again',
+      body: 'We need a fresh identity and face check before your salary account can be used. This usually takes about 3 minutes.',
     }
   }
   if (status === 'action_required') {
     return {
       title: 'More information needed',
-      body: 'The face check needs another attempt. Find a well-lit place, keep your face in frame, then try again.',
+      body: 'A verification step needs another attempt. Check your details, then try again.',
     }
   }
   return {
     title: 'Verification not approved',
-    body: 'The face check could not be confirmed. Find a well-lit place, then try again.',
+    body: 'We could not confirm your identity. Check your details, then try again.',
   }
 }
 
@@ -90,6 +91,9 @@ export function KYCPage() {
   const [accountIdType, setAccountIdType] = useState<IdType>('bvn')
   const [accountIdNumber, setAccountIdNumber] = useState('')
   const [creatingAccount, setCreatingAccount] = useState(false)
+  const [idType, setIdType] = useState<IdType>('bvn')
+  const [idNumber, setIdNumber] = useState('')
+  const [verifyingId, setVerifyingId] = useState(false)
   const initialized = useRef(false)
   const statusRef = useRef<KYCStatus | null>(null)
   const checkingRef = useRef(false)
@@ -176,11 +180,36 @@ export function KYCPage() {
       await load()
       setStep(2)
       initialized.current = true
-      setNotice('Profile basics saved. Confirm your verification region to continue.')
+      setNotice('Profile basics saved. Next, verify your BVN or NIN.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your profile basics.')
     } finally {
       setSavingProfile(false)
+    }
+  }
+
+  async function verifyIdentity(event: React.FormEvent) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    const label = idType === 'bvn' ? 'BVN' : 'NIN'
+    if (idNumber.length !== 11) {
+      setError(`Enter your 11-digit ${label}.`)
+      return
+    }
+    setVerifyingId(true)
+    try {
+      await api.verifyKYC({ id_type: idType, id_number: idNumber })
+      setIdNumber('')
+      await load()
+      await refreshUser()
+      setStep(3)
+      initialized.current = true
+      setNotice('Identity check passed. Continue to the face check.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not verify your ${label}.`)
+    } finally {
+      setVerifyingId(false)
     }
   }
 
@@ -293,7 +322,10 @@ export function KYCPage() {
     setError('')
     setNotice('')
     setRetryOpen(true)
-    setStep(status?.profile_complete && status?.country_supported ? 2 : 1)
+    setHostedUrl('')
+    if (!status?.profile_complete || !status?.country_supported) setStep(1)
+    else if (status?.id_check_status === 'passed') setStep(3)
+    else setStep(2)
     initialized.current = true
   }
 
@@ -320,7 +352,7 @@ export function KYCPage() {
     <PageHeader
       eyebrow="Identity"
       title="Profile Verification"
-      description="Complete a quick face check, then add your BVN or NIN to create your salary account."
+      description="Confirm your profile, verify your BVN or NIN, complete the face check, then add your BVN or NIN to create your salary account."
       action={<StatusBadge status={status.kyc_status} />}
     />
   )
@@ -331,7 +363,8 @@ export function KYCPage() {
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {status.sandbox_mode && !approved ? (
         <Alert tone="warning">
-          Sandbox mode is active. Complete the face check on the secure verification page.
+          Sandbox mode is active. Use test BVN <strong>{testBvn}</strong> or test NIN <strong>{testNin}</strong> for the
+          identity check, then complete the face check.
         </Alert>
       ) : null}
       {status.sandbox_mode && approved && !va ? (
@@ -362,7 +395,7 @@ export function KYCPage() {
           <div className="kyc-layout">
             <div className="card kyc-wizard">
               <div className="kyc-progress" role="list" aria-label="Verification steps">
-                {['Profile Basics', 'Verification Region', 'Face Check', 'Salary Account'].map((label, index) => {
+                {['Profile Basics', 'Identity Check', 'Face Check', 'Salary Account'].map((label, index) => {
                   const done = index < 3
                   const active = index === 3
                   return (
@@ -385,8 +418,8 @@ export function KYCPage() {
                 <span className="eyebrow">Final step</span>
                 <h2>Create your salary account</h2>
                 <p>
-                  Your face check passed. Add your BVN or NIN so we can open your dedicated salary account and give you
-                  an account number for salary payments.
+                  Your identity and face checks passed. Add your BVN or NIN so we can open your dedicated salary account
+                  and give you an account number for salary payments.
                 </p>
               </div>
               <form className="kyc-form" onSubmit={createSalaryAccount}>
@@ -462,8 +495,8 @@ export function KYCPage() {
                       <CheckIcon size={15} />
                     </span>
                     <div className="grow">
-                      <strong>Face check</strong>
-                      <span className="muted">Liveness</span>
+                      <strong>Identity &amp; face check</strong>
+                      <span className="muted">BVN or NIN and liveness</span>
                     </div>
                     <Badge tone="success">Passed</Badge>
                   </div>
@@ -527,8 +560,8 @@ export function KYCPage() {
               </span>
               <div className="grow">
                 <span className="eyebrow">Step 1</span>
-                <h3>Profile &amp; Face Check</h3>
-                <p className="muted">Liveness confirmed</p>
+                <h3>Identity &amp; Face Check</h3>
+                <p className="muted">Identity and liveness confirmed</p>
               </div>
               <Badge tone="success">Done</Badge>
             </div>
@@ -609,6 +642,9 @@ export function KYCPage() {
           <h2>{copy.title}</h2>
           <p>{copy.body}</p>
           <div className="kyc-result-meta">
+            <div>
+              Identity check <StatusBadge status={status.id_check_status} />
+            </div>
             <div>
               Face check <StatusBadge status={status.liveness_status} />
             </div>
@@ -722,27 +758,58 @@ export function KYCPage() {
             <>
               <div className="kyc-step-head">
                 <span className="eyebrow">Step 2 of 3</span>
-                <h2>Verification Region</h2>
-                <p>Confirm your region before you start the face check.</p>
+                <h2>Identity Check</h2>
+                <p>
+                  Choose BVN or NIN and enter your 11-digit number. We check it with our identity provider before the
+                  face check.
+                </p>
               </div>
-              <div className="kyc-form">
-                <Field label="Verification region">
-                  <div className="kyc-region">
-                    <span className="kyc-region-mark">NG</span>
-                    <div className="grow">
-                      <strong>Nigeria</strong>
-                      <span className="muted">Supported verification region</span>
-                    </div>
-                    <Badge tone="success">Available</Badge>
-                  </div>
+              <form className="kyc-form" onSubmit={verifyIdentity}>
+                <Field label="Identity type" hint="Use the identity number linked to your bank records.">
+                  <Select
+                    id="kyc-id-type"
+                    className="kyc-select"
+                    value={idType}
+                    onChange={(e) => {
+                      setIdType(e.target.value as IdType)
+                      setIdNumber('')
+                      if (error) setError('')
+                    }}
+                  >
+                    <option value="bvn">BVN — Bank Verification Number</option>
+                    <option value="nin">NIN — National Identification Number</option>
+                  </Select>
                 </Field>
+                <Field
+                  label={`${idType === 'bvn' ? 'BVN' : 'NIN'} number`}
+                  hint="We send this to our identity provider only. We store the last 4 digits, not the full number."
+                >
+                  <Input
+                    id="kyc-id-number"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder={idType === 'bvn' ? testBvn : testNin}
+                    value={idNumber}
+                    onChange={(e) => {
+                      setIdNumber(e.target.value.replace(/\D/g, '').slice(0, 11))
+                      if (error) setError('')
+                    }}
+                  />
+                </Field>
+                {status.sandbox_mode ? (
+                  <Alert tone="info">
+                    Sandbox test {idType === 'bvn' ? 'BVN' : 'NIN'}:{' '}
+                    <strong>{idType === 'bvn' ? testBvn : testNin}</strong>
+                  </Alert>
+                ) : null}
                 <div className="kyc-id-note">
-                  <FaceIcon size={19} />
+                  <IdIcon size={19} />
                   <div>
-                    <strong>Next: Face check</strong>
+                    <strong>What happens next</strong>
                     <p>
-                      You will open a secure page and complete a quick liveness check. You do not need your BVN or NIN
-                      for this step.
+                      After the identity check passes, you complete a quick face check on a secure page. Your status
+                      becomes approved only after both checks pass.
                     </p>
                   </div>
                 </div>
@@ -751,16 +818,15 @@ export function KYCPage() {
                     Back
                   </Button>
                   <Button
-                    type="button"
+                    type="submit"
                     className="kyc-primary"
-                    onClick={initiate}
-                    loading={busy}
-                    disabled={!profileReady}
+                    loading={verifyingId}
+                    disabled={idNumber.length !== 11 || !profileReady}
                   >
-                    Continue to Face Check
+                    Verify identity
                   </Button>
                 </div>
-              </div>
+              </form>
             </>
           ) : null}
 
@@ -793,8 +859,8 @@ export function KYCPage() {
                 </div>
               ) : (
                 <div className="kyc-handoff-actions">
-                  <Button type="button" onClick={() => goToStep(2)}>
-                    Start verification session
+                  <Button type="button" className="kyc-primary" onClick={initiate} loading={busy}>
+                    Start face check
                   </Button>
                 </div>
               )}
@@ -803,7 +869,7 @@ export function KYCPage() {
                 automatically.
               </p>
               <button type="button" className="kyc-text-btn" onClick={() => goToStep(2)}>
-                Change verification region
+                Use a different identity number
               </button>
             </div>
           ) : null}
@@ -823,6 +889,16 @@ export function KYCPage() {
                 {profileReady ? <Badge tone="success">Complete</Badge> : <Badge tone="warning">Action needed</Badge>}
               </div>
               <div className="kyc-summary-row">
+                <span className={`kyc-summary-icon ${status.id_check_status === 'passed' ? 'done' : ''}`}>
+                  <IdIcon size={16} />
+                </span>
+                <div className="grow">
+                  <strong>Identity check</strong>
+                  <span className="muted">BVN or NIN</span>
+                </div>
+                <StatusBadge status={status.id_check_status} />
+              </div>
+              <div className="kyc-summary-row">
                 <span className={`kyc-summary-icon ${status.liveness_status === 'passed' ? 'done' : ''}`}>
                   <FaceIcon size={17} />
                 </span>
@@ -840,7 +916,7 @@ export function KYCPage() {
                   <strong>Salary account</strong>
                   <span className="muted">BVN or NIN needed</span>
                 </div>
-                <Badge tone="info">After face check</Badge>
+                <Badge tone="info">After approval</Badge>
               </div>
             </div>
           </Card>
@@ -849,8 +925,9 @@ export function KYCPage() {
             <div>
               <strong>Your data is protected</strong>
               <p>
-                You complete the face check on our secure verification page. Your BVN or NIN is entered here only
-                after approval to create your salary account, and we never store or log the full number.
+                We check your BVN or NIN with our identity provider, then run the face check on a secure page. We store
+                only the last 4 digits of your identity number. After approval, you enter BVN or NIN again to create
+                your salary account, and we never store or log the full number.
               </p>
             </div>
           </div>

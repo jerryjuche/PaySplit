@@ -404,6 +404,20 @@ func TestPaystackSalaryPath(t *testing.T) {
 		t.Fatalf("restore NG profile: %d %v", code, resp)
 	}
 
+	// FR-04 order: liveness cannot start before the BVN/NIN identity check.
+	code, resp = c.do(http.MethodPost, "/v1/kyc/initiate", token, "", map[string]string{"id_type": "bvn"})
+	if code != http.StatusConflict {
+		t.Fatalf("kyc initiate before identity check: %d %v", code, resp)
+	}
+	code, resp = c.do(http.MethodPost, "/v1/kyc/verify", token, "", map[string]string{
+		"id_type": "bvn", "id_number": "22222222222",
+	})
+	if code != http.StatusAccepted {
+		t.Fatalf("kyc verify: %d %v", code, resp)
+	}
+	if got := mustString(t, resp, "id_check_status"); got != "passed" {
+		t.Fatalf("id_check_status = %q", got)
+	}
 	code, resp = c.do(http.MethodPost, "/v1/kyc/initiate", token, "", map[string]string{"id_type": "bvn"})
 	if code != http.StatusCreated {
 		t.Fatalf("kyc initiate: %d %v", code, resp)
