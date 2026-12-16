@@ -23,6 +23,9 @@ type Client struct {
 	secret  string
 	hmacKey string
 	http    *http.Client
+	// AllowLiveTransfers permits outbound transfers with a non-test secret key.
+	// It stays false unless explicitly enabled in config.
+	AllowLiveTransfers bool
 }
 
 // New builds a client. baseURL must not end in /v1; paths add it.
@@ -384,6 +387,9 @@ type Transfer struct {
 
 // CreateTransfer sends money out. The reference is the idempotency key.
 func (c *Client) CreateTransfer(ctx context.Context, in TransferInput) (Transfer, error) {
+	if !c.TestMode() && !c.AllowLiveTransfers {
+		return Transfer{}, errors.New("paystack: refusing live transfer: set PAYSTACK_ALLOW_LIVE_TRANSFERS=true to allow it")
+	}
 	payload := map[string]any{
 		"source":    "balance",
 		"reference": in.Reference,

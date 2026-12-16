@@ -324,7 +324,18 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
     post:
       tags: [Account]
-      summary: Create the salary account (Monnify reserved account or Paystack DVA). KYC must be verified.
+      summary: Create the salary account (Monnify reserved account or Paystack DVA). KYC must be verified. Monnify needs a BVN or NIN in the body.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id_type: {type: string, enum: [bvn, nin], default: bvn}
+                id_number: {type: string, pattern: "^[0-9]{11}$"}
+                bvn: {type: string, pattern: "^[0-9]{11}$", description: Shortcut for id_type=bvn. Never stored or logged.}
+                nin: {type: string, pattern: "^[0-9]{11}$", description: Shortcut for id_type=nin. Never stored or logged.}
       responses:
         "201":
           description: Created
@@ -517,7 +528,7 @@ paths:
     post:
       tags: [Webhooks]
       security: []
-      summary: Monnify events. The monnify-signature header is verified with HMAC-SHA512.
+      summary: Monnify events. The monnify-signature header is verified with HMAC-SHA512 in production; sandbox events may be unsigned.
       parameters:
         - name: monnify-signature
           in: header

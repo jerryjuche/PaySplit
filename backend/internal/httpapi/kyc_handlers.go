@@ -81,6 +81,11 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.IDType = strings.ToLower(strings.TrimSpace(req.IDType))
+	if req.IDType == "" {
+		// The published Dojah flow decides which checks run. id_type is kept
+		// for the session record only and defaults to bvn.
+		req.IDType = "bvn"
+	}
 	if req.IDType != "bvn" && req.IDType != "nin" {
 		writeError(w, http.StatusBadRequest, "bad_id_type", `id_type must be "bvn" or "nin".`)
 		return
@@ -568,15 +573,20 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // provisionSalaryAccount creates the virtual account after KYC passes.
+// Monnify needs the customer's BVN or NIN, so that account is created only
+// after the user submits it on POST /v1/virtual-account.
 func (a *API) provisionSalaryAccount(ctx context.Context, user store.User) {
 	if a.cfg.ValidateForMoney() != nil {
+		return
+	}
+	if a.cfg.DVAProvider == "monnify" {
 		return
 	}
 	if _, err := a.db.VirtualAccountByUser(ctx, user.ID); err == nil {
 		return
 	}
 
-	if _, err := a.ensureVirtualAccount(ctx, user); err != nil {
+	if _, err := a.ensureVirtualAccount(ctx, user, "", ""); err != nil {
 		a.log.Warn("provision salary account", "user", user.ID, "error", err)
 	}
 }

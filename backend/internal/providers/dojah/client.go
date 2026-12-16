@@ -96,13 +96,9 @@ func (c *Client) InitiateVerification(ctx context.Context, in InitiateRequest) (
 		return InitiateResponse{}, errors.New("dojah: widget_id is required")
 	}
 
+	// Omit "type" so the published EasyOnboard flow runs as configured in
+	// the Dojah dashboard (for example, liveness only without BVN/NIN).
 	payload := map[string]any{"widget_id": strings.TrimSpace(in.WidgetID)}
-	switch strings.ToLower(strings.TrimSpace(in.IDType)) {
-	case "bvn":
-		payload["type"] = "bvn_with_selfie"
-	case "nin":
-		payload["type"] = "nin_with_selfie"
-	}
 	if ref := strings.TrimSpace(in.ReferenceID); ref != "" {
 		payload["reference_id"] = ref
 	}

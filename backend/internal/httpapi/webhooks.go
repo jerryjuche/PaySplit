@@ -144,15 +144,22 @@ func (a *API) monnifyWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secret := a.cfg.Monnify.SecretKey
-	if secret == "" {
-		if a.cfg.IsProduction() {
+	signature := r.Header.Get("monnify-signature")
+	if a.cfg.IsProduction() {
+		if secret == "" {
 			writeError(w, http.StatusServiceUnavailable, "webhook_unconfigured", "The Monnify secret key is not set.")
 			return
 		}
-	} else if !monnify.VerifyWebhookSignature(secret, string(body), r.Header.Get("monnify-signature")) {
+		if !monnify.VerifyWebhookSignature(secret, string(body), signature) {
+			writeError(w, http.StatusUnauthorized, "bad_signature", "Signature check failed.")
+			return
+		}
+	} else if signature != "" && secret != "" && !monnify.VerifyWebhookSignature(secret, string(body), signature) {
 		writeError(w, http.StatusUnauthorized, "bad_signature", "Signature check failed.")
 		return
 	}
+	// Monnify sends no signature header in sandbox. Source safety still comes
+	// from VerifyTransaction before any money is credited.
 
 	var event monnifyEvent
 	if err := json.Unmarshal(body, &event); err != nil {

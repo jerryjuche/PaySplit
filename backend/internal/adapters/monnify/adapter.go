@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha512"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -83,8 +84,18 @@ type envelope struct {
 	ResponseBody      json.RawMessage `json:"responseBody"`
 }
 
-// do makes an HTTP request and decodes the response envelope.
+// do makes an HTTP request with a bearer token and decodes the response envelope.
 func (c *Client) do(ctx context.Context, method, path, token string, in any, out any) error {
+	auth := ""
+	if token != "" {
+		auth = "Bearer " + token
+	}
+	return c.doWithAuth(ctx, method, path, auth, in, out)
+}
+
+// doWithAuth makes an HTTP request with a raw Authorization header and decodes
+// the response envelope.
+func (c *Client) doWithAuth(ctx context.Context, method, path, auth string, in any, out any) error {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
@@ -100,8 +111,8 @@ func (c *Client) do(ctx context.Context, method, path, token string, in any, out
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
 	}
 
 	res, err := c.http.Do(req)
@@ -176,15 +187,13 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 		return c.token, nil
 	}
 
-	payload := map[string]string{
-		"apiKey":    c.apiKey,
-		"secretKey": c.secretKey,
-	}
+	// Monnify login uses Basic auth (apiKey:secretKey) with no request body.
+	basic := base64.StdEncoding.EncodeToString([]byte(c.apiKey + ":" + c.secretKey))
 	var out struct {
 		AccessToken string `json:"accessToken"`
 		ExpiresIn   int64  `json:"expiresIn"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/api/v1/auth/login", "", payload, &out); err != nil {
+	if err := c.doWithAuth(ctx, http.MethodPost, "/api/v1/auth/login", "Basic "+basic, nil, &out); err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(out.AccessToken) == "" {
@@ -207,6 +216,7 @@ type CreateReservedAccountInput struct {
 	CustomerEmail    string
 	CustomerName     string
 	BVN              string
+	NIN              string
 }
 
 // ReservedAccount is the Monnify result for a reserved account.
@@ -236,8 +246,11 @@ func (c *Client) CreateReservedAccount(ctx context.Context, in CreateReservedAcc
 		"customerName":         in.CustomerName,
 		"getAllAvailableBanks": true,
 	}
-	if in.BVN != "" {
-		payload["bvn"] = in.BVN
+	if strings.TrimSpace(in.BVN) != "" {
+		payload["bvn"] = strings.TrimSpace(in.BVN)
+	}
+	if strings.TrimSpace(in.NIN) != "" {
+		payload["nin"] = strings.TrimSpace(in.NIN)
 	}
 
 	var out struct {
@@ -252,7 +265,7 @@ func (c *Client) CreateReservedAccount(ctx context.Context, in CreateReservedAcc
 			AccountNumber string `json:"accountNumber"`
 		} `json:"accounts"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/api/v1/bank-transfer/reserved-accounts", token, payload, &out); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/api/v2/bank-transfer/reserved-accounts", token, payload, &out); err != nil {
 		return ReservedAccount{}, err
 	}
 
@@ -325,6 +338,7 @@ func (c *Client) VerifyTransaction(ctx context.Context, reference string) (Verif
 		Amount               Amount `json:"amount"`
 		TotalPayable         Amount `json:"totalPayable"`
 		Currency             string `json:"currency"`
+		CurrencyCode         string `json:"currencyCode"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/v2/transactions/"+url.PathEscape(reference), token, nil, &out); err != nil {
 		return VerifyTransactionResult{}, err
@@ -339,10 +353,14 @@ func (c *Client) VerifyTransaction(ctx context.Context, reference string) (Verif
 		return VerifyTransactionResult{}, err
 	}
 
+	currency := strings.TrimSpace(out.Currency)
+	if currency == "" {
+		currency = strings.TrimSpace(out.CurrencyCode)
+	}
 	return VerifyTransactionResult{
 		Status:     strings.TrimSpace(out.PaymentStatus),
 		AmountKobo: amountKobo,
-		Currency:   strings.TrimSpace(out.Currency),
+		Currency:   currency,
 		Reference:  strings.TrimSpace(out.TransactionReference),
 		PaymentRef: strings.TrimSpace(out.PaymentReference),
 	}, nil

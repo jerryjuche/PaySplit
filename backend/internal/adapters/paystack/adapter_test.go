@@ -217,6 +217,16 @@ func TestResolveAccountUsesTestTransferFixture(t *testing.T) {
 	}
 }
 
+func TestCreateTransferRefusesLiveKey(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("live transfer must not call provider")
+	})
+	c.secret = "sk_live_secret"
+	if _, err := c.CreateTransfer(context.Background(), TransferInput{Reference: "r1", AmountKobo: 100, RecipientCode: "RCP_1"}); err == nil {
+		t.Fatal("expected live transfer refusal")
+	}
+}
+
 func TestVerifyWebhookSignatureValid(t *testing.T) {
 	secret := "sk_test_test_secret"
 	body := `{"event":"charge.success","data":{"reference":"abc-123","amount":50000}}`

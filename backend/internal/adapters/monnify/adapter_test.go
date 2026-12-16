@@ -6,6 +6,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -81,19 +82,16 @@ func TestClientReservedAccountAndVerify(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/auth/login":
 			logins.Add(1)
-			if r.Header.Get("Authorization") != "" {
-				t.Errorf("login must not send Authorization")
+			// api-key:secret-key base64 = YXBpLWtleTpzZWNyZXQta2V5
+			if r.Header.Get("Authorization") != "Basic YXBpLWtleTpzZWNyZXQta2V5" {
+				t.Errorf("login auth header = %q", r.Header.Get("Authorization"))
 			}
-			var in struct {
-				APIKey    string `json:"apiKey"`
-				SecretKey string `json:"secretKey"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&in)
-			if in.APIKey != "api-key" || in.SecretKey != "secret-key" {
-				t.Errorf("login payload = %+v", in)
+			body, _ := io.ReadAll(r.Body)
+			if len(strings.TrimSpace(string(body))) != 0 {
+				t.Errorf("login body must be empty, got %q", string(body))
 			}
 			ok(map[string]any{"accessToken": "token-123", "expiresIn": 3600})
-		case "/api/v1/bank-transfer/reserved-accounts":
+		case "/api/v2/bank-transfer/reserved-accounts":
 			reserved.Add(1)
 			if r.Header.Get("Authorization") != "Bearer token-123" {
 				t.Errorf("auth header = %q", r.Header.Get("Authorization"))
@@ -105,6 +103,9 @@ func TestClientReservedAccountAndVerify(t *testing.T) {
 			}
 			if in["getAllAvailableBanks"] != true || in["currencyCode"] != "NGN" {
 				t.Errorf("reserved payload = %+v", in)
+			}
+			if in["bvn"] != "22222222226" {
+				t.Errorf("reserved payload bvn = %v", in["bvn"])
 			}
 			ok(map[string]any{
 				"accountReference":     "ps-user-1",
@@ -124,7 +125,7 @@ func TestClientReservedAccountAndVerify(t *testing.T) {
 				"paymentReference":     "PAY-1",
 				"paymentStatus":        "PAID",
 				"amount":               "2500.75",
-				"currency":             "NGN",
+				"currencyCode":         "NGN",
 			})
 		default:
 			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
@@ -142,6 +143,7 @@ func TestClientReservedAccountAndVerify(t *testing.T) {
 		AccountName:      "Ada Lovelace",
 		CustomerEmail:    "ada@example.com",
 		CustomerName:     "Ada Lovelace",
+		BVN:              "22222222226",
 	})
 	if err != nil {
 		t.Fatalf("CreateReservedAccount: %v", err)

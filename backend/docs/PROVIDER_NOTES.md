@@ -56,10 +56,11 @@ After configuring the webhook URL in the Paystack dashboard, trigger a test tran
 - Credentials: `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY`, `MONNIFY_CONTRACT_CODE`.
 - Provider selection: `DVA_PROVIDER=monnify`. When unset, Monnify is selected automatically if all three credentials are present; otherwise Paystack.
 - Auth: `POST /api/v1/auth/login` with `{"apiKey": ..., "secretKey": ...}` returns `responseBody.accessToken`. The client caches the token and sends `Authorization: Bearer <token>` on API calls.
-- Reserved account (DVA): `POST /api/v1/bank-transfer/reserved-accounts` with `accountReference`, `accountName`, `currencyCode: "NGN"`, `contractCode`, `customerEmail`, `customerName`, `getAllAvailableBanks: true`. The returned `accounts` array supplies `accountNumber` and `bankName`; `reservationReference` is the Monnify reservation ID.
+- Login: `POST /api/v1/auth/login` with `Authorization: Basic base64(apiKey:secretKey)` and no body.
+- Reserved account (DVA): `POST /api/v2/bank-transfer/reserved-accounts` with `accountReference`, `accountName`, `currencyCode: "NGN"`, `contractCode`, `customerEmail`, `customerName`, `bvn` (or `nin`), `getAllAvailableBanks: true`. The returned `accounts` array supplies `accountNumber` and `bankName`; `reservationReference` is the Monnify reservation ID.
 - Idempotency: `accountReference` is `ps-<user-id>`. Monnify returns the existing account when the same reference is sent again.
 - Webhook URL to configure in the Monnify dashboard: `https://<your-service>.onrender.com/v1/webhooks/monnify`.
-- Webhook signature: `monnify-signature` header is lowercase hex HMAC-SHA512 of the raw body using `MONNIFY_SECRET_KEY`. There is no timestamp header; replay protection relies on the unique `transactionReference`.
+- Webhook signature: `monnify-signature` header is lowercase hex HMAC-SHA512 of the raw body using `MONNIFY_SECRET_KEY`. Monnify sends this header in production only, so sandbox calls without it are accepted when `APP_ENV` is not production. The transaction is always verified with Monnify before credit. There is no timestamp header; replay protection relies on the unique `transactionReference`.
 - Events acted on: `SUCCESSFUL_TRANSACTION`. Others are logged and ignored.
 - Verification: the webhook body is never trusted alone. The handler calls `GET /api/v2/transactions/{transactionReference}` and requires `paymentStatus` `PAID` (or `OVERPAID`) and currency `NGN` before splitting.
 - Amounts: Monnify sends decimal naira strings (for example `"2500.75"`). They are converted to `int64` kobo with `ParseAmountKobo`; no floats.

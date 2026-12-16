@@ -39,11 +39,12 @@ type Dojah struct {
 }
 
 type Paystack struct {
-	SecretKey     string
-	PublicKey     string
-	BaseURL       string
-	PreferredBank string
-	WebhookSecret string
+	SecretKey          string
+	PublicKey          string
+	BaseURL            string
+	PreferredBank      string
+	WebhookSecret      string
+	AllowLiveTransfers bool
 }
 
 type Monnify struct {
@@ -89,11 +90,12 @@ func Load() (Config, error) {
 			WebhookSecret: os.Getenv("DOJAH_WEBHOOK_SECRET"),
 		},
 		Paystack: Paystack{
-			SecretKey:     os.Getenv("PAYSTACK_SECRET_KEY"),
-			PublicKey:     os.Getenv("PAYSTACK_PUBLIC_KEY"),
-			BaseURL:       strings.TrimRight(env("PAYSTACK_BASE_URL", "https://api.paystack.co"), "/"),
-			PreferredBank: strings.TrimSpace(os.Getenv("PAYSTACK_PREFERRED_BANK")),
-			WebhookSecret: os.Getenv("PAYSTACK_WEBHOOK_SECRET"),
+			SecretKey:          os.Getenv("PAYSTACK_SECRET_KEY"),
+			PublicKey:          os.Getenv("PAYSTACK_PUBLIC_KEY"),
+			BaseURL:            strings.TrimRight(env("PAYSTACK_BASE_URL", "https://api.paystack.co"), "/"),
+			PreferredBank:      strings.TrimSpace(os.Getenv("PAYSTACK_PREFERRED_BANK")),
+			WebhookSecret:      os.Getenv("PAYSTACK_WEBHOOK_SECRET"),
+			AllowLiveTransfers: envBool("PAYSTACK_ALLOW_LIVE_TRANSFERS", false),
 		},
 		Monnify: Monnify{
 			APIKey:       os.Getenv("MONNIFY_API_KEY"),

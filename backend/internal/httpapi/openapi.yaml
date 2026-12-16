@@ -322,7 +322,7 @@ paths:
   /v1/kyc/verify:
     post:
       tags: [KYC]
-      summary: Check a BVN or NIN. Liveness is still required before approval.
+      summary: Legacy ID check. Not used when Dojah runs liveness only.
       requestBody:
         required: true
         content:
@@ -366,7 +366,18 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
     post:
       tags: [Account]
-      summary: Create the salary account (Monnify reserved account or Paystack DVA). KYC must be verified.
+      summary: Create the salary account (Monnify reserved account or Paystack DVA). KYC must be verified. Monnify needs a BVN or NIN in the body.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id_type: {type: string, enum: [bvn, nin], default: bvn}
+                id_number: {type: string, pattern: "^[0-9]{11}$"}
+                bvn: {type: string, pattern: "^[0-9]{11}$", description: Shortcut for id_type=bvn. Never stored or logged.}
+                nin: {type: string, pattern: "^[0-9]{11}$", description: Shortcut for id_type=nin. Never stored or logged.}
       responses:
         "201":
           description: Created
@@ -376,6 +387,7 @@ paths:
                 type: object
                 properties:
                   virtual_account: {$ref: "#/components/schemas/VirtualAccount"}
+        "400": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "502": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
@@ -673,7 +685,7 @@ paths:
     post:
       tags: [Webhooks]
       security: []
-      summary: Monnify events. The monnify-signature header is verified with HMAC-SHA512.
+      summary: Monnify events. The monnify-signature header is verified with HMAC-SHA512 in production; sandbox events may be unsigned.
       parameters:
         - name: monnify-signature
           in: header
@@ -715,16 +727,15 @@ paths:
   /v1/kyc/initiate:
     post:
       tags: [KYC]
-      summary: Start a hosted Dojah EasyOnboard session and return widget config.
+      summary: Start a hosted Dojah EasyOnboard session and return widget config. The published Dojah flow decides which checks run (liveness only works).
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [id_type]
               properties:
-                id_type: {type: string, enum: [bvn, nin]}
+                id_type: {type: string, enum: [bvn, nin], default: bvn, description: Session label only; Dojah runs the published flow.}
                 widget_id:
                   type: string
                   description: Development-only widget override. Ignored unless SANDBOX_TOOLS_ENABLED=true.

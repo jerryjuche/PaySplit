@@ -97,7 +97,8 @@ func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) verifyIdentity(ctx context.Context, idType, number string) (string, error) {
 	if a.cfg.KYCProvider == "fake" {
-		return number, nil
+		// Never keep the full number as a provider reference.
+		return "", nil
 	}
 
 	var (
@@ -139,6 +140,13 @@ func (a *API) getVirtualAccount(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"virtual_account": va})
 }
 
+type virtualAccountRequest struct {
+	IDType   string `json:"id_type"`
+	IDNumber string `json:"id_number"`
+	BVN      string `json:"bvn"`
+	NIN      string `json:"nin"`
+}
+
 func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r)
 
@@ -148,7 +156,7 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user.KYCStatus != store.KYCStatusVerified {
-		writeError(w, http.StatusForbidden, "kyc_required", "Verify your BVN or NIN first.")
+		writeError(w, http.StatusForbidden, "kyc_required", "Complete the liveness check first.")
 		return
 	}
 
@@ -166,7 +174,38 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	va, err := a.ensureVirtualAccount(r.Context(), user)
+	var req virtualAccountRequest
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	idType := strings.ToLower(strings.TrimSpace(req.IDType))
+	idNumber := strings.TrimSpace(req.IDNumber)
+	switch {
+	case idNumber == "" && strings.TrimSpace(req.BVN) != "":
+		idType, idNumber = "bvn", strings.TrimSpace(req.BVN)
+	case idNumber == "" && strings.TrimSpace(req.NIN) != "":
+		idType, idNumber = "nin", strings.TrimSpace(req.NIN)
+	}
+	if a.cfg.DVAProvider == "monnify" {
+		if idNumber == "" {
+			writeError(w, http.StatusBadRequest, "id_required", "Enter your BVN or NIN to create your salary account.")
+			return
+		}
+		if idType == "" {
+			idType = "bvn"
+		}
+		if idType != "bvn" && idType != "nin" {
+			writeError(w, http.StatusBadRequest, "bad_id_type", `id_type must be "bvn" or "nin".`)
+			return
+		}
+		if err := validateIDNumber(idNumber); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_id_number", err.Error())
+			return
+		}
+	}
+
+	va, err := a.ensureVirtualAccount(r.Context(), user, idType, idNumber)
 	if err != nil {
 		a.log.Warn("create virtual account", "error", err)
 		writeSalaryAccountProvisionError(w, err)
@@ -178,7 +217,7 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 
 // ensureVirtualAccount returns the user's active salary account,
 // provisioning one with the configured DVA provider when needed.
-func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.VirtualAccount, error) {
+func (a *API) ensureVirtualAccount(ctx context.Context, user store.User, idType, idNumber string) (store.VirtualAccount, error) {
 	if va, err := a.db.VirtualAccountByUser(ctx, user.ID); err == nil {
 		return va, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -188,7 +227,7 @@ func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.
 		return store.VirtualAccount{}, err
 	}
 	if a.cfg.DVAProvider == "monnify" {
-		return a.ensureMonnifyAccount(ctx, user)
+		return a.ensureMonnifyAccount(ctx, user, idType, idNumber)
 	}
 	return a.ensurePaystackAccount(ctx, user)
 }
@@ -246,18 +285,28 @@ func (a *API) ensurePaystackAccount(ctx context.Context, user store.User) (store
 // reference is derived from the user ID so retries return the same account.
 // The reference is stored as provider_ref because Monnify webhooks echo it as
 // eventData.product.reference.
-func (a *API) ensureMonnifyAccount(ctx context.Context, user store.User) (store.VirtualAccount, error) {
+func (a *API) ensureMonnifyAccount(ctx context.Context, user store.User, idType, idNumber string) (store.VirtualAccount, error) {
 	if a.monnify == nil || !a.monnify.Configured() {
 		return store.VirtualAccount{}, errors.New("monnify is not configured")
 	}
+	idNumber = strings.TrimSpace(idNumber)
+	if idNumber == "" {
+		return store.VirtualAccount{}, errors.New("monnify needs a BVN or NIN")
+	}
 
 	accountRef := "ps-" + user.ID
-	created, err := a.monnify.CreateReservedAccount(ctx, monnify.CreateReservedAccountInput{
+	input := monnify.CreateReservedAccountInput{
 		AccountReference: accountRef,
 		AccountName:      user.FullName,
 		CustomerEmail:    user.Email,
 		CustomerName:     user.FullName,
-	})
+	}
+	if strings.EqualFold(strings.TrimSpace(idType), "nin") {
+		input.NIN = idNumber
+	} else {
+		input.BVN = idNumber
+	}
+	created, err := a.monnify.CreateReservedAccount(ctx, input)
 	if err != nil {
 		return store.VirtualAccount{}, fmt.Errorf("create reserved account: %w", err)
 	}

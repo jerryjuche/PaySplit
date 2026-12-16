@@ -51,6 +51,7 @@ func main() {
 	}
 
 	ps := paystack.New(cfg.Paystack.BaseURL, cfg.Paystack.SecretKey, cfg.Paystack.PublicKey)
+	ps.AllowLiveTransfers = cfg.Paystack.AllowLiveTransfers
 	mn := monnify.New(cfg.Monnify.BaseURL, cfg.Monnify.APIKey, cfg.Monnify.SecretKey, cfg.Monnify.ContractCode)
 
 	var verifier httpapi.Verifier = dojah.New(cfg.Dojah.BaseURL, cfg.Dojah.AppID, cfg.Dojah.SecretKey)
