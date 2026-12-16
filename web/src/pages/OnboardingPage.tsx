@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { m } from 'motion/react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { fadeUp, stagger } from '../motion'
 import type { KYCStatus, User, VirtualAccount } from '../types'
 import {
   Alert,
@@ -105,7 +107,8 @@ export function OnboardingPage() {
   const profileComplete = Boolean(
     currentUser?.first_name && currentUser?.last_name && currentUser?.phone && currentUser?.country,
   )
-  const kycApproved = (kyc?.kyc_status ?? currentUser?.kyc_status) === 'approved'
+  const kycStatus = kyc?.kyc_status ?? currentUser?.kyc_status ?? ''
+  const kycApproved = kycStatus === 'verified' || kycStatus === 'approved'
 
   return (
     <>
@@ -117,7 +120,7 @@ export function OnboardingPage() {
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
-      <div className="checklist">
+      <m.div className="checklist" variants={stagger} initial="hidden" animate="show">
         <Step done={Boolean(currentUser?.email_verified)} index="1" title="Verify email">
           <span className="muted">
             {currentUser?.email_verified
@@ -140,7 +143,7 @@ export function OnboardingPage() {
             {va ? `${va.bank_name} · ${va.account_number}` : 'Create your dedicated account number.'}
           </span>
         </Step>
-      </div>
+      </m.div>
 
       <div className="grid two">
         <Card title="Your details">
@@ -255,12 +258,12 @@ function Step({
   children: React.ReactNode
 }) {
   return (
-    <div className={`checklist-item ${done ? 'done' : ''}`}>
+    <m.div variants={fadeUp} className={`checklist-item ${done ? 'done' : ''}`}>
       <div className="check-circle">{done ? '✓' : index}</div>
       <div className="grow">
         <strong>{title}</strong>
         {children}
       </div>
-    </div>
+    </m.div>
   )
 }

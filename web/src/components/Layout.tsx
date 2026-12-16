@@ -63,7 +63,13 @@ export function Layout() {
             <div className="avatar">{initials}</div>
             <div className="sidebar-user-text">
               <strong>{user?.full_name || user?.email}</strong>
-              <span>{isAdmin ? 'Administrator' : user?.kyc_status === 'approved' ? 'Verified account' : 'Test account'}</span>
+              <span>
+                {isAdmin
+                  ? 'Administrator'
+                  : user?.kyc_status === 'verified' || user?.kyc_status === 'approved'
+                    ? 'Verified account'
+                    : 'Test account'}
+              </span>
             </div>
           </div>
           <Button variant="ghost" className="logout-btn" onClick={signOut}>

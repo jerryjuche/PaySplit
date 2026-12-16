@@ -15,6 +15,7 @@ import { RulesPage } from './pages/RulesPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { WalletsPage } from './pages/WalletsPage'
+import { WelcomePage } from './pages/WelcomePage'
 import { Loading } from './ui'
 
 function HomeRedirect() {
@@ -60,7 +61,17 @@ export default function App() {
               </GuestOnly>
             }
           />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/verify" element={<VerifyEmailPage />} />
+          <Route
+            path="/welcome"
+            element={
+              <RequireAuth>
+                <WelcomePage />
+              </RequireAuth>
+            }
+          />
           <Route
             element={
               <RequireAuth>

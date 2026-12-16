@@ -89,8 +89,9 @@ export function KYCPage() {
     )
   }
 
-  const approved = status.kyc_status === 'approved'
-  const inProgress = status.kyc_status === 'in_progress' || status.kyc_status === 'pending_review'
+  const approved = status.kyc_status === 'verified' || status.kyc_status === 'approved'
+  const inProgress =
+    status.kyc_status === 'in_progress' || status.kyc_status === 'pending_review' || status.kyc_status === 'pending'
   const testBvn = status.sandbox_test_ids?.bvn ?? '22222222222'
   const testNin = status.sandbox_test_ids?.nin ?? '70123456789'
   const sandboxFailure =

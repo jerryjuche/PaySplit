@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { m } from 'motion/react'
 import { ApiError } from '../api'
 import { useAuth } from '../auth'
-import { Alert, Button, ErrorText, Field, Input } from '../ui'
+import { AuthBlock, AuthFrame } from '../components/AuthFrame'
+import { PasswordInput } from '../components/PasswordInput'
 
 export function LoginPage() {
   const { login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const emailRef = useRef<HTMLInputElement>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [admin, setAdmin] = useState(false)
@@ -22,6 +25,15 @@ export function LoginPage() {
     setAdmin(nextAdmin)
     setError('')
     setAdminDenied(false)
+  }
+
+  function switchAccount() {
+    setEmail('')
+    setPassword('')
+    setError('')
+    setAdminDenied(false)
+    setAdmin(false)
+    emailRef.current?.focus()
   }
 
   async function submit(event: React.FormEvent) {
@@ -41,90 +53,116 @@ export function LoginPage() {
   }
 
   return (
-    <div className="auth-shell">
-      <div className="auth-visual">
-        <div className="auth-brand">
-          <div className="brand-mark large">P</div>
-          <strong>PaySplit</strong>
-        </div>
-        <div className="auth-copy">
-          <div className="eyebrow light">Salary, on autopilot</div>
-          <h1>Every payday, everything in its place.</h1>
-          <p>
-            Receive your salary, split it across savings, bills and family transfers, and keep a clean record of
-            every movement.
-          </p>
-        </div>
-        <div className="auth-points">
-          <span>✓ Salary account</span>
-          <span>✓ Fixed or percentage splits</span>
-          <span>✓ Sandbox pay-ins</span>
-        </div>
-        <div className="auth-footnote">Test environment. No real money moves.</div>
-      </div>
+    <AuthFrame
+      topRight={
+        <span className="p-top-text">
+          Don&apos;t have an account?{' '}
+          <Link to="/register" className="p-link">
+            Sign Up
+          </Link>
+        </span>
+      }
+    >
+      <AuthBlock className="p-heading">
+        {admin ? <span className="p-mode-pill">Admin sign in</span> : null}
+        <h1 className="p-title">Welcome back!</h1>
+        <p className="p-sub">Enter your details, to log in to your account</p>
+      </AuthBlock>
 
-      <div className="auth-panel">
-        <div className="auth-card">
-          <div className="auth-tabs">
-            <button type="button" className={!admin ? 'active' : ''} onClick={() => switchMode(false)}>
-              Customer
-            </button>
-            <button type="button" className={admin ? 'active' : ''} onClick={() => switchMode(true)}>
-              Admin
-            </button>
+      {notice ? (
+        <AuthBlock>
+          <div className="p-notice">{notice}</div>
+        </AuthBlock>
+      ) : null}
+      {error ? (
+        <AuthBlock>
+          <div className="p-error" role="alert">
+            {error}
+            {adminDenied ? (
+              <>
+                {' '}
+                <button type="button" className="p-link p-link-button" onClick={() => switchMode(false)}>
+                  Use the customer sign in.
+                </button>
+              </>
+            ) : null}
           </div>
+        </AuthBlock>
+      ) : null}
 
-          <h2>{admin ? 'Admin sign in' : 'Welcome back'}</h2>
-          <p className="muted">
-            {admin ? 'Oversee customers, pay-ins and split runs.' : 'Sign in to manage your salary and splits.'}
-          </p>
+      <form onSubmit={submit} className="p-form">
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="login-email">
+            Email
+          </label>
+          <input
+            id="login-email"
+            ref={emailRef}
+            className="p-input"
+            type="email"
+            autoComplete="email"
+            placeholder="Enter your email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </AuthBlock>
 
-          {notice ? <Alert tone="success">{notice}</Alert> : null}
-          {error ? <Alert tone="danger">{error}</Alert> : null}
-          {adminDenied ? (
-            <p className="auth-switch">
-              <button type="button" className="text-link" onClick={() => switchMode(false)}>
-                Sign in on the Customer tab instead
-              </button>
-            </p>
-          ) : null}
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="login-password">
+            Password
+          </label>
+          <PasswordInput
+            id="login-password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="current-password"
+          />
+        </AuthBlock>
 
-          <form onSubmit={submit} className="stack">
-            <Field label="Email address">
-              <Input
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </Field>
-            <Field label="Password">
-              <Input
-                type="password"
-                autoComplete="current-password"
-                placeholder="At least 8 characters"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </Field>
-            <ErrorText />
-            <Button type="submit" loading={busy} className="btn-block">
-              {busy ? 'Signing in…' : admin ? 'Enter admin console' : 'Sign in'}
-            </Button>
-          </form>
+        <AuthBlock className="p-forgot-row">
+          <Link to="/forgot-password" className="p-link p-link-small">
+            Forgot password
+          </Link>
+        </AuthBlock>
 
-          {!admin ? (
-            <p className="auth-switch">
-              New to PaySplit? <Link to="/register">Create an account</Link>
-            </p>
-          ) : (
-            <p className="auth-switch muted">Admin accounts are provisioned by the PaySplit team.</p>
-          )}
-        </div>
-      </div>
-    </div>
+        <AuthBlock>
+          <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
+            {busy ? 'Logging in…' : 'Login'}
+          </m.button>
+        </AuthBlock>
+      </form>
+
+      <AuthBlock className="p-scan-wrap">
+        <button
+          type="button"
+          className="p-scan"
+          aria-label="Focus email to sign in"
+          title="Sign in"
+          onClick={() => emailRef.current?.focus()}
+        >
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+            <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+            <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M12 8.8V7.4" />
+          </svg>
+        </button>
+      </AuthBlock>
+
+      <AuthBlock className="p-bottom">
+        <p className="p-bottom-text">
+          Not Progress?{' '}
+          <button type="button" className="p-link p-link-button" onClick={switchAccount}>
+            Switch Account
+          </button>
+        </p>
+        <button type="button" className="p-admin-link" onClick={() => switchMode(!admin)}>
+          {admin ? 'Customer sign in' : 'Admin sign in'}
+        </button>
+      </AuthBlock>
+    </AuthFrame>
   )
 }

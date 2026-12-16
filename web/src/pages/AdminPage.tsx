@@ -198,10 +198,10 @@ export function AdminPage() {
                   }}
                 >
                   <option value="">All KYC</option>
-                  <option value="approved">Approved</option>
-                  <option value="in_progress">In progress</option>
-                  <option value="not_started">Not started</option>
-                  <option value="rejected">Rejected</option>
+                  <option value="verified">Verified</option>
+                  <option value="pending">Pending</option>
+                  <option value="unverified">Unverified</option>
+                  <option value="failed">Failed</option>
                 </Select>
                 <Button type="submit" variant="secondary">
                   Search
@@ -325,7 +325,12 @@ export function AdminPage() {
               ) : null}
 
               <div className="admin-actions">
-                <Button onClick={approveKYC} loading={busy === 'kyc'} variant="secondary" disabled={selected.user.kyc_status === 'approved'}>
+                <Button
+                  onClick={approveKYC}
+                  loading={busy === 'kyc'}
+                  variant="secondary"
+                  disabled={selected.user.kyc_status === 'verified' || selected.user.kyc_status === 'approved'}
+                >
                   Sandbox approve KYC
                 </Button>
               </div>

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { m } from 'motion/react'
 import { api } from '../api'
-import { Alert, Button, Field, Input } from '../ui'
+import { AuthBlock, AuthFrame } from '../components/AuthFrame'
+import { PasswordInput } from '../components/PasswordInput'
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
@@ -24,45 +26,68 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <div className="centered-page">
-      <div className="auth-card">
-        <h2>Reset your password</h2>
-        <p className="muted">We will email a one-time reset link if the account exists.</p>
-        {sent ? (
-          <Alert tone="success">
-            Request accepted. Check the inbox for this address. In the test environment, the operator may need to read
-            the reset link from the API logs.
-          </Alert>
-        ) : null}
-        {error ? <Alert tone="danger">{error}</Alert> : null}
-        {!sent ? (
-          <form onSubmit={submit} className="stack">
-            <Field label="Email address">
-              <Input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-                required
-              />
-            </Field>
-            <Button type="submit" loading={busy} className="btn-block">
-              Send reset link
-            </Button>
-          </form>
-        ) : null}
-        <p className="auth-switch">
-          <Link to="/login">Back to sign in</Link>
+    <AuthFrame backTo="/login">
+      <AuthBlock className="p-heading">
+        <h1 className="p-title">Forgot Password</h1>
+        <p className="p-sub">Enter your registered email to reset password</p>
+      </AuthBlock>
+
+      {sent ? (
+        <AuthBlock>
+          <div className="p-notice">
+            Check your inbox. If an account exists for <strong>{email.trim().toLowerCase()}</strong>, we sent a link to
+            reset your password.
+          </div>
+        </AuthBlock>
+      ) : null}
+      {error ? (
+        <AuthBlock>
+          <div className="p-error" role="alert">
+            {error}
+          </div>
+        </AuthBlock>
+      ) : null}
+
+      {!sent ? (
+        <form onSubmit={submit} className="p-form">
+          <AuthBlock className="p-field">
+            <label className="p-label" htmlFor="forgot-email">
+              Email
+            </label>
+            <input
+              id="forgot-email"
+              className="p-input"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              placeholder="Enter your email"
+              required
+            />
+          </AuthBlock>
+          <AuthBlock className="p-submit">
+            <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
+              {busy ? 'Sending…' : 'Continue'}
+            </m.button>
+          </AuthBlock>
+        </form>
+      ) : null}
+
+      <AuthBlock className="p-bottom">
+        <p className="p-bottom-text">
+          <Link to="/login" className="p-link">
+            Back to Login
+          </Link>
         </p>
-      </div>
-    </div>
+      </AuthBlock>
+    </AuthFrame>
   )
 }
 
 export function ResetPasswordPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const [token, setToken] = useState(params.get('token') ?? '')
+  const token = (params.get('token') ?? '').trim()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
@@ -71,6 +96,10 @@ export function ResetPasswordPage() {
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setError('')
+    if (!token) {
+      setError('This reset link is invalid or expired. Open the link from your email again.')
+      return
+    }
     if (password.length < 8) {
       setError('Use at least 8 characters for the new password.')
       return
@@ -81,7 +110,7 @@ export function ResetPasswordPage() {
     }
     setBusy(true)
     try {
-      await api.resetPassword(token.trim(), password)
+      await api.resetPassword(token, password)
       navigate('/login', { replace: true, state: { notice: 'Password reset. Sign in with your new password.' } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reset the password.')
@@ -91,41 +120,58 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <div className="centered-page">
-      <div className="auth-card">
-        <h2>Choose a new password</h2>
-        <p className="muted">Reset links expire and can only be used once.</p>
-        {error ? <Alert tone="danger">{error}</Alert> : null}
-        <form onSubmit={submit} className="stack">
-          <Field label="Reset token" hint="Paste the token from the email or use the link.">
-            <Input value={token} onChange={(e) => setToken(e.target.value)} required />
-          </Field>
-          <Field label="New password">
-            <Input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </Field>
-          <Field label="Confirm new password">
-            <Input
-              type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </Field>
-          <Button type="submit" loading={busy} className="btn-block">
-            Reset password
-          </Button>
-        </form>
-        <p className="auth-switch">
-          <Link to="/login">Back to sign in</Link>
-        </p>
-      </div>
-    </div>
+    <AuthFrame backTo="/login">
+      <AuthBlock className="p-heading">
+        <h1 className="p-title">Reset Password</h1>
+        <p className="p-sub">Kindly Enter your new Passwod</p>
+      </AuthBlock>
+
+      {!token ? (
+        <AuthBlock>
+          <div className="p-error" role="alert">
+            This reset link is invalid or expired. Open the link from your email again.
+          </div>
+        </AuthBlock>
+      ) : null}
+      {error ? (
+        <AuthBlock>
+          <div className="p-error" role="alert">
+            {error}
+          </div>
+        </AuthBlock>
+      ) : null}
+
+      <form onSubmit={submit} className="p-form">
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="reset-password">
+            Password
+          </label>
+          <PasswordInput
+            id="reset-password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="new-password"
+          />
+        </AuthBlock>
+
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="reset-confirm">
+            Confirm Password
+          </label>
+          <PasswordInput
+            id="reset-confirm"
+            value={confirm}
+            onChange={setConfirm}
+            autoComplete="new-password"
+          />
+        </AuthBlock>
+
+        <AuthBlock className="p-submit">
+          <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
+            {busy ? 'Saving…' : 'Continue'}
+          </m.button>
+        </AuthBlock>
+      </form>
+    </AuthFrame>
   )
 }

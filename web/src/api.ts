@@ -253,6 +253,12 @@ export const api = {
   refreshKYC() {
     return request<Record<string, unknown>>('/kyc/refresh', { method: 'POST' })
   },
+  verifyKYC(id_type: 'bvn' | 'nin', id_number: string) {
+    return request<Record<string, unknown>>('/kyc/verify', {
+      method: 'POST',
+      body: JSON.stringify({ id_type, id_number }),
+    })
+  },
   wallets() {
     return request<{ wallets: Wallet[] }>('/wallets')
   },
@@ -352,6 +358,9 @@ export const api = {
   beneficiaries() {
     return request<{ beneficiaries: Beneficiary[] }>('/beneficiaries')
   },
+  beneficiary(id: string) {
+    return request<{ beneficiary: Beneficiary }>(`/beneficiaries/${id}`)
+  },
   createBeneficiary(input: {
     name: string
     category: string
@@ -376,6 +385,15 @@ export const api = {
   },
   transactions(params: Record<string, string | number | undefined> = {}) {
     return request<{ transactions: Transaction[] }>(`/transactions${query(params)}`)
+  },
+  balance() {
+    return request<Record<string, unknown>>('/balance')
+  },
+  statement(params: { from?: string; to?: string } = {}) {
+    return request<Record<string, unknown>>(`/statement${query(params)}`)
+  },
+  salaryPayments() {
+    return request<Record<string, unknown>>('/salary-payments')
   },
   transaction(id: string) {
     return request<{ transaction: Transaction }>(`/transactions/${id}`)
@@ -413,6 +431,48 @@ export const api = {
   },
   adminSimulatePayin(id: string) {
     return request<{ status: string; payin_id: string }>(`/admin/pay-ins/${id}/simulate`, { method: 'POST' })
+  },
+  adminForgotPassword(email: string) {
+    return request<{ status: string }>('/admin/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    })
+  },
+  adminResetPassword(token: string, new_password: string) {
+    return request<{ status: string }>('/admin/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, new_password }),
+    })
+  },
+  adminProfile() {
+    return request<{ user: User }>('/admin/profile')
+  },
+  adminUpdateProfile(input: { full_name?: string; phone?: string }) {
+    return request<{ user: User }>('/admin/profile', { method: 'PATCH', body: JSON.stringify(input) })
+  },
+  adminChangePassword(current_password: string, new_password: string) {
+    return request<{ status?: string }>('/admin/password', {
+      method: 'PATCH',
+      body: JSON.stringify({ current_password, new_password }),
+    })
+  },
+  adminTransactions(params: Record<string, string | number | undefined> = {}) {
+    return request<Record<string, unknown>>(`/admin/transactions${query(params)}`)
+  },
+  adminTransaction(id: string) {
+    return request<Record<string, unknown>>(`/admin/transactions/${id}`)
+  },
+  adminRuns(params: Record<string, string | number | undefined> = {}) {
+    return request<Record<string, unknown>>(`/admin/runs${query(params)}`)
+  },
+  adminRun(id: string) {
+    return request<Record<string, unknown>>(`/admin/runs/${id}`)
+  },
+  adminReconciliation() {
+    return request<Record<string, unknown>>('/admin/reconciliation')
+  },
+  adminDeadJobs() {
+    return request<Record<string, unknown>>('/admin/jobs/dead')
   },
   deleteAccount() {
     return request<void>('/auth/delete', { method: 'DELETE' })
