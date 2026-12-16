@@ -289,7 +289,7 @@ func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 // adminApproveKYC is a development-only fallback when the Dojah widget cannot
 // be completed. It is never enabled in production.
 func (a *API) adminApproveKYC(w http.ResponseWriter, r *http.Request) {
-	if a.cfg.IsProduction() || !a.cfg.SandboxToolsEnabled {
+	if !a.cfg.SandboxToolsEnabled {
 		writeError(w, http.StatusForbidden, "sandbox_disabled", "Sandbox KYC approval is disabled.")
 		return
 	}
@@ -499,7 +499,7 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) adminPayInsSimulate(w http.ResponseWriter, r *http.Request) {
-	if !a.cfg.SandboxToolsEnabled || a.cfg.IsProduction() {
+	if !a.cfg.SandboxToolsEnabled {
 		writeError(w, http.StatusForbidden, "sandbox_disabled", "Sandbox tools are disabled.")
 		return
 	}

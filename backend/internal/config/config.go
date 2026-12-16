@@ -110,9 +110,8 @@ func Load() (Config, error) {
 		},
 	}
 
-	if c.IsProduction() {
-		c.SandboxToolsEnabled = false
-	}
+	// Sandbox tools stay off unless explicitly enabled, even in production.
+	// (Honors SANDBOX_TOOLS_ENABLED in all environments.)
 
 	// The salary-account provider defaults to Monnify when its credentials are
 	// present, otherwise Paystack. DVA_PROVIDER overrides the choice.

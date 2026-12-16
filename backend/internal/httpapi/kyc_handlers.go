@@ -33,7 +33,7 @@ func makeWidgetRef() (string, error) {
 func (a *API) kycWidgetID(override string) (string, error) {
 	override = strings.TrimSpace(override)
 	if override != "" {
-		if !a.cfg.SandboxToolsEnabled || a.cfg.IsProduction() {
+		if !a.cfg.SandboxToolsEnabled {
 			return "", errors.New("widget_id overrides are disabled")
 		}
 		return override, nil
