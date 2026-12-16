@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/monnify"
@@ -90,7 +91,7 @@ func (a *API) Handler() http.Handler {
 	// Health alias that some checks call.
 	mux.Handle("GET /api/v1/health/ready", http.HandlerFunc(a.ready))
 
-	return a.recoverer(a.cors(a.logRequests(mux)))
+	return a.recoverer(a.cors(a.logRequests(a.securityHeaders(a.rateLimit(mux)))))
 }
 
 func (a *API) routes(prefix string) []route {
@@ -339,6 +340,62 @@ func (a *API) originAllowed(origin string) bool {
 		}
 	}
 	return false
+}
+
+// securityHeaders adds conservative browser protections to every response.
+func (a *API) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// rateLimit applies a small per-IP limit to sensitive authentication endpoints.
+func (a *API) rateLimit(next http.Handler) http.Handler {
+	type bucket struct {
+		count int
+		reset time.Time
+	}
+	var mu sync.Mutex
+	buckets := make(map[string]*bucket)
+	limitFor := func(path string) int {
+		switch {
+		case strings.HasPrefix(path, "/admin/auth/login"):
+			return 5
+		case strings.HasPrefix(path, "/auth"):
+			return 10
+		default:
+			return 0
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := limitFor(r.URL.Path)
+		if limit > 0 {
+			ip := r.RemoteAddr
+			if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
+				ip = strings.Split(forwarded, ",")[0]
+			}
+			key := ip + ":" + r.URL.Path
+			mu.Lock()
+			now := time.Now()
+			b := buckets[key]
+			if b == nil || now.After(b.reset) {
+				b = &bucket{reset: now.Add(time.Minute)}
+				buckets[key] = b
+			}
+			b.count++
+			over := b.count > limit
+			mu.Unlock()
+			if over {
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Try again later.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type statusWriter struct {
