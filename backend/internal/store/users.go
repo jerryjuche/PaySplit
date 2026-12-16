@@ -25,27 +25,27 @@ const userColumns = `id::text, email::text, password_hash, full_name, COALESCE(p
 
 // User is a PaySplit customer or admin.
 type User struct {
-	ID                 string    `json:"id"`
-	Email              string    `json:"email"`
-	PasswordHash       string    `json:"-"`
-	FullName           string    `json:"full_name"`
-	FirstName          string    `json:"first_name"`
-	LastName           string    `json:"last_name"`
-	Phone              string    `json:"phone,omitempty"`
-	KYCStatus          string    `json:"kyc_status"`
-	EmailVerified      bool      `json:"email_verified"`
-	Country            string    `json:"country,omitempty"`
-	ExpectedSalaryDay  int       `json:"expected_salary_day,omitempty"`
-	NotifySalary       bool      `json:"notify_salary"`
-	NotifySplits       bool      `json:"notify_splits"`
-	NotifyTransfers    bool      `json:"notify_transfers"`
-	NotifyReceipts     bool      `json:"notify_receipts"`
-	Role               string    `json:"role"`
-	MustChangePassword bool      `json:"must_change_password"`
-	CreatedAt          time.Time `json:"created_at"`
-	VirtualAccountNumber  string   `json:"virtual_account_number,omitempty"`
-	VirtualBankName     string   `json:"virtual_bank_name,omitempty"`
-	VirtualCurrency     string   `json:"virtual_currency,omitempty"`
+	ID                   string    `json:"id"`
+	Email                string    `json:"email"`
+	PasswordHash         string    `json:"-"`
+	FullName             string    `json:"full_name"`
+	FirstName            string    `json:"first_name"`
+	LastName             string    `json:"last_name"`
+	Phone                string    `json:"phone,omitempty"`
+	KYCStatus            string    `json:"kyc_status"`
+	EmailVerified        bool      `json:"email_verified"`
+	Country              string    `json:"country,omitempty"`
+	ExpectedSalaryDay    int       `json:"expected_salary_day,omitempty"`
+	NotifySalary         bool      `json:"notify_salary"`
+	NotifySplits         bool      `json:"notify_splits"`
+	NotifyTransfers      bool      `json:"notify_transfers"`
+	NotifyReceipts       bool      `json:"notify_receipts"`
+	Role                 string    `json:"role"`
+	MustChangePassword   bool      `json:"must_change_password"`
+	CreatedAt            time.Time `json:"created_at"`
+	VirtualAccountNumber string    `json:"virtual_account_number,omitempty"`
+	VirtualBankName      string    `json:"virtual_bank_name,omitempty"`
+	VirtualCurrency      string    `json:"virtual_currency,omitempty"`
 }
 
 // SplitFullName returns the display parts without adding database columns.
