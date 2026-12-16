@@ -11,7 +11,6 @@ import {
   Loading,
   PageHeader,
   Select,
-  StatusBadge,
   formatDate,
   titleCase,
 } from '../ui'
@@ -278,7 +277,6 @@ export function BeneficiariesPage() {
             <Card key={beneficiary.id} className="beneficiary-card">
               <div className="row space">
                 <div className="wallet-icon">{beneficiary.name.slice(0, 1).toUpperCase()}</div>
-                <StatusBadge status="active" />
               </div>
               <h3>{beneficiary.name}</h3>
               <p className="muted">{titleCase(beneficiary.category)}</p>

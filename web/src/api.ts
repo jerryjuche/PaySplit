@@ -56,6 +56,22 @@ function authHeader(): Record<string, string> {
   return tokens?.access_token ? { Authorization: `Bearer ${tokens.access_token}` } : {}
 }
 
+function toApiError(status: number, payload: unknown): ApiError {
+  const body = (payload ?? {}) as {
+    error?: string | { code?: string; message?: string }
+    code?: string
+    message?: string
+  }
+  const nested = typeof body.error === 'object' && body.error !== null ? body.error : undefined
+  const code =
+    nested?.code ?? (typeof body.error === 'string' ? body.error : undefined) ?? body.code ?? `http_${status}`
+  const message =
+    nested?.message ??
+    body.message ??
+    (typeof payload === 'string' && payload.trim() ? payload : `Request failed (${status})`)
+  return new ApiError(status, code, message)
+}
+
 async function parseResponse<T>(res: Response): Promise<T> {
   const text = await res.text()
   let payload: unknown = null
@@ -66,14 +82,7 @@ async function parseResponse<T>(res: Response): Promise<T> {
       payload = text
     }
   }
-  if (!res.ok) {
-    const body = (payload ?? {}) as { error?: string; code?: string; message?: string }
-    throw new ApiError(
-      res.status,
-      body.code ?? body.error ?? `http_${res.status}`,
-      body.message ?? (typeof payload === 'string' ? payload : `Request failed (${res.status})`),
-    )
-  }
+  if (!res.ok) throw toApiError(res.status, payload)
   return payload as T
 }
 
@@ -146,12 +155,7 @@ async function fetchBlob(path: string, retry = true): Promise<Blob> {
         payload = text
       }
     }
-    const body = (payload ?? {}) as { error?: string; code?: string; message?: string }
-    throw new ApiError(
-      res.status,
-      body.code ?? body.error ?? `http_${res.status}`,
-      body.message ?? (typeof payload === 'string' ? payload : `Request failed (${res.status})`),
-    )
+    throw toApiError(res.status, payload)
   }
   return res.blob()
 }
@@ -253,11 +257,8 @@ export const api = {
   refreshKYC() {
     return request<Record<string, unknown>>('/kyc/refresh', { method: 'POST' })
   },
-  verifyKYC(id_type: 'bvn' | 'nin', id_number: string) {
-    return request<Record<string, unknown>>('/kyc/verify', {
-      method: 'POST',
-      body: JSON.stringify({ id_type, id_number }),
-    })
+  systemStatus() {
+    return fetch('/readyz').then((res) => parseResponse<SystemStatus>(res))
   },
   wallets() {
     return request<{ wallets: Wallet[] }>('/wallets')
@@ -358,9 +359,6 @@ export const api = {
   beneficiaries() {
     return request<{ beneficiaries: Beneficiary[] }>('/beneficiaries')
   },
-  beneficiary(id: string) {
-    return request<{ beneficiary: Beneficiary }>(`/beneficiaries/${id}`)
-  },
   createBeneficiary(input: {
     name: string
     category: string
@@ -385,15 +383,6 @@ export const api = {
   },
   transactions(params: Record<string, string | number | undefined> = {}) {
     return request<{ transactions: Transaction[] }>(`/transactions${query(params)}`)
-  },
-  balance() {
-    return request<Record<string, unknown>>('/balance')
-  },
-  statement(params: { from?: string; to?: string } = {}) {
-    return request<Record<string, unknown>>(`/statement${query(params)}`)
-  },
-  salaryPayments() {
-    return request<Record<string, unknown>>('/salary-payments')
   },
   transaction(id: string) {
     return request<{ transaction: Transaction }>(`/transactions/${id}`)
@@ -444,39 +433,25 @@ export const api = {
       body: JSON.stringify({ token, new_password }),
     })
   },
-  adminProfile() {
-    return request<{ user: User }>('/admin/profile')
-  },
-  adminUpdateProfile(input: { full_name?: string; phone?: string }) {
-    return request<{ user: User }>('/admin/profile', { method: 'PATCH', body: JSON.stringify(input) })
-  },
   adminChangePassword(current_password: string, new_password: string) {
     return request<{ status?: string }>('/admin/password', {
       method: 'PATCH',
       body: JSON.stringify({ current_password, new_password }),
     })
   },
-  adminTransactions(params: Record<string, string | number | undefined> = {}) {
-    return request<Record<string, unknown>>(`/admin/transactions${query(params)}`)
-  },
-  adminTransaction(id: string) {
-    return request<Record<string, unknown>>(`/admin/transactions/${id}`)
-  },
-  adminRuns(params: Record<string, string | number | undefined> = {}) {
-    return request<Record<string, unknown>>(`/admin/runs${query(params)}`)
-  },
-  adminRun(id: string) {
-    return request<Record<string, unknown>>(`/admin/runs/${id}`)
-  },
-  adminReconciliation() {
-    return request<Record<string, unknown>>('/admin/reconciliation')
-  },
-  adminDeadJobs() {
-    return request<Record<string, unknown>>('/admin/jobs/dead')
-  },
   deleteAccount() {
     return request<void>('/auth/delete', { method: 'DELETE' })
   },
+}
+
+export type SystemStatus = {
+  status: string
+  database: string
+  paystack: string
+  kyc: string
+  kyc_widget_configured?: boolean
+  sandbox_tools_enabled: boolean
+  env: string
 }
 
 export type NotificationPrefs = {

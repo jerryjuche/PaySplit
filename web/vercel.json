@@ -5,6 +5,10 @@
       "destination": "https://paysplit-api-final-v2.onrender.com/v1/:path*"
     },
     {
+      "source": "/readyz",
+      "destination": "https://paysplit-api-final-v2.onrender.com/readyz"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

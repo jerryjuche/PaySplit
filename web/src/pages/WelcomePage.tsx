@@ -56,7 +56,7 @@ export function WelcomePage() {
           >
             Go to Dashboard
           </m.button>
-          <m.button type="button" className="p-btn" whileTap={{ scale: 0.98 }} onClick={() => navigate('/kyc')}>
+          <m.button type="button" className="p-btn" whileTap={{ scale: 0.98 }} onClick={() => navigate('/onboarding')}>
             Continue to KYC
           </m.button>
         </m.div>

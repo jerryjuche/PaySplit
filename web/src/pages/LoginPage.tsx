@@ -121,7 +121,7 @@ export function LoginPage() {
         </AuthBlock>
 
         <AuthBlock className="p-forgot-row">
-          <Link to="/forgot-password" className="p-link p-link-small">
+          <Link to="/forgot-password" state={{ admin }} className="p-link p-link-small">
             Forgot password
           </Link>
         </AuthBlock>

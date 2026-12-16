@@ -9,7 +9,7 @@ import { DashboardPage } from './pages/DashboardPage'
 import { KYCPage } from './pages/KYCPage'
 import { LoginPage } from './pages/LoginPage'
 import { OnboardingPage } from './pages/OnboardingPage'
-import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages'
+import { ForgotPasswordPage, ResetLinkRedirect, ResetPasswordPage } from './pages/PasswordPages'
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -63,6 +63,7 @@ export default function App() {
           />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/auth-test" element={<ResetLinkRedirect />} />
           <Route path="/verify" element={<VerifyEmailPage />} />
           <Route
             path="/welcome"

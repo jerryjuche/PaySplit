@@ -108,7 +108,7 @@ export function OnboardingPage() {
     currentUser?.first_name && currentUser?.last_name && currentUser?.phone && currentUser?.country,
   )
   const kycStatus = kyc?.kyc_status ?? currentUser?.kyc_status ?? ''
-  const kycApproved = kycStatus === 'verified' || kycStatus === 'approved'
+  const kycApproved = kycStatus === 'approved'
 
   return (
     <>

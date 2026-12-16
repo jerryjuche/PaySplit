@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { m } from 'motion/react'
 import { api } from '../api'
 import { AuthBlock, AuthFrame } from '../components/AuthFrame'
 import { PasswordInput } from '../components/PasswordInput'
 
 export function ForgotPasswordPage() {
+  const location = useLocation()
+  const [params] = useSearchParams()
+  const admin = Boolean((location.state as { admin?: boolean } | null)?.admin) || params.get('admin') === '1'
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -16,7 +19,8 @@ export function ForgotPasswordPage() {
     setError('')
     setBusy(true)
     try {
-      await api.forgotPassword(email.trim().toLowerCase())
+      if (admin) await api.adminForgotPassword(email.trim().toLowerCase())
+      else await api.forgotPassword(email.trim().toLowerCase())
       setSent(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not request a reset link.')
@@ -35,8 +39,9 @@ export function ForgotPasswordPage() {
       {sent ? (
         <AuthBlock>
           <div className="p-notice">
-            Check your inbox. If an account exists for <strong>{email.trim().toLowerCase()}</strong>, we sent a link to
-            reset your password.
+            Check your inbox. If an admin account exists for <strong>{email.trim().toLowerCase()}</strong>, we sent a
+            reset token. Open <Link to={`/reset-password?admin=1`} className="p-link">Reset Password</Link> and enter
+            the token with your new password.
           </div>
         </AuthBlock>
       ) : null}
@@ -84,10 +89,21 @@ export function ForgotPasswordPage() {
   )
 }
 
+export function ResetLinkRedirect() {
+  const [params] = useSearchParams()
+  const token = params.get('reset_token') ?? params.get('token') ?? ''
+  const admin = params.get('admin') ?? ''
+  const next = new URLSearchParams()
+  if (token) next.set('token', token)
+  if (admin) next.set('admin', admin)
+  return <Navigate to={`/reset-password${next.toString() ? `?${next}` : ''}`} replace />
+}
+
 export function ResetPasswordPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const token = (params.get('token') ?? '').trim()
+  const token = (params.get('token') ?? params.get('reset_token') ?? '').trim()
+  const admin = params.get('admin') === '1'
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
@@ -110,7 +126,8 @@ export function ResetPasswordPage() {
     }
     setBusy(true)
     try {
-      await api.resetPassword(token, password)
+      if (admin) await api.adminResetPassword(token, password)
+      else await api.resetPassword(token, password)
       navigate('/login', { replace: true, state: { notice: 'Password reset. Sign in with your new password.' } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reset the password.')
@@ -122,8 +139,9 @@ export function ResetPasswordPage() {
   return (
     <AuthFrame backTo="/login">
       <AuthBlock className="p-heading">
+        {admin ? <span className="p-mode-pill">Admin reset</span> : null}
         <h1 className="p-title">Reset Password</h1>
-        <p className="p-sub">Kindly Enter your new Passwod</p>
+        <p className="p-sub">Kindly enter your new password</p>
       </AuthBlock>
 
       {!token ? (

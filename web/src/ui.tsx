@@ -59,7 +59,11 @@ export function statusTone(status: string): string {
     case 'skipped':
     case 'paused':
     case 'rejected':
+    case 'action_required':
+    case 'reverification_required':
       return 'danger'
+    case 'not_started':
+      return 'neutral'
     case 'partially_completed':
       return 'info'
     default:

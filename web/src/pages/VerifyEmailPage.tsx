@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { m } from 'motion/react'
 import { api } from '../api'
@@ -18,6 +18,10 @@ export function VerifyEmailPage() {
   const [resending, setResending] = useState(false)
   const [shake, setShake] = useState(0)
   const inputsRef = useRef<Array<HTMLInputElement | null>>([])
+
+  useEffect(() => {
+    if (!email && user?.email) setEmail(user.email)
+  }, [email, user?.email])
 
   function setDigit(index: number, raw: string) {
     const value = raw.replace(/\D/g, '')

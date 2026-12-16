@@ -277,7 +277,7 @@ export function RulesPage() {
       />
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
-      {user?.kyc_status !== 'verified' && user?.kyc_status !== 'approved' ? (
+      {user?.kyc_status !== 'approved' ? (
         <Alert tone="warning">Identity verification is required before a rule can be active.</Alert>
       ) : null}
       {!user?.email_verified ? <Alert tone="warning">Verify your email to edit rules.</Alert> : null}
