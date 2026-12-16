@@ -1080,6 +1080,12 @@ paths:
       summary: Reconciliation report.
       responses:
         "200": {description: Report}
+  /v1/admin/reconciliation/repair:
+    post:
+      tags: [Admin]
+      summary: Recompute split run statuses.
+      responses:
+        "200": {description: Repaired}
 
   /v1/admin/jobs/dead:
     get:

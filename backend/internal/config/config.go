@@ -147,6 +147,22 @@ func (c Config) validate() error {
 	if c.KYCProvider != "dojah" && c.KYCProvider != "fake" {
 		problems = append(problems, `KYC_PROVIDER must be "dojah" or "fake"`)
 	}
+	if c.IsProduction() {
+		if c.DatabaseURL == "" {
+			problems = append(problems, "DATABASE_URL is required in production")
+		}
+		if c.KYCProvider == "fake" {
+			problems = append(problems, "KYC_PROVIDER=fake is not allowed in production")
+		}
+		for _, origin := range c.CORSOrigins {
+			if origin == "*" {
+				problems = append(problems, "CORS_ORIGINS must not contain * in production")
+			}
+		}
+		if c.AdminSeedEmail == "" {
+			problems = append(problems, "ADMIN_SEED_EMAIL is required in production")
+		}
+	}
 	switch c.DVAProvider {
 	case "", "paystack":
 	case "monnify":
