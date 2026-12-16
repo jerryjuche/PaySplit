@@ -22,3 +22,44 @@ func TestConfigPaystackPreferredBank(t *testing.T) {
 		t.Fatalf("override preferred bank = %q, want wema-bank", got)
 	}
 }
+
+func TestConfigDVAProvider(t *testing.T) {
+	t.Setenv("JWT_SECRET", "01234567890123456789012345678901")
+	t.Setenv("REFRESH_TOKEN_PEPPER", "01234567890123456789012345678901")
+	t.Setenv("DVA_PROVIDER", "")
+	t.Setenv("MONNIFY_API_KEY", "")
+	t.Setenv("MONNIFY_SECRET_KEY", "")
+	t.Setenv("MONNIFY_CONTRACT_CODE", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DVAProvider != "paystack" {
+		t.Fatalf("default DVAProvider = %q, want paystack", cfg.DVAProvider)
+	}
+
+	t.Setenv("MONNIFY_API_KEY", "mk_test")
+	t.Setenv("MONNIFY_SECRET_KEY", "ms_test")
+	t.Setenv("MONNIFY_CONTRACT_CODE", "contract")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load with monnify: %v", err)
+	}
+	if cfg.DVAProvider != "monnify" {
+		t.Fatalf("DVAProvider = %q, want monnify when creds are set", cfg.DVAProvider)
+	}
+	if cfg.Monnify.BaseURL != "https://sandbox.monnify.com" {
+		t.Fatalf("Monnify BaseURL = %q", cfg.Monnify.BaseURL)
+	}
+
+	t.Setenv("DVA_PROVIDER", "monnify")
+	t.Setenv("MONNIFY_CONTRACT_CODE", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load should fail when DVA_PROVIDER=monnify has no contract code")
+	}
+	t.Setenv("DVA_PROVIDER", "bogus")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load should fail on an unknown DVA_PROVIDER")
+	}
+}

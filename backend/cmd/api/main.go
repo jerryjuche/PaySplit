@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/monnify"
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/httpapi"
@@ -50,6 +51,7 @@ func main() {
 	}
 
 	ps := paystack.New(cfg.Paystack.BaseURL, cfg.Paystack.SecretKey, cfg.Paystack.PublicKey)
+	mn := monnify.New(cfg.Monnify.BaseURL, cfg.Monnify.APIKey, cfg.Monnify.SecretKey, cfg.Monnify.ContractCode)
 
 	var verifier httpapi.Verifier = dojah.New(cfg.Dojah.BaseURL, cfg.Dojah.AppID, cfg.Dojah.SecretKey)
 	if cfg.KYCProvider == "fake" {
@@ -57,7 +59,7 @@ func main() {
 	}
 
 	mail := mailer.New(cfg.Email.APIToken, cfg.Email.From, cfg.Email.FromName)
-	api := httpapi.New(cfg, db, ps, verifier, mail, log)
+	api := httpapi.New(cfg, db, ps, mn, verifier, mail, log)
 
 	if db != nil && cfg.AdminSeedEmail != "" {
 		password := cfg.AdminSeedPass

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/monnify"
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/store"
 )
@@ -91,6 +92,180 @@ func (a *API) paystackWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "processed"})
+}
+
+// monnifyEvent is the subset of a Monnify webhook the service acts on.
+type monnifyEvent struct {
+	EventType string `json:"eventType"`
+	EventData struct {
+		Product struct {
+			Type      string `json:"type"`
+			Reference string `json:"reference"`
+		} `json:"product"`
+		TransactionReference     string         `json:"transactionReference"`
+		PaymentReference         string         `json:"paymentReference"`
+		AmountPaid               monnify.Amount `json:"amountPaid"`
+		Currency                 string         `json:"currency"`
+		PaymentStatus            string         `json:"paymentStatus"`
+		PaymentDescription       string         `json:"paymentDescription"`
+		PaymentSourceInformation struct {
+			BankCode      string `json:"bankCode"`
+			AccountNumber string `json:"accountNumber"`
+			AccountName   string `json:"accountName"`
+		} `json:"paymentSourceInformation"`
+		DestinationAccountInformation struct {
+			BankName      string `json:"bankName"`
+			BankCode      string `json:"bankCode"`
+			AccountNumber string `json:"accountNumber"`
+		} `json:"destinationAccountInformation"`
+		AccountDetails struct {
+			AccountNumber string `json:"accountNumber"`
+			AccountName   string `json:"accountName"`
+			BankCode      string `json:"bankCode"`
+		} `json:"accountDetails"`
+		Customer struct {
+			Name  string `json:"name"`
+			Email string `json:"email"`
+		} `json:"customer"`
+	} `json:"eventData"`
+}
+
+// monnifyWebhook handles Monnify events for reserved-account salary credits.
+func (a *API) monnifyWebhook(w http.ResponseWriter, r *http.Request) {
+	if a.db == nil {
+		writeError(w, http.StatusServiceUnavailable, "database_unconfigured", "DATABASE_URL is not set.")
+		return
+	}
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "Cannot read the body.")
+		return
+	}
+
+	secret := a.cfg.Monnify.SecretKey
+	if secret == "" {
+		if a.cfg.IsProduction() {
+			writeError(w, http.StatusServiceUnavailable, "webhook_unconfigured", "The Monnify secret key is not set.")
+			return
+		}
+	} else if !monnify.VerifyWebhookSignature(secret, string(body), r.Header.Get("monnify-signature")) {
+		writeError(w, http.StatusUnauthorized, "bad_signature", "Signature check failed.")
+		return
+	}
+
+	var event monnifyEvent
+	if err := json.Unmarshal(body, &event); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "The body is not JSON.")
+		return
+	}
+
+	eventID := firstNonEmpty(event.EventData.TransactionReference, event.EventData.PaymentReference)
+	if eventID == "" {
+		eventID = hashBody(body)
+	}
+
+	fresh, err := a.db.BeginWebhook(r.Context(), "monnify", eventID, body)
+	if err != nil {
+		a.fail(w, "record webhook", err)
+		return
+	}
+	if !fresh {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "duplicate_ignored"})
+		return
+	}
+
+	if err := a.handleMonnifyEvent(r, event); err != nil {
+		a.log.Error("monnify event failed", "id", eventID, "type", event.EventType, "error", err)
+		writeError(w, http.StatusInternalServerError, "event_failed", "The event could not be processed.")
+		return
+	}
+
+	if err := a.db.MarkWebhookProcessed(r.Context(), "monnify", eventID); err != nil {
+		a.log.Error("mark webhook processed", "id", eventID, "error", err)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "processed"})
+}
+
+func (a *API) handleMonnifyEvent(r *http.Request, event monnifyEvent) error {
+	switch event.EventType {
+	case "SUCCESSFUL_TRANSACTION":
+		return a.handleMonnifyCharge(r, event)
+	default:
+		a.log.Info("monnify event ignored", "type", event.EventType)
+		return nil
+	}
+}
+
+func (a *API) handleMonnifyCharge(r *http.Request, event monnifyEvent) error {
+	ref := firstNonEmpty(event.EventData.TransactionReference, event.EventData.PaymentReference)
+	if ref == "" {
+		return errors.New("webhook: no reference")
+	}
+	if a.monnify == nil || !a.monnify.Configured() {
+		return errors.New("webhook: monnify client is not configured")
+	}
+
+	// Never credit from the webhook body alone. Verify with Monnify first.
+	verified, err := a.monnify.VerifyTransaction(r.Context(), ref)
+	if err != nil {
+		return err
+	}
+	status := strings.ToUpper(strings.TrimSpace(verified.Status))
+	if status != "PAID" && status != "OVERPAID" {
+		a.log.Info("monnify charge not successful", "reference", ref, "status", verified.Status)
+		return nil
+	}
+	if verified.AmountKobo <= 0 {
+		return errors.New("webhook: verified amount must be positive")
+	}
+	if raw := strings.TrimSpace(string(event.EventData.AmountPaid)); raw != "" {
+		eventAmount, err := monnify.ParseAmountKobo(raw)
+		if err != nil {
+			return fmt.Errorf("webhook: %w", err)
+		}
+		if eventAmount > 0 && eventAmount != verified.AmountKobo {
+			return fmt.Errorf("webhook: amount mismatch %d != %d", eventAmount, verified.AmountKobo)
+		}
+	}
+	if verified.Currency != "" && !strings.EqualFold(verified.Currency, "NGN") {
+		return fmt.Errorf("webhook: unsupported currency %q", verified.Currency)
+	}
+
+	// Salary credit to a reserved account. Prefer the account reference
+	// (eventData.product.reference), then the destination account number.
+	var va store.VirtualAccount
+	accountRef := strings.TrimSpace(event.EventData.Product.Reference)
+	if accountRef != "" {
+		va, err = a.db.VirtualAccountByCustomerCode(r.Context(), "monnify", accountRef)
+	} else {
+		err = store.ErrNotFound
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		number := firstNonEmpty(
+			event.EventData.DestinationAccountInformation.AccountNumber,
+			event.EventData.AccountDetails.AccountNumber,
+		)
+		if number != "" {
+			va, err = a.db.VirtualAccountByNumber(r.Context(), "monnify", number)
+		}
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		a.log.Info("monnify charge for unknown account", "reference", ref)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	paymentRef := firstNonEmpty(event.EventData.TransactionReference, verified.Reference, ref)
+	sender := firstNonEmpty(
+		event.EventData.PaymentSourceInformation.AccountName,
+		event.EventData.Customer.Name,
+		"Monnify customer",
+	)
+	return a.processSalary(r, va.UserID, va.ID, "monnify", paymentRef, verified.AmountKobo, sender)
 }
 
 func (a *API) handlePaystackEvent(r *http.Request, event paystackEvent) error {

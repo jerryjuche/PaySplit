@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/monnify"
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/config"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
@@ -49,14 +50,15 @@ type API struct {
 	cfg      config.Config
 	db       *store.Store
 	paystack *paystack.Client
+	monnify  *monnify.Client
 	kyc      Verifier
 	mail     mailer.Sender
 	log      *slog.Logger
 }
 
 // New wires the API.
-func New(cfg config.Config, db *store.Store, ps *paystack.Client, kyc Verifier, mail mailer.Sender, log *slog.Logger) *API {
-	return &API{cfg: cfg, db: db, paystack: ps, kyc: kyc, mail: mail, log: log}
+func New(cfg config.Config, db *store.Store, ps *paystack.Client, mn *monnify.Client, kyc Verifier, mail mailer.Sender, log *slog.Logger) *API {
+	return &API{cfg: cfg, db: db, paystack: ps, monnify: mn, kyc: kyc, mail: mail, log: log}
 }
 
 type ctxKey string
@@ -198,6 +200,7 @@ func (a *API) routes(prefix string) []route {
 
 		// Webhooks
 		r("POST", "/webhooks/paystack", http.HandlerFunc(a.paystackWebhook)),
+		r("POST", "/webhooks/monnify", http.HandlerFunc(a.monnifyWebhook)),
 		r("POST", "/webhooks/dojah", http.HandlerFunc(a.handleDojahWebhook)),
 	}
 }
@@ -228,10 +231,17 @@ func (a *API) ready(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusServiceUnavailable
 	}
 
+	dvaProvider := a.cfg.DVAProvider
+	if dvaProvider == "" {
+		dvaProvider = "paystack"
+	}
+
 	writeJSON(w, status, map[string]any{
 		"status":                map[bool]string{true: "ok", false: "degraded"}[status == http.StatusOK],
 		"database":              dbState,
 		"paystack":              psState,
+		"monnify":               map[bool]string{true: "configured", false: "missing"}[a.cfg.Monnify.Configured()],
+		"dva_provider":          dvaProvider,
 		"kyc":                   a.cfg.KYCProvider,
 		"kyc_widget_configured": a.cfg.Dojah.WidgetID != "",
 		"sandbox_tools_enabled": a.cfg.SandboxToolsEnabled,

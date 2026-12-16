@@ -12,7 +12,7 @@ import (
 
 func testAPI() http.Handler {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(config.Config{JWTSecret: "test-secret"}, nil, nil, nil, nil, log).Handler()
+	return New(config.Config{JWTSecret: "test-secret"}, nil, nil, nil, nil, nil, log).Handler()
 }
 
 func TestRoutesMountUnderBothPrefixes(t *testing.T) {

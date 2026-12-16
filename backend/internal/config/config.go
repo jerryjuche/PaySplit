@@ -21,9 +21,11 @@ type Config struct {
 	AdminSeedEmail      string
 	AdminSeedPass       string
 	SandboxToolsEnabled bool
+	DVAProvider         string // "paystack" or "monnify" for salary accounts
 
 	Dojah    Dojah
 	Paystack Paystack
+	Monnify  Monnify
 	Email    Email
 }
 
@@ -42,6 +44,19 @@ type Paystack struct {
 	BaseURL       string
 	PreferredBank string
 	WebhookSecret string
+}
+
+type Monnify struct {
+	APIKey       string
+	SecretKey    string
+	ContractCode string
+	BaseURL      string
+}
+
+// Configured reports whether Monnify has the credentials needed to provision
+// reserved accounts.
+func (m Monnify) Configured() bool {
+	return m.APIKey != "" && m.SecretKey != "" && m.ContractCode != "" && m.BaseURL != ""
 }
 
 type Email struct {
@@ -80,6 +95,12 @@ func Load() (Config, error) {
 			PreferredBank: strings.TrimSpace(os.Getenv("PAYSTACK_PREFERRED_BANK")),
 			WebhookSecret: os.Getenv("PAYSTACK_WEBHOOK_SECRET"),
 		},
+		Monnify: Monnify{
+			APIKey:       os.Getenv("MONNIFY_API_KEY"),
+			SecretKey:    os.Getenv("MONNIFY_SECRET_KEY"),
+			ContractCode: strings.TrimSpace(os.Getenv("MONNIFY_CONTRACT_CODE")),
+			BaseURL:      strings.TrimRight(env("MONNIFY_BASE_URL", "https://sandbox.monnify.com"), "/"),
+		},
 		Email: Email{
 			APIToken: os.Getenv("EMAIL_API_TOKEN"),
 			From:     os.Getenv("EMAIL_FROM"),
@@ -89,6 +110,17 @@ func Load() (Config, error) {
 
 	if c.IsProduction() {
 		c.SandboxToolsEnabled = false
+	}
+
+	// The salary-account provider defaults to Monnify when its credentials are
+	// present, otherwise Paystack. DVA_PROVIDER overrides the choice.
+	c.DVAProvider = strings.ToLower(strings.TrimSpace(os.Getenv("DVA_PROVIDER")))
+	if c.DVAProvider == "" {
+		if c.Monnify.Configured() {
+			c.DVAProvider = "monnify"
+		} else {
+			c.DVAProvider = "paystack"
+		}
 	}
 
 	if err := c.validate(); err != nil {
@@ -112,6 +144,15 @@ func (c Config) validate() error {
 	}
 	if c.KYCProvider != "dojah" && c.KYCProvider != "fake" {
 		problems = append(problems, `KYC_PROVIDER must be "dojah" or "fake"`)
+	}
+	switch c.DVAProvider {
+	case "", "paystack":
+	case "monnify":
+		if !c.Monnify.Configured() {
+			problems = append(problems, "DVA_PROVIDER=monnify needs MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE")
+		}
+	default:
+		problems = append(problems, `DVA_PROVIDER must be "paystack" or "monnify"`)
 	}
 
 	if len(problems) > 0 {
@@ -155,6 +196,9 @@ func (c Config) ValidateForMoney() error {
 	}
 	if c.KYCProvider == "dojah" && (c.Dojah.AppID == "" || c.Dojah.SecretKey == "") {
 		problems = append(problems, "DOJAH_APP_ID and DOJAH_SECRET_KEY are needed for KYC")
+	}
+	if c.DVAProvider == "monnify" && !c.Monnify.Configured() {
+		problems = append(problems, "DVA_PROVIDER=monnify needs MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE")
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("config: %s", strings.Join(problems, "; "))

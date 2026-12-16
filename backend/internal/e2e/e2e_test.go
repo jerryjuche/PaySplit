@@ -232,7 +232,7 @@ func TestPaystackSalaryPath(t *testing.T) {
 	}
 	ps := paystack.New(mock.srv.URL, mock.secret, mock.secret)
 	mail := newCaptureMailer()
-	api := httpapi.New(cfg, db, ps, httpapi.FakeVerifier{}, mail, log)
+	api := httpapi.New(cfg, db, ps, nil, httpapi.FakeVerifier{}, mail, log)
 	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(srv.Close)
 

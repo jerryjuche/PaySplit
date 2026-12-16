@@ -1,7 +1,8 @@
 # PaySplit backend
 
-Go 1.22 API for PaySplit. It receives salary payments from Paystack, splits them
-by the user's rules, and pays out according to the split allocations.
+Go 1.22 API for PaySplit. It receives salary payments from Paystack or Monnify
+reserved accounts, splits them by the user's rules, and pays out according to
+the split allocations through Paystack.
 
 ## Run locally
 
@@ -41,7 +42,7 @@ remainder to savings) and the ledger (balanced only, append-only, refund sign).
 | GET | `/v1/me` | yes | Current user. |
 | POST | `/v1/kyc/verify` | yes | Verify BVN or NIN. |
 | GET | `/v1/virtual-account` | yes | The user's salary account. |
-| POST | `/v1/virtual-account` | yes | Create the account with Paystack. |
+| POST | `/v1/virtual-account` | yes | Create the salary account (Monnify reserved account or Paystack DVA). |
 | GET | `/v1/split-rules` | yes | List rules. |
 | PUT | `/v1/split-rules` | yes | Replace all rules. |
 | POST | `/v1/split-rules` | yes | Add one rule. |
@@ -50,7 +51,8 @@ remainder to savings) and the ledger (balanced only, append-only, refund sign).
 | GET | `/v1/statement` | yes | Ledger lines. |
 | GET | `/v1/salary-payments` | yes | Received salaries. |
 | GET | `/v1/split-runs/{id}` | yes | One split with its lines. |
-| POST | `/v1/webhooks/paystack` | signature | Salary credits and transfer events. |
+| POST | `/v1/webhooks/paystack` | signature | Paystack salary credits and transfer events. |
+| POST | `/v1/webhooks/monnify` | signature | Monnify reserved-account salary credits. |
 | POST | `/v1/webhooks/dojah` | signature | Optional KYC events. |
 
 Full spec: `docs/openapi.yaml`.
@@ -68,7 +70,27 @@ After the first Render deploy, the receiver URL is:
 Put that URL in the Paystack dashboard (Developers → Webhooks) and set the
 signing secret in the Render dashboard Environment Variables as
 `PAYSTACK_SECRET_KEY`. The secret is needed once `APP_ENV=production`: unsigned
-calls are rejected with `503`.
+calls are rejected with `503`. Paystack events are still needed for payout
+(`transfer.*`) status updates even when Monnify provisions salary accounts.
+
+## Salary accounts (DVA) with Monnify
+
+Paystack's Dedicated Virtual Accounts are not available on every business.
+When they are unavailable (`feature_unavailable`), use Monnify for salary
+accounts while keeping Paystack for payouts, bank lookups and checkout:
+
+- Set `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY`, `MONNIFY_CONTRACT_CODE` and
+  `MONNIFY_BASE_URL` (sandbox: `https://sandbox.monnify.com`, live:
+  `https://api.monnify.com`).
+- `DVA_PROVIDER` defaults to `monnify` when those credentials are set and
+  `paystack` otherwise. Set it explicitly to pin the choice.
+- Add the Monnify webhook URL in the Monnify dashboard:
+  `https://<your-service>.onrender.com/v1/webhooks/monnify`. Monnify signs
+  `monnify-signature` with HMAC-SHA512 using `MONNIFY_SECRET_KEY`.
+- The user calls `POST /v1/virtual-account`; the account reference is
+  `ps-<user-id>`, so retries return the same reserved account.
+- Only salary accounts change provider. Payouts (`worker`) and admin pay-in
+  checkout still require Paystack.
 
 ## KYC
 
@@ -98,6 +120,6 @@ machine, never on Render.
 - Dashboard and transactions: dashboard, list, detail, PDF receipt.
 - Statements: CSV or PDF export.
 - Admin: login, profile, password, overview, users, transactions, pay-ins, runs, reconciliation, dead jobs.
-- Webhooks: Paystack, Dojah.
+- Webhooks: Paystack, Monnify, Dojah.
 
 Full request and response shapes: `/docs` or `/openapi.yaml`.

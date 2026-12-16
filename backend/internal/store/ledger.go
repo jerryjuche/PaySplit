@@ -119,9 +119,10 @@ func describeAccount(code string) (kind, userID string, allowNegative bool) {
 	return "system", "", true
 }
 
-// Accounts used by the product.
+// Accounts used by the product. Provider clearing is shared by Paystack
+// salary credits and other DVA providers so the ledger stays provider-neutral.
 const (
-	AccountClearing      = "SYSTEM:PAYSTACK_CLEARING"
+	AccountClearing      = "SYSTEM:PROVIDER_CLEARING"
 	AccountPayoutPending = "SYSTEM:PAYOUT_PENDING"
 	AccountPaidOut       = "SYSTEM:PAID_OUT"
 )

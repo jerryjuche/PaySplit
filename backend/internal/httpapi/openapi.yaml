@@ -366,7 +366,7 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
     post:
       tags: [Account]
-      summary: Create the salary account with Paystack. KYC must be verified.
+      summary: Create the salary account (Monnify reserved account or Paystack DVA). KYC must be verified.
       responses:
         "201":
           description: Created
@@ -665,6 +665,39 @@ paths:
                       type: object
                       properties:
                         customer_code: {type: string}
+      responses:
+        "200": {description: Processed, ignored, or duplicate}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /v1/webhooks/monnify:
+    post:
+      tags: [Webhooks]
+      security: []
+      summary: Monnify events. The monnify-signature header is verified with HMAC-SHA512.
+      parameters:
+        - name: monnify-signature
+          in: header
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                eventType: {type: string, example: SUCCESSFUL_TRANSACTION}
+                eventData:
+                  type: object
+                  properties:
+                    transactionReference: {type: string}
+                    paymentReference: {type: string}
+                    amountPaid: {type: string, example: "2500.75"}
+                    paymentStatus: {type: string}
+                    product:
+                      type: object
+                      properties:
+                        type: {type: string, example: RESERVED_ACCOUNT}
+                        reference: {type: string}
       responses:
         "200": {description: Processed, ignored, or duplicate}
         "401": {$ref: "#/components/responses/Error"}

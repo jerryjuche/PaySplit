@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jerryjuche/paysplit/backend/internal/adapters/monnify"
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/paystack"
 	"github.com/jerryjuche/paysplit/backend/internal/core/splitter"
 	"github.com/jerryjuche/paysplit/backend/internal/providers/dojah"
@@ -175,8 +176,8 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"virtual_account": va})
 }
 
-// ensureVirtualAccount returns the user's active Paystack salary account,
-// provisioning a dedicated account when needed.
+// ensureVirtualAccount returns the user's active salary account,
+// provisioning one with the configured DVA provider when needed.
 func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.VirtualAccount, error) {
 	if va, err := a.db.VirtualAccountByUser(ctx, user.ID); err == nil {
 		return va, nil
@@ -186,6 +187,14 @@ func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.
 	if err := a.cfg.ValidateForMoney(); err != nil {
 		return store.VirtualAccount{}, err
 	}
+	if a.cfg.DVAProvider == "monnify" {
+		return a.ensureMonnifyAccount(ctx, user)
+	}
+	return a.ensurePaystackAccount(ctx, user)
+}
+
+// ensurePaystackAccount provisions a Paystack dedicated virtual account.
+func (a *API) ensurePaystackAccount(ctx context.Context, user store.User) (store.VirtualAccount, error) {
 	if a.paystack == nil {
 		return store.VirtualAccount{}, errors.New("paystack is not configured")
 	}
@@ -233,13 +242,66 @@ func (a *API) ensureVirtualAccount(ctx context.Context, user store.User) (store.
 	return va, err
 }
 
+// ensureMonnifyAccount provisions a Monnify reserved account (DVA). The
+// reference is derived from the user ID so retries return the same account.
+// The reference is stored as provider_ref because Monnify webhooks echo it as
+// eventData.product.reference.
+func (a *API) ensureMonnifyAccount(ctx context.Context, user store.User) (store.VirtualAccount, error) {
+	if a.monnify == nil || !a.monnify.Configured() {
+		return store.VirtualAccount{}, errors.New("monnify is not configured")
+	}
+
+	accountRef := "ps-" + user.ID
+	created, err := a.monnify.CreateReservedAccount(ctx, monnify.CreateReservedAccountInput{
+		AccountReference: accountRef,
+		AccountName:      user.FullName,
+		CustomerEmail:    user.Email,
+		CustomerName:     user.FullName,
+	})
+	if err != nil {
+		return store.VirtualAccount{}, fmt.Errorf("create reserved account: %w", err)
+	}
+	if strings.TrimSpace(created.AccountNumber) == "" {
+		return store.VirtualAccount{}, errors.New("monnify returned an empty reserved account number")
+	}
+	accountName := strings.TrimSpace(created.AccountName)
+	if accountName == "" {
+		accountName = user.FullName
+	}
+	bankName := strings.TrimSpace(created.BankName)
+	if bankName == "" {
+		bankName = "Monnify"
+	}
+	if created.AccountReference != "" {
+		accountRef = created.AccountReference
+	}
+
+	va, err := a.db.SaveVirtualAccount(ctx, store.VirtualAccount{
+		UserID:        user.ID,
+		Provider:      "monnify",
+		ProviderRef:   accountRef,
+		AccountNumber: created.AccountNumber,
+		AccountName:   accountName,
+		BankName:      bankName,
+		Status:        "active",
+	})
+	if errors.Is(err, store.ErrDuplicate) {
+		return a.db.VirtualAccountByUser(ctx, user.ID)
+	}
+	return va, err
+}
+
 func writeSalaryAccountProvisionError(w http.ResponseWriter, err error) {
 	if paystack.IsCode(err, "feature_unavailable") {
 		writeError(w, http.StatusServiceUnavailable, "salary_account_unavailable",
-			"Paystack has not enabled dedicated salary accounts for this business yet. Enable Dedicated Virtual Accounts with Paystack, then try again.")
+			"Paystack has not enabled dedicated salary accounts for this business yet. Set up Monnify (DVA_PROVIDER=monnify) or enable Dedicated Virtual Accounts with Paystack, then try again.")
 		return
 	}
-	writeError(w, http.StatusBadGateway, "provider_error", "Paystack did not create the account. Try again.")
+	if monnify.IsCode(err, "99") {
+		writeError(w, http.StatusBadGateway, "provider_error", "Monnify did not create the salary account. Check the contract and KYC details, then try again.")
+		return
+	}
+	writeError(w, http.StatusBadGateway, "provider_error", "The salary account provider did not create the account. Try again.")
 }
 
 func splitName(full string) (string, string) {
