@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/jerryjuche/paysplit/backend/internal/adapters/monnify"
@@ -392,17 +391,6 @@ func (a *API) processSalary(r *http.Request, userID, virtualAccountID, provider,
 	}
 
 	a.log.Info("salary split", "run", run.ID, "amount_kobo", run.TotalKobo, "allocations", len(run.Allocations))
-
-	if a.mail != nil && a.mail.Enabled() {
-		if user, err := a.db.UserByID(r.Context(), userID); err == nil {
-			ctx := contextWithoutCancel(r)
-			go func() {
-				_ = a.mail.Send(ctx, user.Email, "Your salary was split",
-					"<p>Hi "+user.FullName+",</p><p>Your salary of "+formatNaira(run.TotalKobo)+" was split into "+
-						strconv.Itoa(len(run.Allocations))+" destinations.</p>")
-			}()
-		}
-	}
 
 	return nil
 }

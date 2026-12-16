@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrEmailTokenTooSoon means the resend throttle is still active.
@@ -181,6 +184,38 @@ func (s *Store) MarkEmailSent(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `
 		UPDATE email_outbox SET status = 'sent', updated_at = now(), last_error = ''
 		WHERE id = $1::uuid`, id)
+	return err
+}
+
+// queueEmailTx inserts a transactional email when the user's preference allows it.
+// It must run inside the same transaction as the event that caused the email.
+func (s *Store) queueEmailTx(ctx context.Context, tx pgx.Tx, userID, prefColumn, subject, html string) error {
+	switch prefColumn {
+	case "notify_salary", "notify_splits", "notify_transfers", "notify_receipts":
+	default:
+		return fmt.Errorf("store: invalid notification preference %q", prefColumn)
+	}
+
+	var email, fullName string
+	var allowed bool
+	query := fmt.Sprintf(`SELECT email::text, full_name, %s FROM users WHERE id = $1::uuid AND deleted_at IS NULL`, prefColumn)
+	if err := tx.QueryRow(ctx, query, userID).Scan(&email, &fullName, &allowed); err != nil {
+		if isNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if !allowed {
+		return nil
+	}
+
+	body := html
+	if fullName != "" {
+		body = "<p>Hi " + fullName + ",</p>" + body
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO email_outbox (to_email, subject, html)
+		VALUES ($1, $2, $3)`, email, subject, body)
 	return err
 }
 

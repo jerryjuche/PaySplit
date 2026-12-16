@@ -33,7 +33,7 @@ func (s *Store) SeedAdmin(ctx context.Context, email, passwordHash string, mustC
 // IsAdmin reports whether the user has the admin role.
 func (s *Store) IsAdmin(ctx context.Context, userID string) (bool, error) {
 	var role string
-	err := s.pool.QueryRow(ctx, `SELECT role FROM users WHERE id = $1::uuid`, userID).Scan(&role)
+	err := s.pool.QueryRow(ctx, `SELECT role FROM users WHERE id = $1::uuid AND deleted_at IS NULL`, userID).Scan(&role)
 	if isNotFound(err) {
 		return false, ErrNotFound
 	}
@@ -286,10 +286,10 @@ type AdminOverview struct {
 
 func (s *Store) AdminOverview(ctx context.Context) (AdminOverview, error) {
 	var o AdminOverview
-	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer'`).Scan(&o.TotalUsers); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer' AND deleted_at IS NULL`).Scan(&o.TotalUsers); err != nil {
 		return o, err
 	}
-	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer' AND kyc_status = 'approved'`).Scan(&o.VerifiedUsers); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'customer' AND kyc_status = 'approved' AND deleted_at IS NULL`).Scan(&o.VerifiedUsers); err != nil {
 		return o, err
 	}
 	o.UnverifiedUsers = o.TotalUsers - o.VerifiedUsers
@@ -310,7 +310,7 @@ type AdminUserListItem struct {
 // ListUsers returns a searchable/filterable list of customers.
 func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, offset int) ([]AdminUserListItem, error) {
 	// Build where with manual counters.
-	where := []string{"role = 'customer'"}
+	where := []string{"role = 'customer'", "deleted_at IS NULL"}
 	args := []any{}
 	n := 0
 	next := func() int { n++; return n }
@@ -571,7 +571,7 @@ func (s *Store) ReconciliationSummary(ctx context.Context) (ReconciliationSummar
 	} else {
 		return r, err
 	}
-	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role='customer'`).Scan(&r.TotalUsers)
+	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role='customer' AND deleted_at IS NULL`).Scan(&r.TotalUsers)
 	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers`).Scan(&r.TotalTransfers)
 	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers WHERE status='failed'`).Scan(&r.FailedTransfers)
 	return r, nil

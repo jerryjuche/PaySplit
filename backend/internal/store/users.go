@@ -88,14 +88,14 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
 		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at
-		FROM users WHERE email = $1`, email))
+		FROM users WHERE email = $1 AND deleted_at IS NULL`, email))
 }
 
 // UserByID finds a user by id.
 func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
 		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at
-		FROM users WHERE id = $1::uuid`, id))
+		FROM users WHERE id = $1::uuid AND deleted_at IS NULL`, id))
 }
 
 // UpdateProfile updates customer profile fields. Empty strings preserve the
@@ -146,18 +146,50 @@ func (s *Store) UpdateNotificationPrefs(ctx context.Context, userID string, sala
 	return nil
 }
 
-// DeleteUser removes a user. Related rows cascade.
+// DeleteUser closes an account while retaining financial records. Personal data
+// and payment instruments are removed, but ledger, transaction and salary
+// history remain for audit and reconciliation.
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	// Delete associated ledger accounts first so the foreign key does not block the removal.
-	_, err := s.pool.Exec(ctx, `DELETE FROM ledger_accounts WHERE user_id = $1::uuid`, id)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	_, err2 := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1::uuid`, id)
-	if err2 != nil {
-		return err2
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE users SET
+			deleted_at = now(),
+			email = 'deleted-' || id::text || '@deleted.local',
+			password_hash = '',
+			full_name = 'Deleted user',
+			phone = NULL,
+			updated_at = now()
+		WHERE id = $1::uuid AND deleted_at IS NULL`, id)
+	if err != nil {
+		return err
 	}
-	return err
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+
+	// Remove payment instruments and mutable rules, but keep money history.
+	if _, err := tx.Exec(ctx, `UPDATE wallets SET deleted_at = now() WHERE user_id = $1::uuid AND deleted_at IS NULL`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE split_rules SET deleted_at = now() WHERE user_id = $1::uuid AND deleted_at IS NULL`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE beneficiaries SET deleted_at = now() WHERE user_id = $1::uuid AND deleted_at IS NULL`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE virtual_accounts SET status = 'closed' WHERE user_id = $1::uuid AND status = 'active'`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1::uuid AND revoked_at IS NULL`, id); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
 type rowScanner interface {

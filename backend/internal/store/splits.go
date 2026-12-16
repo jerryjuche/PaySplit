@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"strings"
 	"time"
 
@@ -354,6 +355,21 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 	if err := insertEventTx(ctx, tx, userID, "admin", "admin.updated", map[string]any{
 		"reason": "run_now", "user_id": userID, "run_id": runID,
 	}); err != nil {
+		return RunNowResult{}, err
+	}
+
+	money := func(kobo int64) string { return fmt.Sprintf("NGN %d.%02d", kobo/100, kobo%100) }
+	var emailBody strings.Builder
+	emailBody.WriteString("<p>Your manual split is complete:</p><ul>")
+	for _, item := range items {
+		if item.Status == "skipped" || item.AmountKobo <= 0 {
+			continue
+		}
+		fmt.Fprintf(&emailBody, "<li>%s: %s</li>", html.EscapeString(item.Name), money(item.AmountKobo))
+	}
+	emailBody.WriteString("</ul>")
+	fmt.Fprintf(&emailBody, "<p>Total: %s. Status: %s.</p>", money(balance), html.EscapeString(runStatus))
+	if err := s.queueEmailTx(ctx, tx, userID, "notify_splits", "Your split is complete", emailBody.String()); err != nil {
 		return RunNowResult{}, err
 	}
 

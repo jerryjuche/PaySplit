@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"strings"
 	"time"
 
@@ -322,6 +323,33 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		return SplitRun{}, err
 	}
 
+	money := func(kobo int64) string { return fmt.Sprintf("NGN %d.%02d", kobo/100, kobo%100) }
+	senderName := strings.TrimSpace(in.SenderName)
+	if senderName == "" {
+		senderName = "your employer"
+	}
+	if err := s.queueEmailTx(ctx, tx, in.UserID, "notify_salary", "Salary received",
+		fmt.Sprintf("<p>Your salary of %s was received from %s.</p>", money(in.AmountKobo), html.EscapeString(senderName))); err != nil {
+		return SplitRun{}, err
+	}
+
+	var splitBody strings.Builder
+	splitBody.WriteString("<p>Your salary was split into these destinations:</p><ul>")
+	for _, item := range items {
+		if item.Status == "skipped" || item.AmountKobo <= 0 {
+			continue
+		}
+		fmt.Fprintf(&splitBody, "<li>%s: %s</li>", html.EscapeString(item.Name), money(item.AmountKobo))
+	}
+	splitBody.WriteString("</ul>")
+	if remainder > 0 {
+		fmt.Fprintf(&splitBody, "<p>%s remains in your salary account.</p>", money(remainder))
+	}
+	fmt.Fprintf(&splitBody, "<p>Run status: %s.</p>", html.EscapeString(runStatus))
+	if err := s.queueEmailTx(ctx, tx, in.UserID, "notify_splits", "Your salary was split", splitBody.String()); err != nil {
+		return SplitRun{}, err
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return SplitRun{}, err
 	}
@@ -590,6 +618,22 @@ func (s *Store) CompleteTransfer(ctx context.Context, id, providerRef string) er
 		return err
 	}
 
+	money := func(kobo int64) string { return fmt.Sprintf("NGN %d.%02d", kobo/100, kobo%100) }
+	account := transfer.AccountNumber
+	if len(account) > 4 {
+		account = strings.Repeat("*", len(account)-4) + account[len(account)-4:]
+	}
+	recipient := transfer.AccountName
+	if strings.TrimSpace(recipient) == "" {
+		recipient = "beneficiary"
+	}
+	receiptBody := fmt.Sprintf(
+		"<p>A payment of %s was sent to %s (%s).</p><p>Reference: %s</p>",
+		money(transfer.AmountKobo), html.EscapeString(recipient), html.EscapeString(account), html.EscapeString(transfer.Reference))
+	if err := s.queueEmailTx(ctx, tx, transfer.UserID, "notify_receipts", "Payment receipt", receiptBody); err != nil {
+		return err
+	}
+
 	return tx.Commit(ctx)
 }
 
@@ -683,6 +727,22 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 	if err := insertEventTx(ctx, tx, transfer.UserID, "admin", "admin.updated", map[string]any{
 		"reason": "transfer_failed", "user_id": transfer.UserID, "run_id": transfer.SplitRunID,
 	}); err != nil {
+		return err
+	}
+
+	money := func(kobo int64) string { return fmt.Sprintf("NGN %d.%02d", kobo/100, kobo%100) }
+	account := transfer.AccountNumber
+	if len(account) > 4 {
+		account = strings.Repeat("*", len(account)-4) + account[len(account)-4:]
+	}
+	recipient := transfer.AccountName
+	if strings.TrimSpace(recipient) == "" {
+		recipient = "beneficiary"
+	}
+	failedBody := fmt.Sprintf(
+		"<p>A transfer of %s to %s (%s) failed.</p><p>Reason: %s</p><p>The amount was returned to your salary account.</p>",
+		money(transfer.AmountKobo), html.EscapeString(recipient), html.EscapeString(account), html.EscapeString(reason))
+	if err := s.queueEmailTx(ctx, tx, transfer.UserID, "notify_transfers", "Transfer failed", failedBody); err != nil {
 		return err
 	}
 
