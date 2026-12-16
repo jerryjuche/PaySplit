@@ -133,6 +133,12 @@ func (a *API) initiateKYC(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "set kyc status", err)
 		return
 	}
+	a.publish(r.Context(), user.ID, "user", "kyc.updated", map[string]any{
+		"kyc_status":      store.KYCStatusInProgress,
+		"id_check_status": session.IDCheckStatus,
+		"liveness_status": session.LivenessStatus,
+		"next_step":       "complete_liveness",
+	})
 
 	sandboxMode := a.cfg.DojahSandbox()
 	response := map[string]any{
@@ -289,6 +295,7 @@ func (a *API) refreshKYC(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "load kyc status", err)
 		return
 	}
+	a.publishKYC(r.Context(), user.ID, payload)
 	writeJSON(w, http.StatusOK, payload)
 }
 
@@ -567,10 +574,19 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if verified {
-		if user, err := a.db.UserByID(r.Context(), session.UserID); err == nil {
+	if user, err := a.db.UserByID(r.Context(), session.UserID); err == nil {
+		if verified {
 			a.provisionSalaryAccount(r.Context(), user)
 		}
+		a.publish(r.Context(), user.ID, "user", "kyc.updated", map[string]any{
+			"kyc_status":      user.KYCStatus,
+			"id_check_status": session.IDCheckStatus,
+			"liveness_status": session.LivenessStatus,
+			"next_step":       kycNextStep(user.KYCStatus, session.IDCheckStatus, session.LivenessStatus),
+		})
+		a.publish(r.Context(), user.ID, "admin", "admin.updated", map[string]any{
+			"reason": "kyc_updated", "user_id": user.ID, "kyc_status": user.KYCStatus,
+		})
 	}
 
 	if err := a.db.MarkWebhookProcessed(r.Context(), "dojah", outcome.EventID); err != nil {

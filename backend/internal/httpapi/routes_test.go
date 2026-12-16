@@ -63,6 +63,8 @@ func TestRoutesMountUnderBothPrefixes(t *testing.T) {
 		{http.MethodGet, "/api/v1/openapi.yaml", http.StatusOK},
 		{http.MethodGet, "/api/v1/docs", http.StatusOK},
 		{http.MethodGet, "/api/v1/me", http.StatusUnauthorized},
+		{http.MethodGet, "/api/v1/events", http.StatusUnauthorized},
+		{http.MethodGet, "/api/v1/admin/events", http.StatusServiceUnavailable},
 		// Unknown paths stay 404.
 		{http.MethodGet, "/api/v1/not-a-route", http.StatusNotFound},
 	}

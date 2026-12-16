@@ -92,8 +92,9 @@ func main() {
 		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// 0 keeps long-lived SSE responses (/v1/events) open.
+		WriteTimeout: 0,
+		IdleTimeout:  60 * time.Second,
 	}
 
 	if db != nil {

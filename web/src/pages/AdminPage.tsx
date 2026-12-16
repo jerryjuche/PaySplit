@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../api'
 import { useAuth } from '../auth'
+import { useLiveEvent } from '../live'
 import type { AdminOverview, AdminUserDetail, AdminUserListItem, PayinIntent } from '../types'
 import {
   Alert,
@@ -157,6 +158,16 @@ function AdminConsole() {
   useEffect(() => {
     void load()
   }, [])
+
+  useLiveEvent(() => {
+    void load()
+    if (selected) {
+      void api
+        .adminUser(selected.user.id)
+        .then((res) => setSelected(res.user))
+        .catch(() => undefined)
+    }
+  }, 'admin.updated')
 
   async function searchUsers(event?: React.FormEvent) {
     event?.preventDefault()

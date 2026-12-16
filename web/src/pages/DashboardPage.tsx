@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { useLiveEvent } from '../live'
 import type { Dashboard } from '../types'
 import {
   Alert,
@@ -59,20 +60,24 @@ export function DashboardPage() {
   const location = useLocation()
   const notice = (location.state as { notice?: string } | null)?.notice
 
-  useEffect(() => {
-    let active = true
-    api
-      .dashboard()
-      .then((res) => {
-        if (active) setData(res.dashboard)
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Could not load your dashboard.')
-      })
-    return () => {
-      active = false
+  async function refresh() {
+    try {
+      const res = await api.dashboard()
+      setData(res.dashboard)
+      setError('')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load your dashboard.')
     }
+  }
+
+  useEffect(() => {
+    void refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useLiveEvent(() => {
+    void refresh()
+  })
 
   async function copyAccount() {
     if (!data?.virtual_account) return

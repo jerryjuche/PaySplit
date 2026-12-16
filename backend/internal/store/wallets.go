@@ -376,6 +376,11 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 		userID, endpoint, key, body); err != nil {
 		return MovementResult{}, err
 	}
+	if err := insertEventTx(ctx, tx, userID, "user", "money.updated", map[string]any{
+		"reason": "wallet_movement", "wallet_id": walletID, "amount_kobo": amountKobo, "direction": txType,
+	}); err != nil {
+		return MovementResult{}, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return MovementResult{}, err

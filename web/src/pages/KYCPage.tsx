@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useLiveEvent } from '../live'
 import type { KYCStatus, VirtualAccount } from '../types'
 import {
   Alert,
@@ -136,6 +137,11 @@ export function KYCPage() {
     void load(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Live KYC events replace the need to refresh or poll.
+  useLiveEvent((event) => {
+    if (event.type === 'kyc.updated' || event.type === 'account.updated') void load()
+  })
 
   useEffect(() => {
     statusRef.current = status

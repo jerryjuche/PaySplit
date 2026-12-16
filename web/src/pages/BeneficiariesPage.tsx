@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { useLiveEvent } from '../live'
 import type { Bank, Beneficiary } from '../types'
 import {
   Alert,
@@ -57,6 +58,10 @@ export function BeneficiariesPage() {
   useEffect(() => {
     void load()
   }, [])
+
+  useLiveEvent(() => {
+    void load()
+  }, 'money.updated')
 
   function reset() {
     setForm({ name: '', category: 'Family', narration: '', bank_code: '', bank_name: '', account_number: '' })

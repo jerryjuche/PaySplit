@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { useLiveEvent } from '../live'
 import type { Transaction, Wallet } from '../types'
 import {
   Alert,
@@ -52,6 +53,16 @@ export function WalletsPage() {
   useEffect(() => {
     void load()
   }, [])
+
+  useLiveEvent(() => {
+    void load()
+    if (selected) {
+      void api
+        .walletActivity(selected.id)
+        .then((res) => setActivity(res.transactions))
+        .catch(() => undefined)
+    }
+  }, 'money.updated')
 
   useEffect(() => {
     if (!selected) {

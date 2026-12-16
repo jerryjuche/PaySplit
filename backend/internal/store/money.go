@@ -308,6 +308,20 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		return SplitRun{}, err
 	}
 
+	if err := insertEventTx(ctx, tx, in.UserID, "user", "money.updated", map[string]any{
+		"reason":      "salary_split",
+		"run_id":      run.ID,
+		"status":      runStatus,
+		"amount_kobo": in.AmountKobo,
+	}); err != nil {
+		return SplitRun{}, err
+	}
+	if err := insertEventTx(ctx, tx, in.UserID, "admin", "admin.updated", map[string]any{
+		"reason": "salary_split", "user_id": in.UserID, "run_id": run.ID,
+	}); err != nil {
+		return SplitRun{}, err
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return SplitRun{}, err
 	}
@@ -561,6 +575,20 @@ func (s *Store) CompleteTransfer(ctx context.Context, id, providerRef string) er
 	if err := recomputeRunStatusTx(ctx, tx, transfer.SplitRunID); err != nil {
 		return err
 	}
+	if err := insertEventTx(ctx, tx, transfer.UserID, "user", "money.updated", map[string]any{
+		"reason":      "transfer_succeeded",
+		"run_id":      transfer.SplitRunID,
+		"status":      "succeeded",
+		"reference":   transfer.Reference,
+		"amount_kobo": transfer.AmountKobo,
+	}); err != nil {
+		return err
+	}
+	if err := insertEventTx(ctx, tx, transfer.UserID, "admin", "admin.updated", map[string]any{
+		"reason": "transfer_succeeded", "user_id": transfer.UserID, "run_id": transfer.SplitRunID,
+	}); err != nil {
+		return err
+	}
 
 	return tx.Commit(ctx)
 }
@@ -640,6 +668,21 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 		return err
 	}
 	if err := recomputeRunStatusTx(ctx, tx, transfer.SplitRunID); err != nil {
+		return err
+	}
+	if err := insertEventTx(ctx, tx, transfer.UserID, "user", "money.updated", map[string]any{
+		"reason":      "transfer_failed",
+		"run_id":      transfer.SplitRunID,
+		"status":      "failed",
+		"reference":   transfer.Reference,
+		"amount_kobo": transfer.AmountKobo,
+		"message":     reason,
+	}); err != nil {
+		return err
+	}
+	if err := insertEventTx(ctx, tx, transfer.UserID, "admin", "admin.updated", map[string]any{
+		"reason": "transfer_failed", "user_id": transfer.UserID, "run_id": transfer.SplitRunID,
+	}); err != nil {
 		return err
 	}
 

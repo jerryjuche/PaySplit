@@ -87,6 +87,12 @@ func (a *API) verifyKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.publish(r.Context(), userIDFrom(r), "user", "kyc.updated", map[string]any{
+		"kyc_status":      store.KYCStatusInProgress,
+		"id_check_status": session.IDCheckStatus,
+		"liveness_status": session.LivenessStatus,
+		"next_step":       "complete_liveness",
+	})
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status":          "pending_liveness",
 		"widget_ref":      session.WidgetRef,
@@ -208,6 +214,12 @@ func (a *API) createVirtualAccount(w http.ResponseWriter, r *http.Request) {
 		writeSalaryAccountProvisionError(w, err)
 		return
 	}
+	a.publish(r.Context(), user.ID, "user", "account.updated", map[string]any{
+		"account_number": va.AccountNumber, "bank_name": va.BankName, "status": va.Status,
+	})
+	a.publish(r.Context(), user.ID, "admin", "admin.updated", map[string]any{
+		"reason": "salary_account_created", "user_id": user.ID,
+	})
 
 	writeJSON(w, http.StatusCreated, map[string]any{"virtual_account": va})
 }

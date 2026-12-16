@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import { useLiveEvent } from '../live'
 import type { SplitRun, SplitRunSummary, Transaction } from '../types'
 import {
   Alert,
@@ -45,23 +46,33 @@ export function ActivityPage() {
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
 
-  useEffect(() => {
-    let active = true
-    Promise.all([
-      api.transactions({ limit: 100 }),
-      api.splitHistory(),
-    ])
-      .then(([txRes, runsRes]) => {
-        if (!active) return
-        setTransactions(txRes.transactions)
-        setRuns(runsRes.runs)
-      })
-      .catch((err) => active && setError(err instanceof Error ? err.message : 'Could not load activity.'))
-      .finally(() => active && setLoading(false))
-    return () => {
-      active = false
+  async function refresh() {
+    try {
+      const [txRes, runsRes] = await Promise.all([api.transactions({ limit: 100 }), api.splitHistory()])
+      setTransactions(txRes.transactions)
+      setRuns(runsRes.runs)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load activity.')
+    } finally {
+      setLoading(false)
     }
+  }
+
+  useEffect(() => {
+    void refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useLiveEvent((event) => {
+    void refresh()
+    const runId = selectedRun?.id
+    if (runId && (event.payload as { run_id?: string }).run_id === runId) {
+      void api
+        .splitRun(runId)
+        .then((res) => setSelectedRun(res.run))
+        .catch(() => undefined)
+    }
+  }, 'money.updated')
 
   useEffect(() => {
     const runId = params.get('run')

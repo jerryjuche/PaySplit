@@ -346,6 +346,16 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		WHERE user_id = $1::uuid AND endpoint = $2 AND key = $3`, userID, endpoint, key, body); err != nil {
 		return RunNowResult{}, err
 	}
+	if err := insertEventTx(ctx, tx, userID, "user", "money.updated", map[string]any{
+		"reason": "run_now", "run_id": runID, "status": runStatus,
+	}); err != nil {
+		return RunNowResult{}, err
+	}
+	if err := insertEventTx(ctx, tx, userID, "admin", "admin.updated", map[string]any{
+		"reason": "run_now", "user_id": userID, "run_id": runID,
+	}); err != nil {
+		return RunNowResult{}, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return RunNowResult{}, err

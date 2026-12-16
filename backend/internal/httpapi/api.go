@@ -116,6 +116,7 @@ func (a *API) routes(prefix string) []route {
 		r("PATCH", "/users/profile", authed(a.updateProfile)),
 		r("GET", "/users/notifications", authed(a.getNotifications)),
 		r("PATCH", "/users/notifications", authed(a.updateNotifications)),
+		r("GET", "/events", authed(a.events)),
 
 		// KYC and salary account
 		r("POST", "/kyc/initiate", authed(a.initiateKYC)),
@@ -163,6 +164,7 @@ func (a *API) routes(prefix string) []route {
 		r("POST", "/admin/auth/login", http.HandlerFunc(a.adminLogin)),
 		r("POST", "/admin/auth/forgot-password", http.HandlerFunc(a.adminForgotPassword)),
 		r("POST", "/admin/auth/reset-password", http.HandlerFunc(a.adminResetPassword)),
+		r("GET", "/admin/events", a.adminAuthed(a.adminEvents)),
 		r("GET", "/admin/profile", a.adminAuthed(a.adminProfile)),
 		r("PATCH", "/admin/profile", a.adminAuthed(a.adminProfile)),
 		r("PATCH", "/admin/password", a.adminAuthed(a.adminChangePassword)),

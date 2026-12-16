@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { LiveToasts, useLive } from '../live'
 import { Button } from '../ui'
 
 const customerNav = [
@@ -18,6 +19,7 @@ const accountNav = [
 
 export function Layout() {
   const { user, isAdmin, logout } = useAuth()
+  const { connected } = useLive()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
@@ -80,6 +82,9 @@ export function Layout() {
             ☰
           </button>
           <div className="topbar-right">
+            <span className={`live-status ${connected ? 'on' : ''}`} title="Live updates">
+              {connected ? 'Live updates on' : 'Reconnecting…'}
+            </span>
             <span className="topbar-email">{user?.email}</span>
           </div>
         </header>
@@ -87,6 +92,7 @@ export function Layout() {
           <Outlet />
         </main>
       </div>
+      <LiveToasts />
     </div>
   )
 }

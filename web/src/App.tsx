@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth'
+import { LiveUpdatesProvider } from './live'
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/Protected'
 import { Layout } from './components/Layout'
 import { ActivityPage } from './pages/ActivityPage'
@@ -43,6 +44,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <LiveUpdatesProvider>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route
@@ -99,6 +101,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </LiveUpdatesProvider>
       </AuthProvider>
     </BrowserRouter>
   )

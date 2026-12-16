@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useLiveEvent } from '../live'
 import type { Bank, SplitPreview, SplitRule, Wallet } from '../types'
 import {
   Alert,
@@ -90,6 +91,11 @@ export function RulesPage() {
   useEffect(() => {
     void load()
   }, [])
+
+  useLiveEvent(() => {
+    void load()
+    void loadPreview()
+  }, 'money.updated')
 
   async function loadPreview() {
     setPreviewing(true)

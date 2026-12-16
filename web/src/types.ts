@@ -18,6 +18,13 @@ export type User = {
   created_at: string
 }
 
+export type LiveEvent = {
+  id: number
+  type: string
+  payload: Record<string, unknown>
+  created_at: string
+}
+
 export type Tokens = {
   access_token: string
   refresh_token: string

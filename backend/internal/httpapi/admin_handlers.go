@@ -350,6 +350,12 @@ func (a *API) adminApproveKYC(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "reload user", err)
 		return
 	}
+	a.publish(r.Context(), user.ID, "user", "kyc.updated", map[string]any{
+		"kyc_status": updated.KYCStatus, "id_check_status": "passed", "liveness_status": "passed", "next_step": "none",
+	})
+	a.publish(r.Context(), user.ID, "admin", "admin.updated", map[string]any{
+		"reason": "kyc_approved", "user_id": user.ID, "kyc_status": updated.KYCStatus,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":   "approved",
 		"verified": verified,
@@ -486,6 +492,9 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 	intent.Status = "initialized"
 
 	a.audit(r, "admin.payin.create", "payin_intent", intent.ID, map[string]any{"user_id": req.UserID, "amount_kobo": req.AmountKobo})
+	a.publish(r.Context(), req.UserID, "admin", "admin.updated", map[string]any{
+		"reason": "payin_created", "user_id": req.UserID, "payin_id": intent.ID,
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{"payin": intent, "checkout_url": checkoutURL})
 }
 
@@ -517,6 +526,9 @@ func (a *API) adminPayInsSimulate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(r, "admin.payin.simulate", "payin_intent", intent.ID, map[string]any{"amount_kobo": intent.AmountKobo})
+	a.publish(r.Context(), intent.UserID, "admin", "admin.updated", map[string]any{
+		"reason": "payin_paid", "user_id": intent.UserID, "payin_id": intent.ID,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "paid", "payin_id": intent.ID})
 }
 
