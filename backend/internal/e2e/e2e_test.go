@@ -598,6 +598,37 @@ func TestPaystackSalaryPath(t *testing.T) {
 		t.Fatalf("transfer sent %d times this run, want 1", got)
 	}
 
+	// The transfer outcome must reach the allocation, run and transactions.
+	code, resp = c.do(http.MethodGet, "/v1/splits/history/"+runID, token, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("split detail after transfer: %d %v", code, resp)
+	}
+	run = resp["run"].(map[string]any)
+	if got := mustString(t, run, "status"); got != "successful" {
+		t.Fatalf("run status after transfer = %q, want successful", got)
+	}
+	for _, raw := range run["allocations"].([]any) {
+		a := raw.(map[string]any)
+		if got := mustString(t, a, "status"); got != "success" {
+			t.Fatalf("allocation %s status = %q, want success", mustString(t, a, "name"), got)
+		}
+	}
+	code, resp = c.do(http.MethodGet, "/v1/transactions?limit=20", token, "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("transactions: %d %v", code, resp)
+	}
+	txnTypes := map[string]int{}
+	for _, raw := range resp["transactions"].([]any) {
+		tx := raw.(map[string]any)
+		txnTypes[mustString(t, tx, "type")]++
+		if typ := mustString(t, tx, "type"); (typ == "transfer" || typ == "split") && mustString(t, tx, "status") != "success" {
+			t.Fatalf("transaction %+v is not success", tx)
+		}
+	}
+	if txnTypes["salary"] != 1 || txnTypes["transfer"] != 1 || txnTypes["split"] != 1 {
+		t.Fatalf("transaction types = %v, want one salary, one transfer, one split", txnTypes)
+	}
+
 	// A provider retry must be a no-op: no second verify, salary or payout.
 	if code := c.webhook(body, sign(mock.secret, body)); code != http.StatusOK {
 		t.Fatalf("replayed webhook: %d", code)

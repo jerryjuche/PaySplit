@@ -211,21 +211,25 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		return RunNowResult{}, errors.New("store: no active split rules")
 	}
 
-	successful, skipped := 0, 0
+	successful, skipped, pendingPayouts := 0, 0, 0
 	for _, item := range items {
-		if item.Status == "skipped" {
+		if item.Status == "skipped" || item.AmountKobo <= 0 {
 			skipped++
-		} else {
-			successful++
+			continue
+		}
+		successful++
+		if item.Destination != "save" {
+			pendingPayouts++
 		}
 	}
 	runStatus := "successful"
-	if skipped > 0 {
-		if successful == 0 {
-			runStatus = "failed"
-		} else {
-			runStatus = "partially_completed"
-		}
+	switch {
+	case pendingPayouts > 0:
+		runStatus = "pending"
+	case skipped > 0 && successful == 0:
+		runStatus = "failed"
+	case skipped > 0:
+		runStatus = "partially_completed"
 	}
 
 	var runID string
@@ -249,12 +253,12 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		var allocID string
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO split_allocations (split_run_id, split_rule_id, destination, name, amount_kobo,
-				requested_kobo, available_kobo, status, skip_reason, kind, priority, account_number, bank_code)
-			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, 'rule', $10, NULLIF($11, ''), NULLIF($12, ''))
+				requested_kobo, available_kobo, status, skip_reason, kind, priority, account_number, bank_code, wallet_id)
+			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, 'rule', $10, NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, '')::uuid)
 			RETURNING id::text`,
 			runID, item.RuleID, item.Destination, item.Name, item.AmountKobo,
 			item.RequestedKobo, item.AvailableKobo, allocStatus, item.SkipReason, item.Priority,
-			item.AccountNumber, item.BankCode).Scan(&allocID); err != nil {
+			item.AccountNumber, item.BankCode, item.WalletID).Scan(&allocID); err != nil {
 			return RunNowResult{}, err
 		}
 		if item.Status == "skipped" || item.AmountKobo <= 0 {
@@ -295,9 +299,9 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		// transfer or bills
 		credits[AccountPayoutPending] += item.AmountKobo
 
-		recipientCode, accountName := "", ""
+		recipientCode, accountName, beneficiaryID := "", "", ""
 		if b, err := findBeneficiaryTx(ctx, tx, userID, item.AccountNumber, item.BankCode); err == nil {
-			recipientCode, accountName = b.RecipientCode, b.AccountName
+			recipientCode, accountName, beneficiaryID = b.RecipientCode, b.AccountName, b.ID
 		} else if !errors.Is(err, ErrNotFound) {
 			return RunNowResult{}, err
 		}
@@ -312,7 +316,7 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		}
 
 		txnID, err := insertTransaction(ctx, tx, userID, item.Destination, "pending", item.AmountKobo,
-			reference, "Payout to "+item.Name, "", "", runID)
+			reference, "Payout to "+item.Name, "", beneficiaryID, runID)
 		if err != nil {
 			return RunNowResult{}, err
 		}

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/jerryjuche/paysplit/backend/internal/core/splitter"
 )
 
@@ -96,6 +98,8 @@ type Allocation struct {
 	Priority      int    `json:"priority"`
 	AccountNumber string `json:"account_number,omitempty"`
 	BankCode      string `json:"bank_code,omitempty"`
+	WalletID      string `json:"wallet_id,omitempty"`
+	BeneficiaryID string `json:"beneficiary_id,omitempty"`
 }
 
 // SplitRun is the result of one salary split.
@@ -138,45 +142,29 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		return SplitRun{}, err
 	}
 
-	coreRules := make([]splitter.Rule, 0, len(rules))
-	for _, r := range rules {
-		coreRules = append(coreRules, splitter.Rule{
-			ID:               r.ID,
-			Name:             r.Name,
-			Priority:         r.Priority,
-			ValueBps:         r.ValueBps,
-			AllocationMethod: r.AllocationMethod,
-			AmountKobo:       r.AmountKobo,
-			Destination:      splitter.Destination(r.Destination),
-			AccountName:      r.AccountName,
-			AccountNumber:    r.AccountNumber,
-			BankCode:         r.BankCode,
-		})
-	}
+	// planItems keeps each rule's wallet id, so save rules credit the right wallet.
+	items, allocated := planItems(in.AmountKobo, rules)
+	remainder := in.AmountKobo - allocated
 
-	plan, err := splitter.Build(in.AmountKobo, coreRules, splitter.Name{Type: splitter.Save, Label: "Savings"})
-	if err != nil {
-		return SplitRun{}, err
-	}
-
-	runStatus := "successful"
-	successfulRules, skippedRules := 0, 0
-	for _, a := range plan.Allocations {
-		if a.Kind != "rule" {
+	successfulRules, skippedRules, pendingPayouts := 0, 0, 0
+	for _, item := range items {
+		if item.Status == "skipped" || item.AmountKobo <= 0 {
+			skippedRules++
 			continue
 		}
-		if a.Status == "skipped" {
-			skippedRules++
-		} else if a.AmountKobo > 0 {
-			successfulRules++
+		successfulRules++
+		if item.Destination != string(splitter.Save) {
+			pendingPayouts++
 		}
 	}
-	if skippedRules > 0 {
-		if successfulRules == 0 {
-			runStatus = "failed"
-		} else {
-			runStatus = "partially_completed"
-		}
+	runStatus := "successful"
+	switch {
+	case pendingPayouts > 0:
+		runStatus = "pending"
+	case skippedRules > 0 && successfulRules == 0:
+		runStatus = "failed"
+	case skippedRules > 0:
+		runStatus = "partially_completed"
 	}
 
 	var run SplitRun
@@ -184,35 +172,44 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		INSERT INTO split_runs (salary_payment_id, user_id, total_kobo, allocated_kobo, remainder_kobo, status)
 		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)
 		RETURNING id::text, salary_payment_id::text, user_id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at`,
-		paymentID, in.UserID, in.AmountKobo, plan.AllocatedKobo, plan.RemainderKobo, runStatus).
+		paymentID, in.UserID, in.AmountKobo, allocated, remainder, runStatus).
 		Scan(&run.ID, &run.SalaryPayment, &run.UserID, &run.TotalKobo, &run.AllocatedKobo,
 			&run.RemainderKobo, &run.Status, &run.CreatedAt)
 	if err != nil {
 		return SplitRun{}, err
 	}
 
+	// Salary received is a first-class transaction so history and receipts show it.
+	memo := "Salary received"
+	if sender := strings.TrimSpace(in.SenderName); sender != "" {
+		memo = "Salary from " + sender
+	}
+	if _, err := insertTransaction(ctx, tx, in.UserID, "salary", "success", in.AmountKobo,
+		in.ProviderRef, memo, "", "", run.ID); err != nil {
+		return SplitRun{}, err
+	}
+
 	credits := make(map[string]int64, 4)
 	salaryAccount := SalaryCollectionAccount(in.UserID)
-	for _, a := range plan.Allocations {
-		// The remainder stays in the salary account; it is not an allocation row.
-		if a.Kind == "remainder" {
-			credits[salaryAccount] += a.AmountKobo
-			continue
-		}
+	// The remainder stays in the salary account; it is not an allocation row.
+	if remainder > 0 {
+		credits[salaryAccount] += remainder
+	}
 
+	for _, a := range items {
 		allocStatus := a.Status
-		if allocStatus == "success" && a.Type != splitter.Save {
+		if allocStatus == "success" && a.Destination != string(splitter.Save) {
 			allocStatus = "pending"
 		}
 		var allocID string
 		err := tx.QueryRow(ctx, `
 			INSERT INTO split_allocations (split_run_id, split_rule_id, destination, name, amount_kobo,
-				requested_kobo, available_kobo, status, skip_reason, kind, priority, account_number, bank_code)
-			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), NULLIF($13, ''))
+				requested_kobo, available_kobo, status, skip_reason, kind, priority, account_number, bank_code, wallet_id)
+			VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, 'rule', $10, NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, '')::uuid)
 			RETURNING id::text`,
-			run.ID, a.RuleID, string(a.Type), a.Name, a.AmountKobo,
-			a.RequestedKobo, a.AvailableKobo, allocStatus, a.SkipReason, a.Kind, a.Priority,
-			a.AccountNumber, a.BankCode).Scan(&allocID)
+			run.ID, a.RuleID, a.Destination, a.Name, a.AmountKobo,
+			a.RequestedKobo, a.AvailableKobo, allocStatus, a.SkipReason, a.Priority,
+			a.AccountNumber, a.BankCode, a.WalletID).Scan(&allocID)
 		if err != nil {
 			return SplitRun{}, err
 		}
@@ -220,42 +217,73 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		run.Allocations = append(run.Allocations, Allocation{
 			ID:            allocID,
 			SplitRuleID:   a.RuleID,
-			Destination:   string(a.Type),
+			Destination:   a.Destination,
 			Name:          a.Name,
 			AmountKobo:    a.AmountKobo,
 			RequestedKobo: a.RequestedKobo,
 			AvailableKobo: a.AvailableKobo,
 			Status:        allocStatus,
 			SkipReason:    a.SkipReason,
-			Kind:          a.Kind,
+			Kind:          "rule",
 			Priority:      a.Priority,
 			AccountNumber: a.AccountNumber,
 			BankCode:      a.BankCode,
+			WalletID:      a.WalletID,
 		})
 		if a.Status == "skipped" || a.AmountKobo <= 0 {
 			continue
 		}
 
-		account := SavingsAccount(in.UserID)
-		if a.Type != splitter.Save {
-			account = AccountPayoutPending
-			recipientCode, accountName := "", ""
-			if b, err := findBeneficiaryTx(ctx, tx, in.UserID, a.AccountNumber, a.BankCode); err == nil {
-				recipientCode, accountName = b.RecipientCode, b.AccountName
-			} else if !errors.Is(err, ErrNotFound) {
+		if a.Destination == string(splitter.Save) {
+			account := SavingsAccount(in.UserID)
+			if a.WalletID != "" {
+				var owner string
+				if err := tx.QueryRow(ctx, `
+					SELECT user_id::text FROM wallets
+					WHERE id = $1::uuid AND deleted_at IS NULL FOR UPDATE`, a.WalletID).Scan(&owner); err != nil {
+					if isNotFound(err) {
+						return SplitRun{}, ErrWalletNotFound
+					}
+					return SplitRun{}, err
+				}
+				if owner != in.UserID {
+					return SplitRun{}, ErrWalletNotFound
+				}
+				account = WalletLedgerAccount(in.UserID, a.WalletID)
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO ledger_accounts (code, kind, user_id) VALUES ($1, 'user', $2::uuid)
+					ON CONFLICT (code) DO NOTHING`, account, in.UserID); err != nil {
+					return SplitRun{}, err
+				}
+			}
+			credits[account] += a.AmountKobo
+			if _, err := insertTransaction(ctx, tx, in.UserID, "split", "success", a.AmountKobo,
+				transferReference(allocID), "Split to "+a.Name, a.WalletID, "", run.ID); err != nil {
 				return SplitRun{}, err
 			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO transfers (split_run_id, allocation_id, user_id, idempotency_ref, provider,
-					amount_kobo, account_number, bank_code, account_name, recipient_code, source_account)
-				VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 'paystack', $5, $6, $7, NULLIF($8, ''), $9, $10)`,
-				run.ID, allocID, in.UserID, transferReference(allocID), a.AmountKobo,
-				a.AccountNumber, a.BankCode, accountName, recipientCode, salaryAccount); err != nil {
-				return SplitRun{}, err
-			}
+			continue
 		}
 
-		credits[account] += a.AmountKobo
+		// transfer or bills
+		credits[AccountPayoutPending] += a.AmountKobo
+		recipientCode, accountName, beneficiaryID := "", "", ""
+		if b, err := findBeneficiaryTx(ctx, tx, in.UserID, a.AccountNumber, a.BankCode); err == nil {
+			recipientCode, accountName, beneficiaryID = b.RecipientCode, b.AccountName, b.ID
+		} else if !errors.Is(err, ErrNotFound) {
+			return SplitRun{}, err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO transfers (split_run_id, allocation_id, user_id, idempotency_ref, provider,
+				amount_kobo, account_number, bank_code, account_name, recipient_code, source_account)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 'paystack', $5, $6, $7, NULLIF($8, ''), $9, $10)`,
+			run.ID, allocID, in.UserID, transferReference(allocID), a.AmountKobo,
+			a.AccountNumber, a.BankCode, accountName, recipientCode, salaryAccount); err != nil {
+			return SplitRun{}, err
+		}
+		if _, err := insertTransaction(ctx, tx, in.UserID, a.Destination, "pending", a.AmountKobo,
+			transferReference(allocID), "Payout to "+a.Name, "", beneficiaryID, run.ID); err != nil {
+			return SplitRun{}, err
+		}
 	}
 
 	txn := ledgerTxn{Ref: run.ID, Memo: "Salary split " + run.ID}
@@ -337,7 +365,8 @@ func (s *Store) SplitRunByID(ctx context.Context, userID, runID string) (SplitRu
 	rows, err := s.pool.Query(ctx, `
 		SELECT id::text, COALESCE(split_rule_id::text, ''), destination, name, amount_kobo,
 		       requested_kobo, available_kobo, status, skip_reason, kind, priority,
-		       COALESCE(account_number, ''), COALESCE(bank_code, '')
+		       COALESCE(account_number, ''), COALESCE(bank_code, ''),
+		       COALESCE(wallet_id::text, ''), COALESCE(beneficiary_id::text, '')
 		FROM split_allocations WHERE split_run_id = $1::uuid ORDER BY priority, created_at`, runID)
 	if err != nil {
 		return SplitRun{}, err
@@ -348,7 +377,7 @@ func (s *Store) SplitRunByID(ctx context.Context, userID, runID string) (SplitRu
 		var a Allocation
 		if err := rows.Scan(&a.ID, &a.SplitRuleID, &a.Destination, &a.Name, &a.AmountKobo,
 			&a.RequestedKobo, &a.AvailableKobo, &a.Status, &a.SkipReason, &a.Kind,
-			&a.Priority, &a.AccountNumber, &a.BankCode); err != nil {
+			&a.Priority, &a.AccountNumber, &a.BankCode, &a.WalletID, &a.BeneficiaryID); err != nil {
 			return SplitRun{}, err
 		}
 		run.Allocations = append(run.Allocations, a)
@@ -370,10 +399,13 @@ type Transfer struct {
 	SourceAccount string
 	Status        string
 	Attempts      int
+	SplitRunID    string
+	AllocationID  string
 }
 
 const transferColumns = `id::text, user_id::text, idempotency_ref, amount_kobo, account_number, bank_code,
-	COALESCE(account_name, ''), COALESCE(recipient_code, ''), COALESCE(source_account, ''), status, attempts`
+	COALESCE(account_name, ''), COALESCE(recipient_code, ''), COALESCE(source_account, ''), status, attempts,
+	split_run_id::text, allocation_id::text`
 
 func transferReference(allocationID string) string {
 	return "ps_tr_" + strings.ReplaceAll(allocationID, "-", "")
@@ -382,7 +414,8 @@ func transferReference(allocationID string) string {
 func scanTransfer(row rowScanner) (Transfer, error) {
 	var t Transfer
 	err := row.Scan(&t.ID, &t.UserID, &t.Reference, &t.AmountKobo, &t.AccountNumber,
-		&t.BankCode, &t.AccountName, &t.RecipientCode, &t.SourceAccount, &t.Status, &t.Attempts)
+		&t.BankCode, &t.AccountName, &t.RecipientCode, &t.SourceAccount, &t.Status, &t.Attempts,
+		&t.SplitRunID, &t.AllocationID)
 	if isNotFound(err) {
 		return Transfer{}, ErrNotFound
 	}
@@ -492,14 +525,10 @@ func (s *Store) CompleteTransfer(ctx context.Context, id, providerRef string) er
 		return ErrNotFound
 	}
 
-	var transfer Transfer
-	err = tx.QueryRow(ctx, `
+	transfer, err := scanTransfer(tx.QueryRow(ctx, `
 		UPDATE transfers SET status = 'succeeded', provider_ref = NULLIF($2, ''), updated_at = now()
 		WHERE id = $1::uuid AND status IN ('pending', 'processing')
-		RETURNING `+transferColumns, id, providerRef).Scan(
-		&transfer.ID, &transfer.UserID, &transfer.Reference, &transfer.AmountKobo,
-		&transfer.AccountNumber, &transfer.BankCode, &transfer.AccountName,
-		&transfer.RecipientCode, &transfer.SourceAccount, &transfer.Status, &transfer.Attempts)
+		RETURNING `+transferColumns, id, providerRef))
 	if isNotFound(err) {
 		return ErrNotFound
 	}
@@ -515,6 +544,21 @@ func (s *Store) CompleteTransfer(ctx context.Context, id, providerRef string) er
 			{AccountCode: AccountPaidOut, AmountKobo: transfer.AmountKobo},
 		},
 	}); err != nil {
+		return err
+	}
+
+	// Keep the transaction, allocation and run in step with the transfer.
+	if _, err := tx.Exec(ctx, `
+		UPDATE transactions SET status = 'success'
+		WHERE user_id = $1::uuid AND reference = $2`, transfer.UserID, transfer.Reference); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE split_allocations SET status = 'success'
+		WHERE id = $1::uuid`, transfer.AllocationID); err != nil {
+		return err
+	}
+	if err := recomputeRunStatusTx(ctx, tx, transfer.SplitRunID); err != nil {
 		return err
 	}
 
@@ -556,14 +600,10 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 		return tx.Commit(ctx)
 	}
 
-	var transfer Transfer
-	err = tx.QueryRow(ctx, `
+	transfer, err := scanTransfer(tx.QueryRow(ctx, `
 		UPDATE transfers SET status = 'failed', failure_reason = $2, updated_at = now()
 		WHERE id = $1::uuid AND status IN ('pending', 'processing')
-		RETURNING `+transferColumns, id, reason).Scan(
-		&transfer.ID, &transfer.UserID, &transfer.Reference, &transfer.AmountKobo,
-		&transfer.AccountNumber, &transfer.BankCode, &transfer.AccountName,
-		&transfer.RecipientCode, &transfer.SourceAccount, &transfer.Status, &transfer.Attempts)
+		RETURNING `+transferColumns, id, reason))
 	if isNotFound(err) {
 		return ErrNotFound
 	}
@@ -588,7 +628,51 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 		return err
 	}
 
+	// Keep the transaction, allocation and run in step with the refund.
+	if _, err := tx.Exec(ctx, `
+		UPDATE transactions SET status = 'failed'
+		WHERE user_id = $1::uuid AND reference = $2`, transfer.UserID, transfer.Reference); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE split_allocations SET status = 'failed', skip_reason = $2
+		WHERE id = $1::uuid`, transfer.AllocationID, reason); err != nil {
+		return err
+	}
+	if err := recomputeRunStatusTx(ctx, tx, transfer.SplitRunID); err != nil {
+		return err
+	}
+
 	return tx.Commit(ctx)
+}
+
+// recomputeRunStatusTx derives the run status from its allocation outcomes.
+func recomputeRunStatusTx(ctx context.Context, tx pgx.Tx, runID string) error {
+	if runID == "" {
+		return nil
+	}
+	var pending, succeeded, failed, skipped int
+	if err := tx.QueryRow(ctx, `
+		SELECT
+			COUNT(*) FILTER (WHERE status = 'pending'),
+			COUNT(*) FILTER (WHERE status = 'success'),
+			COUNT(*) FILTER (WHERE status = 'failed'),
+			COUNT(*) FILTER (WHERE status = 'skipped')
+		FROM split_allocations WHERE split_run_id = $1::uuid`, runID).
+		Scan(&pending, &succeeded, &failed, &skipped); err != nil {
+		return err
+	}
+	status := "successful"
+	switch {
+	case pending > 0:
+		status = "pending"
+	case (failed > 0 || skipped > 0) && succeeded == 0:
+		status = "failed"
+	case failed > 0 || skipped > 0:
+		status = "partially_completed"
+	}
+	_, err := tx.Exec(ctx, `UPDATE split_runs SET status = $2 WHERE id = $1::uuid`, runID, status)
+	return err
 }
 
 // SettleTransferByRef handles a provider webhook for a transfer.
