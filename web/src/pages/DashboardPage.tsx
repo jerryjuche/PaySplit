@@ -29,11 +29,11 @@ const nextSteps: Record<string, { title: string; body: string; cta: string; to: 
     title: 'Complete your profile',
     body: 'Add your phone number and country so PaySplit can start identity verification.',
     cta: 'Complete profile',
-    to: '/onboarding',
+    to: '/kyc',
   },
   verify_identity: {
     title: 'Verify your identity',
-    body: 'Complete BVN or NIN verification with Dojah before receiving salary.',
+    body: 'Complete your BVN or NIN and face check before receiving salary.',
     cta: 'Start verification',
     to: '/kyc',
   },
