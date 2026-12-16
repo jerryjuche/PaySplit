@@ -186,22 +186,13 @@ export type KYCStatus = {
   kyc_status: string
   id_check_status: string
   liveness_status: string
-  widget_ref: string
   id_type: string
-  provider: string
-  app_id: string
-  public_key: string
-  widget_id: string
-  provider_reference: string
-  provider_ucode: string
   hosted_url: string
   next_step: string
   email_verified: boolean
   profile_complete: boolean
   country: string
   country_supported: boolean
-  widget_id_configured: boolean
-  sandbox_tools_enabled: boolean
   sandbox_mode: boolean
   sandbox_test_ids?: {
     bvn?: string
@@ -210,8 +201,6 @@ export type KYCStatus = {
 }
 
 export type KYCInitiate = {
-  widget_ref: string
-  provider: string
   id_type: string
   status: string
   kyc_status: string
@@ -221,7 +210,6 @@ export type KYCInitiate = {
     bvn?: string
     nin?: string
   }
-  config: Record<string, unknown>
 }
 
 export type AdminOverview = {

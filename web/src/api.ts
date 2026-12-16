@@ -255,7 +255,7 @@ export const api = {
     })
   },
   refreshKYC() {
-    return request<Record<string, unknown>>('/kyc/refresh', { method: 'POST' })
+    return request<KYCStatus>('/kyc/refresh', { method: 'POST' })
   },
   systemStatus() {
     return fetch('/readyz').then((res) => parseResponse<SystemStatus>(res))
@@ -449,7 +449,6 @@ export type SystemStatus = {
   database: string
   paystack: string
   kyc: string
-  kyc_widget_configured?: boolean
   sandbox_tools_enabled: boolean
   env: string
 }
