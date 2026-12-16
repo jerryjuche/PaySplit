@@ -40,9 +40,9 @@ const nextSteps: Record<string, { title: string; body: string; cta: string; to: 
   },
   create_salary_account: {
     title: 'Create your salary account',
-    body: 'Get a dedicated account number that receives your salary automatically.',
-    cta: 'Create account',
-    to: '/onboarding',
+    body: 'Add your BVN or NIN to open your dedicated account number for salary payments.',
+    cta: 'Add BVN or NIN',
+    to: '/kyc',
   },
   create_split_rules: {
     title: 'Plan your first split',
@@ -167,8 +167,8 @@ export function DashboardPage() {
               title="No salary account yet"
               message="Create an account number after identity verification."
               action={
-                <Link className="text-link" to="/onboarding">
-                  Go to onboarding →
+                <Link className="text-link" to="/kyc">
+                  Add BVN or NIN →
                 </Link>
               }
             />

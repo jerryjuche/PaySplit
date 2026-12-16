@@ -451,6 +451,7 @@ export function KYCPage() {
                   <Input
                     id="salary-id-number"
                     type="text"
+                    autoFocus
                     inputMode="numeric"
                     autoComplete="off"
                     placeholder={accountIdLabel === 'BVN' ? '22222222222' : '70123456789'}
