@@ -60,4 +60,4 @@ services:
       - key: EMAIL_FROM_NAME
         value: PaySplit
       - key: CORS_ORIGINS
-        value: http://localhost:3000
+        sync: false
