@@ -585,6 +585,15 @@ func (a *API) adminReconciliation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"reconciliation": summary})
 }
 
+func (a *API) adminRepairRuns(w http.ResponseWriter, r *http.Request) {
+	count, err := a.db.RepairRunStatuses(r.Context())
+	if err != nil {
+		a.fail(w, "repair runs", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repaired": count})
+}
+
 func (a *API) adminDeadJobs(w http.ResponseWriter, r *http.Request) {
 	list, err := a.db.ListDeadTransfers(r.Context(), 100)
 	if err != nil {

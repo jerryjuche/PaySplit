@@ -558,10 +558,13 @@ func (s *Store) ListDeadTransfers(ctx context.Context, limit int) ([]Transfer, e
 
 // ReconciliationSummary aggregates ledger health.
 type ReconciliationSummary struct {
-	GlobalLedgerKobo int64 `json:"global_ledger_kobo"`
-	TotalUsers       int64 `json:"total_users"`
-	TotalTransfers   int64 `json:"total_transfers"`
-	FailedTransfers  int64 `json:"failed_transfers"`
+	GlobalLedgerKobo    int64 `json:"global_ledger_kobo"`
+	LedgerBalanced      bool  `json:"ledger_balanced"`
+	TotalUsers          int64 `json:"total_users"`
+	TotalTransfers      int64 `json:"total_transfers"`
+	PendingTransfers    int64 `json:"pending_transfers"`
+	ProcessingTransfers int64 `json:"processing_transfers"`
+	FailedTransfers     int64 `json:"failed_transfers"`
 }
 
 func (s *Store) ReconciliationSummary(ctx context.Context) (ReconciliationSummary, error) {
@@ -573,8 +576,48 @@ func (s *Store) ReconciliationSummary(ctx context.Context) (ReconciliationSummar
 	}
 	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role='customer' AND deleted_at IS NULL`).Scan(&r.TotalUsers)
 	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers`).Scan(&r.TotalTransfers)
+	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers WHERE status='pending'`).Scan(&r.PendingTransfers)
+	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers WHERE status='processing'`).Scan(&r.ProcessingTransfers)
 	_ = s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM transfers WHERE status='failed'`).Scan(&r.FailedTransfers)
+	r.LedgerBalanced = r.GlobalLedgerKobo == 0
 	return r, nil
+}
+
+// RepairRunStatuses recomputes every split run status from its allocations.
+func (s *Store) RepairRunStatuses(ctx context.Context) (int64, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	rows, err := tx.Query(ctx, `SELECT id::text FROM split_runs`)
+	if err != nil {
+		return 0, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	for _, id := range ids {
+		if err := recomputeRunStatusTx(ctx, tx, id); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return int64(len(ids)), nil
 }
 
 // UpdateUserProfile updates a user's name and phone.

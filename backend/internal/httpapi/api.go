@@ -180,6 +180,7 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/admin/runs", a.adminAuthed(a.adminRuns)),
 		r("GET", "/admin/runs/{id}", a.adminAuthed(a.adminRunDetail)),
 		r("GET", "/admin/reconciliation", a.adminAuthed(a.adminReconciliation)),
+		r("POST", "/admin/reconciliation/repair", a.adminAuthed(a.adminRepairRuns)),
 		r("GET", "/admin/jobs/dead", a.adminAuthed(a.adminDeadJobs)),
 
 		// Docs
