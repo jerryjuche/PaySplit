@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import type { KYCStatus } from '../types'
+import type { KYCStatus, VirtualAccount } from '../types'
 import {
   Alert,
   Badge,
@@ -56,26 +56,25 @@ function startStep(status: KYCStatus): Step {
 function retryCopy(status: string): { title: string; body: string } {
   if (status === 'reverification_required') {
     return {
-      title: 'Please verify again',
-      body: 'Your identity needs another check before you can use your salary account. This usually takes about 3 minutes.',
+      title: 'Please complete the face check again',
+      body: 'We need a fresh liveness check before your salary account can be used. This usually takes about 3 minutes.',
     }
   }
   if (status === 'action_required') {
     return {
       title: 'More information needed',
-      body: 'The identity check needs another attempt. Confirm that your profile details match your ID document, then try again.',
+      body: 'The face check needs another attempt. Find a well-lit place, keep your face in frame, then try again.',
     }
   }
   return {
     title: 'Verification not approved',
-    body: 'The identity check could not be confirmed. Confirm that your details match your ID document, then try again.',
+    body: 'The face check could not be confirmed. Find a well-lit place, then try again.',
   }
 }
 
 export function KYCPage() {
   const { user, refreshUser, setUser } = useAuth()
   const [status, setStatus] = useState<KYCStatus | null>(null)
-  const [idType, setIdType] = useState<IdType>('bvn')
   const [step, setStep] = useState<Step>(1)
   const [phoneDigits, setPhoneDigits] = useState('')
   const [loading, setLoading] = useState(true)
@@ -86,9 +85,26 @@ export function KYCPage() {
   const [notice, setNotice] = useState('')
   const [hostedUrl, setHostedUrl] = useState('')
   const [retryOpen, setRetryOpen] = useState(false)
+  const [va, setVa] = useState<VirtualAccount | null>(null)
+  const [loadingAccount, setLoadingAccount] = useState(false)
+  const [accountIdType, setAccountIdType] = useState<IdType>('bvn')
+  const [accountIdNumber, setAccountIdNumber] = useState('')
+  const [creatingAccount, setCreatingAccount] = useState(false)
   const initialized = useRef(false)
   const statusRef = useRef<KYCStatus | null>(null)
   const checkingRef = useRef(false)
+
+  async function loadVirtualAccount() {
+    setLoadingAccount(true)
+    try {
+      const res = await api.virtualAccount()
+      setVa(res.virtual_account)
+    } catch {
+      setVa(null)
+    } finally {
+      setLoadingAccount(false)
+    }
+  }
 
   async function load(autoCheck = false) {
     try {
@@ -96,12 +112,14 @@ export function KYCPage() {
       statusRef.current = res
       setStatus(res)
       setHostedUrl(res.hosted_url || '')
-      if (res.id_type === 'bvn' || res.id_type === 'nin') setIdType(res.id_type)
       if (!initialized.current) {
         setStep(startStep(res))
         initialized.current = true
       }
-      if (res.kyc_status === 'approved') await refreshUser()
+      if (res.kyc_status === 'approved') {
+        await refreshUser()
+        void loadVirtualAccount()
+      }
       if (autoCheck && res.kyc_status === 'in_progress' && res.hosted_url) void silentRefresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load verification status.')
@@ -158,7 +176,7 @@ export function KYCPage() {
       await load()
       setStep(2)
       initialized.current = true
-      setNotice('Profile basics saved. Choose the identity document you want to verify.')
+      setNotice('Profile basics saved. Confirm your verification region to continue.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your profile basics.')
     } finally {
@@ -171,14 +189,14 @@ export function KYCPage() {
     setNotice('')
     setBusy(true)
     try {
-      const res = await api.initiateKYC(idType)
+      const res = await api.initiateKYC()
       setHostedUrl(res.hosted_url || '')
       setStatus((prev) =>
         prev
           ? {
               ...prev,
               kyc_status: res.kyc_status || 'in_progress',
-              id_type: res.id_type || idType,
+              id_type: res.id_type || prev.id_type || 'bvn',
               hosted_url: res.hosted_url || '',
               sandbox_mode: res.sandbox_mode ?? prev.sandbox_mode,
             }
@@ -189,9 +207,9 @@ export function KYCPage() {
       initialized.current = true
       await load()
       await refreshUser()
-      setNotice('Your secure verification session is ready. Open the verification page to continue.')
+      setNotice('Your secure face check is ready. Open the verification page to continue.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start identity verification.')
+      setError(err instanceof Error ? err.message : 'Could not start the face check.')
     } finally {
       setBusy(false)
     }
@@ -209,8 +227,10 @@ export function KYCPage() {
       statusRef.current = res
       setStatus(res)
       setHostedUrl(res.hosted_url || '')
-      if (res.id_type === 'bvn' || res.id_type === 'nin') setIdType(res.id_type)
-      if (res.kyc_status === 'approved') await refreshUser()
+      if (res.kyc_status === 'approved') {
+        await refreshUser()
+        void loadVirtualAccount()
+      }
     } catch {
       // Background checks stay quiet. The manual Check button shows errors.
     } finally {
@@ -228,15 +248,15 @@ export function KYCPage() {
       statusRef.current = res
       setStatus(res)
       setHostedUrl(res.hosted_url || '')
-      if (res.id_type === 'bvn' || res.id_type === 'nin') setIdType(res.id_type)
       if (res.kyc_status === 'approved') {
         await refreshUser()
+        await loadVirtualAccount()
       } else if (res.kyc_status === 'pending_review' || res.kyc_status === 'pending') {
         setNotice('Verification is still in review. Check again shortly.')
       } else if (res.kyc_status === 'in_progress') {
-        setNotice('Verification is still in progress. Finish on the secure page, then check again.')
+        setNotice('Verification is still in progress. Finish the face check on the secure page, then check again.')
       } else if (RETRY_STATUSES.has(res.kyc_status)) {
-        setNotice('Verification needs another attempt. Select Try again to restart.')
+        setNotice('The face check needs another attempt. Select Try again to restart.')
       } else {
         setNotice(`Status updated: ${titleCase(res.kyc_status || 'unknown')}.`)
       }
@@ -244,6 +264,28 @@ export function KYCPage() {
       setError(err instanceof Error ? err.message : 'Could not refresh the verification result.')
     } finally {
       setRefreshing(false)
+    }
+  }
+
+  async function createSalaryAccount(event: React.FormEvent) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    if (accountIdNumber.length !== 11) {
+      setError(`Enter your 11-digit ${accountIdType === 'bvn' ? 'BVN' : 'NIN'}.`)
+      return
+    }
+    setCreatingAccount(true)
+    try {
+      const res = await api.createVirtualAccount({ id_type: accountIdType, id_number: accountIdNumber })
+      setVa(res.virtual_account)
+      setAccountIdNumber('')
+      setNotice('Your salary account is ready.')
+      await refreshUser()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create your salary account.')
+    } finally {
+      setCreatingAccount(false)
     }
   }
 
@@ -271,14 +313,14 @@ export function KYCPage() {
   const profileReady = status.profile_complete && status.country_supported
   const testBvn = status.sandbox_test_ids?.bvn ?? '22222222222'
   const testNin = status.sandbox_test_ids?.nin ?? '70123456789'
-  const idLabel = idType === 'bvn' ? 'BVN' : 'NIN'
+  const accountIdLabel = accountIdType === 'bvn' ? 'BVN' : 'NIN'
   const copy = retryCopy(status.kyc_status)
 
   const header = (
     <PageHeader
       eyebrow="Identity"
       title="Profile Verification"
-      description="Complete three quick steps to verify your identity and unlock your salary account."
+      description="Complete a quick face check, then add your BVN or NIN to create your salary account."
       action={<StatusBadge status={status.kyc_status} />}
     />
   )
@@ -289,14 +331,170 @@ export function KYCPage() {
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {status.sandbox_mode && !approved ? (
         <Alert tone="warning">
-          Sandbox mode is active. Use test BVN <strong>{testBvn}</strong> or test NIN <strong>{testNin}</strong> on the
-          secure verification page.
+          Sandbox mode is active. Complete the face check on the secure verification page.
+        </Alert>
+      ) : null}
+      {status.sandbox_mode && approved && !va ? (
+        <Alert tone="warning">
+          Sandbox mode is active. Use test BVN <strong>{testBvn}</strong> or test NIN <strong>{testNin}</strong> to
+          create your salary account.
         </Alert>
       ) : null}
     </>
   )
 
   if (approved) {
+    if (loadingAccount && !va) {
+      return (
+        <>
+          {header}
+          {alerts}
+          <Loading label="Loading your salary account…" />
+        </>
+      )
+    }
+
+    if (!va) {
+      return (
+        <>
+          {header}
+          {alerts}
+          <div className="kyc-layout">
+            <div className="card kyc-wizard">
+              <div className="kyc-progress" role="list" aria-label="Verification steps">
+                {['Profile Basics', 'Verification Region', 'Face Check', 'Salary Account'].map((label, index) => {
+                  const done = index < 3
+                  const active = index === 3
+                  return (
+                    <div
+                      key={label}
+                      className={`kyc-progress-step ${done ? 'done' : active ? 'active' : ''}`}
+                      role="listitem"
+                      aria-current={active ? 'step' : undefined}
+                    >
+                      <span className="kyc-progress-track" />
+                      <span className="kyc-progress-label">
+                        <span className="kyc-progress-dot">{done ? <CheckIcon size={12} /> : index + 1}</span>
+                        {label}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="kyc-step-head">
+                <span className="eyebrow">Final step</span>
+                <h2>Create your salary account</h2>
+                <p>
+                  Your face check passed. Add your BVN or NIN so we can open your dedicated salary account and give you
+                  an account number for salary payments.
+                </p>
+              </div>
+              <form className="kyc-form" onSubmit={createSalaryAccount}>
+                <Field label="Identity type" hint="Use the identity number linked to your bank records.">
+                  <Select
+                    id="salary-id-type"
+                    className="kyc-select"
+                    value={accountIdType}
+                    onChange={(e) => {
+                      setAccountIdType(e.target.value as IdType)
+                      setAccountIdNumber('')
+                      if (error) setError('')
+                    }}
+                  >
+                    <option value="bvn">BVN — Bank Verification Number</option>
+                    <option value="nin">NIN — National Identification Number</option>
+                  </Select>
+                </Field>
+                <Field
+                  label={`${accountIdLabel} number`}
+                  hint={`Enter your 11-digit ${accountIdLabel}. We use it once to create the account and never store or log it.`}
+                >
+                  <Input
+                    id="salary-id-number"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder={accountIdLabel === 'BVN' ? '22222222222' : '70123456789'}
+                    value={accountIdNumber}
+                    onChange={(e) => {
+                      setAccountIdNumber(e.target.value.replace(/\D/g, '').slice(0, 11))
+                      if (error) setError('')
+                    }}
+                  />
+                </Field>
+                <div className="kyc-id-note">
+                  <IdIcon size={19} />
+                  <div>
+                    <strong>Why we ask for your {accountIdLabel}</strong>
+                    <p>
+                      Our banking partner requires your {accountIdLabel} to open your reserved salary account. PaySplit
+                      does not keep the number after the account is created.
+                    </p>
+                  </div>
+                </div>
+                <div className="kyc-actions kyc-actions-end">
+                  <Button
+                    type="submit"
+                    className="kyc-primary"
+                    loading={creatingAccount}
+                    disabled={accountIdNumber.length !== 11}
+                  >
+                    Create salary account
+                  </Button>
+                </div>
+              </form>
+            </div>
+            <aside className="stack gap">
+              <Card title="Verification summary">
+                <div className="kyc-summary-list">
+                  <div className="kyc-summary-row">
+                    <span className="kyc-summary-icon done">
+                      <CheckIcon size={15} />
+                    </span>
+                    <div className="grow">
+                      <strong>Profile basics</strong>
+                      <span className="muted">Phone and country</span>
+                    </div>
+                    <Badge tone="success">Complete</Badge>
+                  </div>
+                  <div className="kyc-summary-row">
+                    <span className="kyc-summary-icon done">
+                      <CheckIcon size={15} />
+                    </span>
+                    <div className="grow">
+                      <strong>Face check</strong>
+                      <span className="muted">Liveness</span>
+                    </div>
+                    <Badge tone="success">Passed</Badge>
+                  </div>
+                  <div className="kyc-summary-row">
+                    <span className="kyc-summary-icon">
+                      <IdIcon size={16} />
+                    </span>
+                    <div className="grow">
+                      <strong>Salary account</strong>
+                      <span className="muted">Needs BVN or NIN</span>
+                    </div>
+                    <Badge tone="warning">Action needed</Badge>
+                  </div>
+                </div>
+              </Card>
+              <div className="kyc-safe-note">
+                <ShieldIcon size={20} />
+                <div>
+                  <strong>Your data is protected</strong>
+                  <p>
+                    We send your {accountIdLabel} to our banking partner only to create your salary account. We never
+                    store or log the full number.
+                  </p>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </>
+      )
+    }
+
     return (
       <>
         {header}
@@ -307,10 +505,21 @@ export function KYCPage() {
               <CheckIcon size={42} />
             </span>
           </div>
-          <h2>Identity Approved</h2>
+          <h2>Salary Account Ready</h2>
           <p className="kyc-success-sub">
-            Your identity is confirmed. Finish your setup checklist to start splitting your salary automatically.
+            Your identity is confirmed and your dedicated salary account is active. Share this account number with
+            your employer to receive salary.
           </p>
+          <div className="kyc-region">
+            <span className="kyc-region-mark">{va.provider === 'monnify' ? 'M' : 'P'}</span>
+            <div className="grow">
+              <strong className="account-number">{va.account_number}</strong>
+              <span className="muted">
+                {va.bank_name} · {va.account_name}
+              </span>
+            </div>
+            <Badge tone="success">Active</Badge>
+          </div>
           <div className="kyc-success-steps">
             <div className="kyc-success-step done">
               <span className="kyc-success-step-icon">
@@ -318,15 +527,26 @@ export function KYCPage() {
               </span>
               <div className="grow">
                 <span className="eyebrow">Step 1</span>
-                <h3>Profile &amp; Identity Verification</h3>
-                <p className="muted">Biometric liveness</p>
+                <h3>Profile &amp; Face Check</h3>
+                <p className="muted">Liveness confirmed</p>
+              </div>
+              <Badge tone="success">Done</Badge>
+            </div>
+            <div className="kyc-success-step done">
+              <span className="kyc-success-step-icon">
+                <CheckIcon size={16} />
+              </span>
+              <div className="grow">
+                <span className="eyebrow">Step 2</span>
+                <h3>Salary Account</h3>
+                <p className="muted">Reserved account active</p>
               </div>
               <Badge tone="success">Done</Badge>
             </div>
             <div className="kyc-success-step">
-              <span className="kyc-success-step-icon">2</span>
+              <span className="kyc-success-step-icon">3</span>
               <div className="grow">
-                <span className="eyebrow">Step 2</span>
+                <span className="eyebrow">Step 3</span>
                 <h3>Setup Checklist</h3>
                 <p className="muted">Income, vaults &amp; rules</p>
               </div>
@@ -335,7 +555,7 @@ export function KYCPage() {
           </div>
           <div className="kyc-success-actions">
             <Link to="/dashboard" className="btn btn-secondary">
-              Skip
+              Go to Dashboard
             </Link>
             <Link to="/onboarding" className="btn btn-primary">
               Continue to Setup Checklist
@@ -356,12 +576,9 @@ export function KYCPage() {
             <ClockIcon />
           </div>
           <span className="eyebrow">Verification in review</span>
-          <h2>We are checking your result</h2>
-          <p>Your verification was submitted. This can take a few minutes. Check again shortly.</p>
+          <h2>We are checking your face check</h2>
+          <p>Your face check was submitted. This can take a few minutes. Check again shortly.</p>
           <div className="kyc-result-meta">
-            <div>
-              ID document <StatusBadge status={status.id_check_status} />
-            </div>
             <div>
               Face check <StatusBadge status={status.liveness_status} />
             </div>
@@ -392,9 +609,6 @@ export function KYCPage() {
           <h2>{copy.title}</h2>
           <p>{copy.body}</p>
           <div className="kyc-result-meta">
-            <div>
-              ID document <StatusBadge status={status.id_check_status} />
-            </div>
             <div>
               Face check <StatusBadge status={status.liveness_status} />
             </div>
@@ -468,7 +682,8 @@ export function KYCPage() {
                 <span className="eyebrow">Step 1 of 3</span>
                 <h2>Profile Basics</h2>
                 <p>
-                  Confirm your mobile number and country of residence. Use details that match your identity document.
+                  Confirm your mobile number and country of residence. We use these details for account updates and
+                  verification.
                 </p>
               </div>
               <form className="kyc-form" onSubmit={saveProfile}>
@@ -507,8 +722,8 @@ export function KYCPage() {
             <>
               <div className="kyc-step-head">
                 <span className="eyebrow">Step 2 of 3</span>
-                <h2>Select Verification Region</h2>
-                <p>Choose where your identity is registered and which document you will verify.</p>
+                <h2>Verification Region</h2>
+                <p>Confirm your region before you start the face check.</p>
               </div>
               <div className="kyc-form">
                 <Field label="Verification region">
@@ -521,27 +736,13 @@ export function KYCPage() {
                     <Badge tone="success">Available</Badge>
                   </div>
                 </Field>
-                <Field label="Identity document" hint="You will enter this number on the secure verification page.">
-                  <Select
-                    id="kyc-id-type"
-                    className="kyc-select"
-                    value={idType}
-                    onChange={(e) => setIdType(e.target.value as IdType)}
-                  >
-                    <option value="bvn">BVN — Bank Verification Number</option>
-                    <option value="nin">NIN — National Identification Number</option>
-                  </Select>
-                </Field>
                 <div className="kyc-id-note">
-                  <IdIcon size={19} />
+                  <FaceIcon size={19} />
                   <div>
-                    <strong>
-                      {idType === 'bvn' ? 'Bank Verification Number (BVN)' : 'National Identification Number (NIN)'}
-                    </strong>
+                    <strong>Next: Face check</strong>
                     <p>
-                      {idType === 'bvn'
-                        ? 'An 11-digit number linked to your bank account. Keep it ready before you continue.'
-                        : 'An 11-digit number issued by NIMC. Keep it ready before you continue.'}
+                      You will open a secure page and complete a quick liveness check. You do not need your BVN or NIN
+                      for this step.
                     </p>
                   </div>
                 </div>
@@ -571,15 +772,14 @@ export function KYCPage() {
               <span className="eyebrow">Step 3 of 3</span>
               <h2>Face Check</h2>
               <p>
-                Open the secure verification page to confirm your {idLabel} and finish a quick liveness check. Use a
-                well-lit place and keep your ID nearby.
+                Open the secure verification page and complete a quick liveness check. Use a well-lit place and look
+                directly at the camera.
               </p>
               <div className="kyc-handoff-tags">
                 <span className="kyc-tag">
-                  <IdIcon size={14} /> {idLabel}
+                  <FaceIcon size={14} /> Liveness check
                 </span>
-                <span className="kyc-tag">Document match</span>
-                <span className="kyc-tag">Liveness check</span>
+                <span className="kyc-tag">Secure session</span>
               </div>
               {hostedUrl ? (
                 <div className="kyc-handoff-actions">
@@ -599,11 +799,11 @@ export function KYCPage() {
                 </div>
               )}
               <p className="kyc-handoff-hint">
-                The secure page opens in this tab. After verification, you will return here and your result will load
+                The secure page opens in this tab. After the face check, return here and your result will load
                 automatically.
               </p>
               <button type="button" className="kyc-text-btn" onClick={() => goToStep(2)}>
-                Change identity document
+                Change verification region
               </button>
             </div>
           ) : null}
@@ -623,16 +823,6 @@ export function KYCPage() {
                 {profileReady ? <Badge tone="success">Complete</Badge> : <Badge tone="warning">Action needed</Badge>}
               </div>
               <div className="kyc-summary-row">
-                <span className={`kyc-summary-icon ${status.id_check_status === 'passed' ? 'done' : ''}`}>
-                  <IdIcon size={16} />
-                </span>
-                <div className="grow">
-                  <strong>Identity document</strong>
-                  <span className="muted">{status.id_type ? status.id_type.toUpperCase() : 'Not selected'}</span>
-                </div>
-                <StatusBadge status={status.id_check_status} />
-              </div>
-              <div className="kyc-summary-row">
                 <span className={`kyc-summary-icon ${status.liveness_status === 'passed' ? 'done' : ''}`}>
                   <FaceIcon size={17} />
                 </span>
@@ -642,6 +832,16 @@ export function KYCPage() {
                 </div>
                 <StatusBadge status={status.liveness_status} />
               </div>
+              <div className="kyc-summary-row">
+                <span className="kyc-summary-icon">
+                  <IdIcon size={16} />
+                </span>
+                <div className="grow">
+                  <strong>Salary account</strong>
+                  <span className="muted">BVN or NIN needed</span>
+                </div>
+                <Badge tone="info">After face check</Badge>
+              </div>
             </div>
           </Card>
           <div className="kyc-safe-note">
@@ -649,8 +849,8 @@ export function KYCPage() {
             <div>
               <strong>Your data is protected</strong>
               <p>
-                You enter your ID number on the secure verification page. PaySplit receives the result, not the full
-                number.
+                You complete the face check on our secure verification page. Your BVN or NIN is entered here only
+                after approval to create your salary account, and we never store or log the full number.
               </p>
             </div>
           </div>

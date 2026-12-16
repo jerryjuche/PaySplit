@@ -242,16 +242,19 @@ export const api = {
   virtualAccount() {
     return request<{ virtual_account: VirtualAccount }>('/virtual-account')
   },
-  createVirtualAccount() {
-    return request<{ virtual_account: VirtualAccount }>('/virtual-account', { method: 'POST' })
+  createVirtualAccount(input: { id_type: 'bvn' | 'nin'; id_number: string }) {
+    return request<{ virtual_account: VirtualAccount }>('/virtual-account', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
   },
   kycStatus() {
     return request<KYCStatus>('/kyc/status')
   },
-  initiateKYC(id_type: 'bvn' | 'nin') {
+  initiateKYC() {
     return request<KYCInitiate>('/kyc/initiate', {
       method: 'POST',
-      body: JSON.stringify({ id_type }),
+      body: JSON.stringify({}),
     })
   },
   refreshKYC() {

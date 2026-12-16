@@ -5,14 +5,13 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { fadeUp, stagger } from '../motion'
 import type { KYCStatus, User, VirtualAccount } from '../types'
-import { Alert, Badge, Button, Card, Loading, PageHeader, StatusBadge, formatDate } from '../ui'
+import { Alert, Badge, Card, Loading, PageHeader, StatusBadge, formatDate } from '../ui'
 
 export function OnboardingPage() {
   const { user, setUser } = useAuth()
   const [kyc, setKyc] = useState<KYCStatus | null>(null)
   const [va, setVa] = useState<VirtualAccount | null>(null)
   const [loading, setLoading] = useState(true)
-  const [creating, setCreating] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -36,21 +35,6 @@ export function OnboardingPage() {
     }
   }, [setUser])
 
-  async function createSalaryAccount() {
-    setError('')
-    setNotice('')
-    setCreating(true)
-    try {
-      const res = await api.createVirtualAccount()
-      setVa(res.virtual_account)
-      setNotice('Salary account created.')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the salary account.')
-    } finally {
-      setCreating(false)
-    }
-  }
-
   if (loading) return <Loading label="Loading setup checklist…" />
 
   const currentUser = user as User | null
@@ -65,7 +49,7 @@ export function OnboardingPage() {
       <PageHeader
         eyebrow="Setup"
         title="Setup checklist"
-        description="Track your account setup here. Each step takes only a few minutes."
+        description="Track your account setup. Each step takes only a few minutes."
       />
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -87,14 +71,19 @@ export function OnboardingPage() {
         </Step>
         <Step done={kycApproved} index="3" title="Verify identity">
           <span className="muted">
-            {kycApproved ? 'Your identity is approved.' : 'Verify your BVN or NIN and face check.'}
+            {kycApproved ? 'Your face check is approved.' : 'Complete a quick face check.'}
           </span>
           {!kycApproved ? <Link to="/kyc">Open verification →</Link> : null}
         </Step>
         <Step done={Boolean(va)} index="4" title="Salary account">
           <span className="muted">
-            {va ? `${va.bank_name} · ${va.account_number}` : 'Create your dedicated account number.'}
+            {va
+              ? `${va.bank_name} · ${va.account_number}`
+              : kycApproved
+                ? 'Add your BVN or NIN to create your dedicated account number.'
+                : 'Available after the face check.'}
           </span>
+          {!va && kycApproved ? <Link to="/kyc">Add BVN or NIN →</Link> : null}
         </Step>
       </m.div>
 
@@ -105,16 +94,12 @@ export function OnboardingPage() {
         >
           <div className="detail-list">
             <div>
-              <span className="muted">ID type</span>
-              <strong>{kyc?.id_type ? kyc.id_type.toUpperCase() : 'Not selected'}</strong>
-            </div>
-            <div>
-              <span className="muted">ID check</span>
-              <StatusBadge status={kyc?.id_check_status ?? 'not_started'} />
-            </div>
-            <div>
-              <span className="muted">Liveness</span>
+              <span className="muted">Face check</span>
               <StatusBadge status={kyc?.liveness_status ?? 'not_started'} />
+            </div>
+            <div>
+              <span className="muted">Overall status</span>
+              <StatusBadge status={kyc?.kyc_status ?? currentUser?.kyc_status ?? 'not_started'} />
             </div>
           </div>
           {kycApproved ? (
@@ -125,7 +110,7 @@ export function OnboardingPage() {
                 <p className="muted">
                   {va
                     ? 'Your salary account is ready for salary payments.'
-                    : 'You can now create your salary account and activate split rules.'}
+                    : 'Add your BVN or NIN to create your salary account and activate split rules.'}
                 </p>
                 <Link to="/kyc" className="text-link">
                   View verification details →
@@ -155,17 +140,19 @@ export function OnboardingPage() {
                 </div>
               ) : null}
             </div>
+          ) : kycApproved ? (
+            <div className="checklist-card-action">
+              <p className="muted">Add your BVN or NIN after identity approval to create your salary account.</p>
+              <Link to="/kyc" className="btn btn-primary btn-block">
+                Add BVN or NIN
+              </Link>
+            </div>
           ) : (
             <>
-              <p className="muted">Your salary account is created after identity approval.</p>
-              <Button onClick={createSalaryAccount} loading={creating} disabled={!kycApproved} className="btn-block">
-                Create salary account
-              </Button>
-              {!kycApproved ? (
-                <p className="muted small checklist-card-hint">
-                  Verify your identity first. <Link to="/kyc">Open verification →</Link>
-                </p>
-              ) : null}
+              <p className="muted">Your salary account is created after the face check and BVN or NIN check.</p>
+              <p className="muted small checklist-card-hint">
+                Complete verification first. <Link to="/kyc">Open verification →</Link>
+              </p>
             </>
           )}
         </Card>
