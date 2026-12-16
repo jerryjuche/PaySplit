@@ -356,6 +356,15 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 		return MovementResult{}, err
 	}
 
+	txType, memo := "wallet_to_salary", "Moved from wallet to salary"
+	if !toSalary {
+		txType, memo = "salary_to_wallet", "Moved from salary to wallet"
+	}
+	if _, err := insertTransaction(ctx, tx, userID, txType, "success", amountKobo,
+		"wallet_movement:"+endpoint+":"+key, memo, walletID, "", ""); err != nil {
+		return MovementResult{}, err
+	}
+
 	body, err := json.Marshal(result)
 	if err != nil {
 		return MovementResult{}, err

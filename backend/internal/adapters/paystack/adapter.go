@@ -43,6 +43,12 @@ func (c *Client) TestMode() bool {
 	return strings.HasPrefix(c.secret, "sk_test_")
 }
 
+// LiveMoneyAllowed reports whether the client may create payment links or
+// send money with a live key. Bank lookups and recipients stay allowed.
+func (c *Client) LiveMoneyAllowed() bool {
+	return c.TestMode() || c.AllowLiveTransfers
+}
+
 // APIError is a provider error with its code.
 type APIError struct {
 	Status  int
@@ -275,8 +281,12 @@ type InitializeCheckoutResult struct {
 	Reference        string `json:"reference"`
 }
 
-// InitializeCheckout starts a payment checkout.
+// InitializeCheckout starts a payment checkout. Live keys are refused unless
+// PAYSTACK_ALLOW_LIVE_TRANSFERS=true.
 func (c *Client) InitializeCheckout(ctx context.Context, in InitializeCheckoutInput) (InitializeCheckoutResult, error) {
+	if !c.LiveMoneyAllowed() {
+		return InitializeCheckoutResult{}, errors.New("paystack: refusing live checkout: set PAYSTACK_ALLOW_LIVE_TRANSFERS=true to allow it")
+	}
 	payload := map[string]any{
 		"amount":       in.AmountKobo,
 		"email":        in.Email,

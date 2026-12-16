@@ -455,27 +455,38 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "provider_unconfigured", "Paystack is not configured.")
 		return
 	}
-	res, err := a.paystack.InitializeCheckout(r.Context(), paystack.InitializeCheckoutInput{
-		AmountKobo:  req.AmountKobo,
-		Email:       user.Email,
-		CallbackURL: a.cfg.AppBaseURL + "/paystack/callback",
-		Reference:   intent.Reference,
-	})
-	if err != nil {
-		a.log.Warn("initialize checkout", "error", err)
-		writeError(w, http.StatusBadGateway, "provider_error", "Paystack did not initialize the checkout.")
-		return
+
+	providerRef := intent.Reference
+	checkoutURL := ""
+	if a.paystack.LiveMoneyAllowed() {
+		res, err := a.paystack.InitializeCheckout(r.Context(), paystack.InitializeCheckoutInput{
+			AmountKobo:  req.AmountKobo,
+			Email:       user.Email,
+			CallbackURL: a.cfg.AppBaseURL + "/paystack/callback",
+			Reference:   intent.Reference,
+		})
+		if err != nil {
+			a.log.Warn("initialize checkout", "error", err)
+			writeError(w, http.StatusBadGateway, "provider_error", "Paystack did not initialize the checkout.")
+			return
+		}
+		providerRef = res.Reference
+		checkoutURL = res.AuthorizationURL
+	} else {
+		// A live key is used for lookups only until live money is enabled.
+		// Keep the local pay-in so the sandbox simulate action can credit it.
+		a.log.Info("live Paystack checkout skipped", "payin_id", intent.ID)
 	}
-	if err := a.db.UpdatePayinIntentCheckout(r.Context(), intent.ID, res.Reference, res.AuthorizationURL); err != nil {
+	if err := a.db.UpdatePayinIntentCheckout(r.Context(), intent.ID, providerRef, checkoutURL); err != nil {
 		a.fail(w, "update payin intent", err)
 		return
 	}
-	intent.ProviderRef = res.Reference
-	intent.CheckoutURL = res.AuthorizationURL
+	intent.ProviderRef = providerRef
+	intent.CheckoutURL = checkoutURL
 	intent.Status = "initialized"
 
 	a.audit(r, "admin.payin.create", "payin_intent", intent.ID, map[string]any{"user_id": req.UserID, "amount_kobo": req.AmountKobo})
-	writeJSON(w, http.StatusCreated, map[string]any{"payin": intent, "checkout_url": res.AuthorizationURL})
+	writeJSON(w, http.StatusCreated, map[string]any{"payin": intent, "checkout_url": checkoutURL})
 }
 
 func (a *API) adminPayInsSimulate(w http.ResponseWriter, r *http.Request) {

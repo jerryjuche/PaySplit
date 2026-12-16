@@ -307,6 +307,10 @@ func (a *API) handlePaystackCharge(r *http.Request, event paystackEvent) error {
 	if a.paystack == nil {
 		return errors.New("webhook: paystack client is not configured")
 	}
+	if !a.paystack.LiveMoneyAllowed() {
+		a.log.Warn("live paystack charge ignored: live money is disabled", "reference", event.Data.Reference)
+		return nil
+	}
 
 	// Never credit from the webhook body alone. Verify with Paystack first.
 	verified, err := a.paystack.VerifyTransaction(r.Context(), paystack.VerifyTransactionInput{
