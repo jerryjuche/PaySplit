@@ -317,7 +317,13 @@ func (a *API) ensureMonnifyAccount(ctx context.Context, user store.User, idType,
 	}
 	created, err := a.monnify.CreateReservedAccount(ctx, input)
 	if err != nil {
-		return store.VirtualAccount{}, fmt.Errorf("create reserved account: %w", err)
+		// Monnify refuses to reserve a second account for the same customer
+		// (R42). Recover the existing account by reference instead of failing.
+		if got, gerr := a.monnify.GetReservedAccount(ctx, accountRef); gerr == nil && strings.TrimSpace(got.AccountNumber) != "" {
+			created = got
+		} else {
+			return store.VirtualAccount{}, fmt.Errorf("create reserved account: %w", err)
+		}
 	}
 	if strings.TrimSpace(created.AccountNumber) == "" {
 		return store.VirtualAccount{}, errors.New("monnify returned an empty reserved account number")

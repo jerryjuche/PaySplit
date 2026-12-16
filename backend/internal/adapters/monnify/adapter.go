@@ -293,6 +293,55 @@ func (c *Client) CreateReservedAccount(ctx context.Context, in CreateReservedAcc
 	return result, nil
 }
 
+// GetReservedAccount retrieves an existing reserved account by its account
+// reference. Use it to recover an account that was created earlier but whose
+// result was lost, instead of creating a duplicate.
+func (c *Client) GetReservedAccount(ctx context.Context, accountReference string) (ReservedAccount, error) {
+	token, err := c.accessToken(ctx)
+	if err != nil {
+		return ReservedAccount{}, err
+	}
+
+	var out struct {
+		AccountNumber        string `json:"accountNumber"`
+		AccountName          string `json:"accountName"`
+		BankName             string `json:"bankName"`
+		AccountReference     string `json:"accountReference"`
+		ReservationReference string `json:"reservationReference"`
+		Accounts             []struct {
+			BankCode      string `json:"bankCode"`
+			BankName      string `json:"bankName"`
+			AccountNumber string `json:"accountNumber"`
+		} `json:"accounts"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v2/bank-transfer/reserved-accounts/"+url.PathEscape(strings.TrimSpace(accountReference)), token, nil, &out); err != nil {
+		return ReservedAccount{}, err
+	}
+
+	result := ReservedAccount{
+		AccountReference:     out.AccountReference,
+		AccountNumber:        strings.TrimSpace(out.AccountNumber),
+		AccountName:          strings.TrimSpace(out.AccountName),
+		BankName:             strings.TrimSpace(out.BankName),
+		ReservationReference: strings.TrimSpace(out.ReservationReference),
+	}
+	if result.AccountNumber == "" {
+		for _, a := range out.Accounts {
+			if strings.TrimSpace(a.AccountNumber) != "" {
+				result.AccountNumber = strings.TrimSpace(a.AccountNumber)
+				if result.BankName == "" {
+					result.BankName = strings.TrimSpace(a.BankName)
+				}
+				break
+			}
+		}
+	}
+	if result.AccountReference == "" {
+		result.AccountReference = strings.TrimSpace(accountReference)
+	}
+	return result, nil
+}
+
 // Amount is a naira amount Monnify may send as a JSON string or number.
 type Amount string
 
