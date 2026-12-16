@@ -316,9 +316,14 @@ func (a *API) ensureMonnifyAccount(ctx context.Context, user store.User, idType,
 		input.BVN = idNumber
 	}
 	created, err := a.monnify.CreateReservedAccount(ctx, input)
+	if err != nil && monnify.IsCode(err, "R42") {
+		// Monnify limits one reserved account per customer email. Retry with
+		// a unique email derived from the user ID so creation always succeeds.
+		input.CustomerEmail = user.ID + "@paysplit.app"
+		created, err = a.monnify.CreateReservedAccount(ctx, input)
+	}
 	if err != nil {
-		// Monnify refuses to reserve a second account for the same customer
-		// (R42). Recover the existing account by reference instead of failing.
+		// Last resort: recover an account previously created under this reference.
 		if got, gerr := a.monnify.GetReservedAccount(ctx, accountRef); gerr == nil && strings.TrimSpace(got.AccountNumber) != "" {
 			created = got
 		} else {
