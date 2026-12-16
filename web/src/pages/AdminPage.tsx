@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api } from '../api'
+import { ApiError, api } from '../api'
+import { useAuth } from '../auth'
 import type { AdminOverview, AdminUserDetail, AdminUserListItem, PayinIntent } from '../types'
 import {
   Alert,
@@ -21,7 +22,101 @@ import {
   titleCase,
 } from '../ui'
 
+const kycFilters = [
+  { value: '', label: 'All KYC' },
+  { value: 'not_started', label: 'Not started' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'pending_review', label: 'Pending review' },
+  { value: 'action_required', label: 'Action required' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'reverification_required', label: 'Reverification required' },
+]
+
 export function AdminPage() {
+  const { user, refreshUser } = useAuth()
+  if (user?.must_change_password) {
+    return <AdminChangePassword onChanged={() => refreshUser()} />
+  }
+  return <AdminConsole />
+}
+
+function AdminChangePassword({ onChanged }: { onChanged: () => Promise<unknown> }) {
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    setError('')
+    if (newPassword.length < 8) {
+      setError('Use at least 8 characters for the new password.')
+      return
+    }
+    if (newPassword !== confirm) {
+      setError('The passwords do not match.')
+      return
+    }
+    setBusy(true)
+    try {
+      await api.adminChangePassword(currentPassword, newPassword)
+      await onChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change the password.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Admin"
+        title="Change your password"
+        description="Your admin account uses a seeded password. Set a new password to open the console."
+      />
+      {error ? <Alert tone="danger">{error}</Alert> : null}
+      <Card title="New password" className="narrow-card">
+        <form onSubmit={submit} className="stack">
+          <Field label="Current password">
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="New password" hint="At least 8 characters.">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Confirm new password">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              required
+            />
+          </Field>
+          <Button type="submit" loading={busy}>
+            Save password
+          </Button>
+        </form>
+      </Card>
+    </>
+  )
+}
+
+function AdminConsole() {
   const [overview, setOverview] = useState<AdminOverview | null>(null)
   const [users, setUsers] = useState<AdminUserListItem[]>([])
   const [payins, setPayins] = useState<PayinIntent[]>([])
@@ -35,17 +130,23 @@ export function AdminPage() {
   const [notice, setNotice] = useState('')
   const [payinAmount, setPayinAmount] = useState('')
   const [payinCreated, setPayinCreated] = useState<PayinIntent | null>(null)
+  const [payinCheckoutUrl, setPayinCheckoutUrl] = useState('')
+  const [sandboxEnabled, setSandboxEnabled] = useState(false)
+  const [lastLoaded, setLastLoaded] = useState('')
 
   async function load() {
     try {
-      const [ovRes, usersRes, payinRes] = await Promise.all([
+      const [ovRes, usersRes, payinRes, statusRes] = await Promise.all([
         api.adminOverview(),
         api.adminUsers({ limit: 100 }),
         api.adminPayins(),
+        api.systemStatus().catch(() => null),
       ])
       setOverview(ovRes.overview)
       setUsers(usersRes.users)
       setPayins(payinRes.payins)
+      setSandboxEnabled(Boolean(statusRes?.sandbox_tools_enabled))
+      setLastLoaded(new Date().toISOString())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the admin console.')
     } finally {
@@ -72,6 +173,7 @@ export function AdminPage() {
     setError('')
     setNotice('')
     setPayinCreated(null)
+    setPayinCheckoutUrl('')
     setPayinAmount('')
     setDetailLoading(true)
     try {
@@ -86,16 +188,17 @@ export function AdminPage() {
 
   async function approveKYC() {
     if (!selected) return
-    if (!window.confirm(`Approve KYC for ${selected.user.email}? This is a sandbox-only action.`)) return
+    if (!window.confirm(`Approve KYC for ${selected.user.email}?`)) return
     setError('')
     setNotice('')
     setBusy('kyc')
     try {
       const res = await api.adminApproveKYC(selected.user.id)
       await openUser({ user: res.user, va_status: '', payin_eligible: false, ineligible_reason: '' })
-      setNotice(res.status === 'already_approved' ? 'Customer is already approved.' : 'KYC approved in sandbox.')
+      setNotice(res.status === 'already_approved' ? 'Customer is already approved.' : 'KYC approved.')
       await load()
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'sandbox_disabled') setSandboxEnabled(false)
       setError(err instanceof Error ? err.message : 'Could not approve KYC.')
     } finally {
       setBusy('')
@@ -114,8 +217,14 @@ export function AdminPage() {
     setBusy('payin')
     try {
       const res = await api.adminCreatePayin(selected.user.id, amount, crypto.randomUUID())
+      const checkoutUrl = res.checkout_url || res.payin.checkout_url || ''
       setPayinCreated(res.payin)
-      setNotice('Sandbox pay-in initialized. You can simulate payment below.')
+      setPayinCheckoutUrl(checkoutUrl)
+      setNotice(
+        checkoutUrl
+          ? 'Pay-in created. Open the checkout to complete payment.'
+          : 'Pay-in created.',
+      )
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create the pay-in.')
@@ -135,6 +244,7 @@ export function AdminPage() {
       if (selected) await openUser({ user: selected.user, va_status: '', payin_eligible: false, ineligible_reason: '' })
       setNotice('Pay-in marked paid and salary credited.')
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'sandbox_disabled') setSandboxEnabled(false)
       setError(err instanceof Error ? err.message : 'Could not simulate the pay-in.')
     } finally {
       setBusy('')
@@ -142,11 +252,7 @@ export function AdminPage() {
   }
 
   const filtered = useMemo(
-    () =>
-      users.filter(
-        (item) =>
-          !kycFilter || item.user.kyc_status === kycFilter,
-      ),
+    () => users.filter((item) => !kycFilter || item.user.kyc_status === kycFilter),
     [users, kycFilter],
   )
 
@@ -159,7 +265,7 @@ export function AdminPage() {
       <PageHeader
         eyebrow="Admin"
         title="Operations console"
-        description="Customers, sandbox pay-ins and split health for this test environment."
+        description="Customers, pay-ins and split health."
         action={
           <Button variant="secondary" onClick={load}>
             Refresh data
@@ -171,9 +277,13 @@ export function AdminPage() {
 
       <div className="stats-grid four">
         <Stat label="Customers" value={overview?.total_users ?? 0} note="All customer accounts" />
-        <Stat label="KYC verified" value={overview?.verified_users ?? 0} note="Approved identities" tone="accent" />
+        <Stat label="KYC approved" value={overview?.verified_users ?? 0} note="Approved identities" tone="accent" />
         <Stat label="Unverified" value={overview?.unverified_users ?? 0} note="Pending KYC" />
-        <Stat label="Salary processed" value={koboToNaira(overview?.total_salary_paid_in_kobo ?? 0)} note="Test value" />
+        <Stat
+          label="Salary processed"
+          value={koboToNaira(overview?.total_salary_paid_in_kobo ?? 0)}
+          note="Total processed"
+        />
       </div>
 
       <div className="grid admin-layout">
@@ -197,11 +307,11 @@ export function AdminPage() {
                       .catch(() => undefined)
                   }}
                 >
-                  <option value="">All KYC</option>
-                  <option value="approved">Approved</option>
-                  <option value="in_progress">In progress</option>
-                  <option value="not_started">Not started</option>
-                  <option value="rejected">Rejected</option>
+                  {kycFilters.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </Select>
                 <Button type="submit" variant="secondary">
                   Search
@@ -250,7 +360,7 @@ export function AdminPage() {
 
           <Card title="Pay-ins">
             {payins.length === 0 ? (
-              <Empty title="No pay-ins yet" message="Create one from a customer panel to test salary processing." />
+              <Empty title="No pay-ins yet" message="Create one from a customer panel to start salary processing." />
             ) : (
               <div className="table-wrap scroll">
                 <table>
@@ -267,6 +377,7 @@ export function AdminPage() {
                   <tbody>
                     {payins.map((payin) => {
                       const user = users.find((item) => item.user.id === payin.user_id)?.user
+                      const checkoutUrl = payin.checkout_url || ''
                       return (
                         <tr key={payin.id}>
                           <td className="mono small">{payin.reference || payin.id.slice(0, 8)}</td>
@@ -279,13 +390,27 @@ export function AdminPage() {
                           <td className="right muted">{formatDate(payin.created_at)}</td>
                           <td className="right">
                             {payin.status !== 'paid' ? (
-                              <Button
-                                variant="ghost"
-                                onClick={() => simulatePayin(payin.id)}
-                                loading={busy === payin.id}
-                              >
-                                Simulate
-                              </Button>
+                              <div className="row gap end">
+                                {checkoutUrl ? (
+                                  <a
+                                    href={checkoutUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="btn btn-ghost"
+                                  >
+                                    Open checkout
+                                  </a>
+                                ) : null}
+                                {sandboxEnabled ? (
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => simulatePayin(payin.id)}
+                                    loading={busy === payin.id}
+                                  >
+                                    Simulate
+                                  </Button>
+                                ) : null}
+                              </div>
                             ) : null}
                           </td>
                         </tr>
@@ -324,17 +449,25 @@ export function AdminPage() {
                 </div>
               ) : null}
 
-              <div className="admin-actions">
-                <Button onClick={approveKYC} loading={busy === 'kyc'} variant="secondary" disabled={selected.user.kyc_status === 'approved'}>
-                  Sandbox approve KYC
-                </Button>
-              </div>
+              {sandboxEnabled ? (
+                <div className="admin-actions">
+                  <Button
+                    onClick={approveKYC}
+                    loading={busy === 'kyc'}
+                    variant="secondary"
+                    disabled={selected.user.kyc_status === 'approved'}
+                  >
+                    Approve KYC
+                  </Button>
+                </div>
+              ) : null}
 
               <div className="divider" />
               <div className="stack">
-                <h4>Sandbox pay-in</h4>
+                <h4>Pay-in</h4>
                 <p className="muted small">
-                  Create a Paystack checkout intent, then simulate it as paid to credit salary.
+                  Create a Paystack checkout for this customer.
+                  {sandboxEnabled ? ' You can also simulate payment to credit salary.' : ''}
                 </p>
                 <Field label="Amount (₦)">
                   <Input
@@ -357,12 +490,21 @@ export function AdminPage() {
                       <strong>{koboToNaira(payinCreated.amount_kobo)}</strong>
                       <div className="mono tiny break">{payinCreated.reference}</div>
                     </div>
-                    <Button
-                      onClick={() => simulatePayin(payinCreated.id)}
-                      loading={busy === payinCreated.id}
-                    >
-                      Simulate paid
-                    </Button>
+                    <div className="row gap end">
+                      {payinCheckoutUrl ? (
+                        <a href={payinCheckoutUrl} target="_blank" rel="noreferrer" className="btn btn-secondary">
+                          Open checkout
+                        </a>
+                      ) : null}
+                      {sandboxEnabled ? (
+                        <Button
+                          onClick={() => simulatePayin(payinCreated.id)}
+                          loading={busy === payinCreated.id}
+                        >
+                          Simulate paid
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -385,14 +527,20 @@ export function AdminPage() {
             </Card>
           )}
 
-          <Card title="Sandbox readiness">
+          <Card title="API status">
             <div className="detail-list">
               <div><span className="muted">Eligible customers</span><strong>{eligibleUsers.length}</strong></div>
               <div><span className="muted">Pay-ins tracked</span><strong>{payins.length}</strong></div>
-              <div><span className="muted">Last refresh</span><span>{formatDateTime(new Date().toISOString())}</span></div>
+              <div>
+                <span className="muted">Sandbox tools</span>
+                <Badge tone={sandboxEnabled ? 'warning' : 'neutral'}>{sandboxEnabled ? 'On' : 'Off'}</Badge>
+              </div>
+              <div><span className="muted">Last refresh</span><span>{lastLoaded ? formatDateTime(lastLoaded) : '—'}</span></div>
             </div>
             <p className="muted small">
-              Sandbox tools only work while the backend has SANDBOX_TOOLS_ENABLED and is not running in production.
+              {sandboxEnabled
+                ? 'Sandbox tools are enabled on the API. Use them only for testing.'
+                : 'Sandbox tools are off on this API. Use the Paystack checkout link to complete each pay-in.'}
             </p>
           </Card>
         </div>

@@ -63,7 +63,9 @@ export function Layout() {
             <div className="avatar">{initials}</div>
             <div className="sidebar-user-text">
               <strong>{user?.full_name || user?.email}</strong>
-              <span>{isAdmin ? 'Administrator' : user?.kyc_status === 'approved' ? 'Verified account' : 'Test account'}</span>
+              <span>
+                {isAdmin ? 'Administrator' : user?.kyc_status === 'approved' ? 'Verified account' : 'Customer'}
+              </span>
             </div>
           </div>
           <Button variant="ghost" className="logout-btn" onClick={signOut}>
@@ -77,12 +79,7 @@ export function Layout() {
           <button className="menu-btn" onClick={() => setOpen((v) => !v)} aria-label="Toggle navigation">
             ☰
           </button>
-          <div className="test-banner">
-            <span className="test-dot" />
-            Test mode · Paystack sandbox · Dojah sandbox
-          </div>
           <div className="topbar-right">
-            <span className="env-pill">live API</span>
             <span className="topbar-email">{user?.email}</span>
           </div>
         </header>

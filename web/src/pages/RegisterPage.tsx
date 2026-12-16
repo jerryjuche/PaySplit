@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { m } from 'motion/react'
 import { useAuth } from '../auth'
-import { Alert, Button, Field, Input } from '../ui'
+import { AuthBlock, AuthFrame } from '../components/AuthFrame'
+import { PasswordInput } from '../components/PasswordInput'
 
 export function RegisterPage() {
   const { register } = useAuth()
@@ -10,7 +12,6 @@ export function RegisterPage() {
     first_name: '',
     last_name: '',
     email: '',
-    phone: '',
     password: '',
     confirm_password: '',
   })
@@ -35,10 +36,9 @@ export function RegisterPage() {
     setBusy(true)
     try {
       await register({
-        email: form.email.trim(),
+        email: form.email.trim().toLowerCase(),
         first_name: form.first_name.trim(),
         last_name: form.last_name.trim(),
-        phone: form.phone.trim(),
         password: form.password,
         confirm_password: form.confirm_password,
       })
@@ -51,97 +51,109 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="auth-shell">
-      <div className="auth-visual">
-        <div className="auth-brand">
-          <div className="brand-mark large">P</div>
-          <strong>PaySplit</strong>
-        </div>
-        <div className="auth-copy">
-          <div className="eyebrow light">Built for Nigerian salaries</div>
-          <h1>Set the plan once. Let payday do the rest.</h1>
-          <p>Create wallets, save beneficiaries, and choose exactly how every naira is divided.</p>
-        </div>
-        <div className="auth-points">
-          <span>✓ Bank-grade transfer flow</span>
-          <span>✓ Transparent split history</span>
-          <span>✓ Verify with BVN or NIN</span>
-        </div>
-        <div className="auth-footnote">Test environment. No real money moves.</div>
-      </div>
+    <AuthFrame
+      backTo="/login"
+      topRight={
+        <span className="p-top-text">
+          Already have an account?{' '}
+          <Link to="/login" className="p-link">
+            Login
+          </Link>
+        </span>
+      }
+    >
+      <AuthBlock className="p-heading">
+        <h1 className="p-title">Create Account</h1>
+        <p className="p-sub">Enter your details, to create your account</p>
+      </AuthBlock>
 
-      <div className="auth-panel">
-        <div className="auth-card wide">
-          <h2>Create your account</h2>
-          <p className="muted">Start with your name and a verified email.</p>
-          {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error ? (
+        <AuthBlock>
+          <div className="p-error" role="alert">
+            {error}
+          </div>
+        </AuthBlock>
+      ) : null}
 
-          <form onSubmit={submit} className="stack">
-            <div className="form-grid two">
-              <Field label="First name">
-                <Input
-                  value={form.first_name}
-                  onChange={(e) => change('first_name', e.target.value)}
-                  autoComplete="given-name"
-                  required
-                />
-              </Field>
-              <Field label="Last name">
-                <Input
-                  value={form.last_name}
-                  onChange={(e) => change('last_name', e.target.value)}
-                  autoComplete="family-name"
-                  required
-                />
-              </Field>
-            </div>
-            <Field label="Email address">
-              <Input
-                type="email"
-                value={form.email}
-                onChange={(e) => change('email', e.target.value)}
-                autoComplete="email"
-                required
-              />
-            </Field>
-            <Field label="Phone number" hint="Optional now, required before KYC.">
-              <Input
-                value={form.phone}
-                onChange={(e) => change('phone', e.target.value)}
-                autoComplete="tel"
-                placeholder="080..."
-              />
-            </Field>
-            <div className="form-grid two">
-              <Field label="Password">
-                <Input
-                  type="password"
-                  value={form.password}
-                  onChange={(e) => change('password', e.target.value)}
-                  autoComplete="new-password"
-                  required
-                />
-              </Field>
-              <Field label="Confirm password">
-                <Input
-                  type="password"
-                  value={form.confirm_password}
-                  onChange={(e) => change('confirm_password', e.target.value)}
-                  autoComplete="new-password"
-                  required
-                />
-              </Field>
-            </div>
-            <Button type="submit" loading={busy} className="btn-block">
-              {busy ? 'Creating account…' : 'Create account'}
-            </Button>
-          </form>
+      <form onSubmit={submit} className="p-form p-form-tall">
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="register-first">
+            First Name
+          </label>
+          <input
+            id="register-first"
+            className="p-input"
+            value={form.first_name}
+            onChange={(e) => change('first_name', e.target.value)}
+            autoComplete="given-name"
+            placeholder="e.g John"
+            required
+          />
+        </AuthBlock>
 
-          <p className="auth-switch">
-            Already have an account? <Link to="/login">Sign in</Link>
-          </p>
-        </div>
-      </div>
-    </div>
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="register-last">
+            Last Name
+          </label>
+          <input
+            id="register-last"
+            className="p-input"
+            value={form.last_name}
+            onChange={(e) => change('last_name', e.target.value)}
+            autoComplete="family-name"
+            placeholder="e.g John"
+            required
+          />
+        </AuthBlock>
+
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="register-email">
+            Email Address
+          </label>
+          <input
+            id="register-email"
+            className="p-input"
+            type="email"
+            value={form.email}
+            onChange={(e) => change('email', e.target.value)}
+            autoComplete="email"
+            placeholder="e.g John@gmail.com"
+            required
+          />
+        </AuthBlock>
+
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="register-password">
+            Password
+          </label>
+          <PasswordInput
+            id="register-password"
+            value={form.password}
+            onChange={(v) => change('password', v)}
+            autoComplete="new-password"
+            placeholder="At least 8 characters"
+          />
+        </AuthBlock>
+
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="register-confirm">
+            Confirm Password
+          </label>
+          <PasswordInput
+            id="register-confirm"
+            value={form.confirm_password}
+            onChange={(v) => change('confirm_password', v)}
+            autoComplete="new-password"
+            placeholder="Repeat your password"
+          />
+        </AuthBlock>
+
+        <AuthBlock className="p-submit">
+          <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
+            {busy ? 'Creating account…' : 'Sign Up'}
+          </m.button>
+        </AuthBlock>
+      </form>
+    </AuthFrame>
   )
 }

@@ -11,6 +11,10 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, '/v1'),
       },
+      '/readyz': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
     },
   },
 })
