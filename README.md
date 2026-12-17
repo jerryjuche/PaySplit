@@ -10,7 +10,6 @@ This repository holds both parts of the product:
 - `backend/` — Go 1.22 API, PostgreSQL store, background workers and migrations.
 - `web/` — React 19 + TypeScript + Vite web console.
 
-Built as a full-stack assessment project for an internship role.
 
 ## Live demo
 
@@ -18,6 +17,7 @@ Built as a full-stack assessment project for an internship role.
 - API: https://paysplit-api-final-v2.onrender.com
 - API health: https://paysplit-api-final-v2.onrender.com/healthz
 - Interactive API docs: https://paysplit-api-final-v2.onrender.com/docs
+- Demo video (walkthrough): https://paysplit.koder.sbs/demo.mp4
 
 ## Tech stack
 
