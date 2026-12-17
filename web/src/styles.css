@@ -11582,8 +11582,8 @@ input, textarea, select {
     border-radius: 50%;
     display: grid;
     place-items: center;
-    background: #fde7d9;
-    color: #b45309;
+    background: linear-gradient(135deg, #22a6f2, #f97316);
+    color: #fff;
     font-weight: 700;
     font-size: 0.85rem;
   }
@@ -11610,7 +11610,7 @@ input, textarea, select {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 20px 14px;
+    padding: 0 28px 14px;
     color: var(--ink-2);
     font-size: 0.88rem;
     font-weight: 500;

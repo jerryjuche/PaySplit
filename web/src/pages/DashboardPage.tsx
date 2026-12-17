@@ -65,6 +65,24 @@ function initials(name?: string, email?: string) {
   return source.slice(0, 2).toUpperCase()
 }
 
+function fullDate(value: Date) {
+  const weekday = value.toLocaleDateString('en-US', { weekday: 'long' })
+  const month = value.toLocaleDateString('en-US', { month: 'long' })
+  const day = value.getDate()
+  const year = value.getFullYear()
+  const suffix =
+    day > 3 && day < 21
+      ? 'th'
+      : day % 10 === 1
+        ? 'st'
+        : day % 10 === 2
+          ? 'nd'
+          : day % 10 === 3
+            ? 'rd'
+            : 'th'
+  return `${weekday}, ${month} ${day}${suffix}, ${year}`
+}
+
 function monthLabel(month: string) {
   const date = new Date(`${month}-01T00:00:00`)
   if (Number.isNaN(date.getTime())) return month
@@ -101,39 +119,46 @@ function CashflowBars({ months }: { months: CashflowMonth[] }) {
   const height = 250
   const left = 56
   const right = 16
-  const top = 18
-  const baseline = 200
-  const plotHeight = baseline - top
+  const top = 20
+  const mid = 125
+  const halfHeight = mid - top
+  const baseline = mid
   const plotWidth = width - left - right
   const maxValue = Math.max(...months.map((m) => Math.max(m.savings_kobo, m.transfers_kobo)), 1)
   const slot = plotWidth / Math.max(months.length, 1)
   const barWidth = Math.min(18, slot / 3.4)
 
+  function signedCompact(kobo: number) {
+    const sign = kobo < 0 ? '-' : ''
+    return `${sign}${compactNaira(Math.abs(kobo))}`
+  }
+
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="c-flow-svg" role="img" aria-label="Salary allocation and split cash flow chart">
-      {[0, 0.25, 0.5, 0.75, 1].map((part) => {
-        const y = baseline - plotHeight * part
+      {[-3, -2, -1, 0, 1, 2, 3].map((step) => {
+        const part = step / 3
+        const y = baseline - halfHeight * part
         return (
-          <g key={part}>
+          <g key={step}>
             <line
               x1={left}
               y1={y}
               x2={width - right}
               y2={y}
-              stroke={part === 0 ? '#b9c2cf' : '#eef1f5'}
-              strokeDasharray={part === 0 ? '5 5' : undefined}
+              stroke={step === 0 ? '#b9c2cf' : '#eef1f5'}
+              strokeDasharray={step === 0 ? '5 5' : undefined}
               strokeWidth="1"
             />
             <text x={left - 10} y={y + 4} textAnchor="end" fontSize="11" fill="#98a2b3">
-              {compactNaira(maxValue * part)}
+              {signedCompact(maxValue * part)}
             </text>
           </g>
         )
       })}
       {months.map((month, index) => {
         const center = left + slot * index + slot / 2
-        const savingsHeight = (month.savings_kobo / maxValue) * plotHeight
-        const transfersHeight = (month.transfers_kobo / maxValue) * plotHeight
+        const savingsHeight = (month.savings_kobo / maxValue) * halfHeight
+        const transfersHeight = (month.transfers_kobo / maxValue) * halfHeight
         return (
           <g key={month.month}>
             {savingsHeight > 0 ? (
@@ -149,14 +174,14 @@ function CashflowBars({ months }: { months: CashflowMonth[] }) {
             {transfersHeight > 0 ? (
               <rect
                 x={center + 2}
-                y={baseline - transfersHeight}
+                y={baseline}
                 width={barWidth}
                 height={Math.max(transfersHeight, 3)}
                 rx="5"
                 fill="#0d1726"
               />
             ) : null}
-            <text x={center} y={baseline + 20} textAnchor="middle" fontSize="11" fill="#98a2b3">
+            <text x={center} y={baseline + halfHeight + 18} textAnchor="middle" fontSize="11" fill="#98a2b3">
               {monthLabel(month.month)}
             </text>
           </g>
@@ -391,13 +416,16 @@ export function DashboardPage() {
             <span className="cm-avatar">{initials(user?.full_name, user?.email)}</span>
             <div>
               <div className="cm-greeting">Hi, {firstName}!</div>
-              <div className="cm-date-text">{LongDate(new Date())}</div>
             </div>
           </div>
           <Link to="/notifications" className="cm-bell" aria-label="Notifications">
             <IconBell size={18} />
           </Link>
         </header>
+        <div className="cm-date">
+          <span className="cm-date-dot" />
+          <span>{fullDate(new Date())}</span>
+        </div>
 
         <section className="cm-card cm-balance">
           <div className="cm-balance-label">Unallocated Balance</div>
