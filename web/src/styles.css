@@ -10636,3 +10636,296 @@ a.adm-stat-card:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Profile & settings page */
+.c-profile-page .c-page-head h1 {
+  font-size: 30px;
+}
+
+.c-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.c-profile-left,
+.c-profile-right {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.c-profile-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 22px 20px;
+}
+
+.c-profile-avatar-wrap {
+  margin-bottom: 6px;
+}
+
+.c-profile-name {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.c-profile-tier {
+  display: inline-flex;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f0f2f6;
+  color: #475467;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.c-profile-divider {
+  width: 100%;
+  height: 1px;
+  background: #edf0f5;
+  margin: 6px 0;
+}
+
+.c-profile-kv {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  font-size: 13px;
+  color: #475467;
+}
+
+.c-profile-kv strong {
+  color: #0d1726;
+  font-weight: 600;
+}
+
+.c-outline-btn {
+  width: 100%;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #d0d5dd;
+  background: #fff;
+  color: #158fd8;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 6px;
+}
+
+.c-outline-btn:hover {
+  background: #f7f9fc;
+}
+
+.c-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: none;
+  color: #667085;
+  cursor: pointer;
+  padding: 0;
+  vertical-align: -4px;
+}
+
+.c-copy-btn:hover {
+  color: #158fd8;
+}
+
+.c-account-details h2,
+.c-profile-wallets h2,
+.c-help-card h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.c-account-number-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: #f7f9fc;
+  border: 1px solid #eef1f5;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.c-account-number-block span {
+  font-size: 12px;
+  color: #667085;
+}
+
+.c-account-number-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.c-account-number-row strong {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-profile-wallets {
+  background: #fff;
+  border: 1px solid #edf0f5;
+  border-radius: 20px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  padding: 18px 20px;
+}
+
+.c-profile-wallet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.c-profile-wallet-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-decoration: none;
+  color: #0d1726;
+  background: linear-gradient(120deg, #eaf4ff 0%, #f5faff 100%);
+  border: 1px solid #dfeefb;
+}
+
+.c-profile-wallet-row.tone-green {
+  background: linear-gradient(120deg, #e7f7ef 0%, #f3fbf7 100%);
+  border-color: #d5f0e2;
+}
+
+.c-profile-wallet-row.tone-orange {
+  background: linear-gradient(120deg, #fff1e8 0%, #fff8f3 100%);
+  border-color: #fbe3d2;
+}
+
+.c-profile-wallet-row.tone-violet {
+  background: linear-gradient(120deg, #f1ecff 0%, #f8f5ff 100%);
+  border-color: #e4dcfa;
+}
+
+.c-profile-wallet-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.c-profile-wallet-text strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.c-profile-wallet-text em {
+  font-style: normal;
+  font-size: 11px;
+  color: #667085;
+}
+
+.c-profile-wallet-amount {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-help-card p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #475467;
+}
+
+.c-notif-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  background: #f0f2f6;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+
+.c-notif-tab {
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #667085;
+  cursor: pointer;
+}
+
+.c-notif-tab.active {
+  background: #fff;
+  color: #0d1726;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.c-notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.c-notif-row-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f2f6;
+  font-size: 13px;
+}
+
+.c-notif-row-item:last-child {
+  border-bottom: 0;
+}
+
+.c-security-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.c-security-row strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.c-security-row span {
+  font-size: 12px;
+  color: #667085;
+}
+
+.c-security-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+@media (max-width: 1180px) {
+  .c-profile-grid {
+    grid-template-columns: 1fr;
+  }
+}
