@@ -8187,8 +8187,8 @@ a.adm-stat-card:hover {
   border: 1px solid var(--adm-line);
   border-radius: 10px;
   font-size: 14px;
-  color: var(--adm-ink);
-  caret-color: var(--adm-ink);
+  color: #0d1726;
+  caret-color: #0d1726;
   background: #fff;
   outline: none;
   width: 100%;
