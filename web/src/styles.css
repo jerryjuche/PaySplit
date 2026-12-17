@@ -6988,3 +6988,132 @@ tr.selected-row:hover td {
     flex-wrap: wrap;
   }
 }
+
+/* ============================================================
+   Desktop layout: remove the phone mockup box and let the
+   mobile-first screens fill the browser window.
+   Phones (<= 600px) keep the current full-screen mobile UI.
+   ============================================================ */
+@media (min-width: 601px) {
+  .m-stage,
+  .home-stage,
+  .phone-stage {
+    display: block;
+    place-items: initial;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 0;
+    background: #f7f8fa;
+  }
+
+  .m-frame,
+  .home-frame,
+  .phone-frame,
+  .profile-frame {
+    width: 100%;
+    max-width: none;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+    padding: 0;
+    background: #f7f8fa;
+  }
+
+  /* Shared mobile shell */
+  .m-top {
+    position: sticky;
+    top: 0;
+    padding: 12px max(24px, calc((100% - 860px) / 2));
+    background: rgba(247, 248, 250, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid #e8edf3;
+  }
+
+  .m-body {
+    width: 100%;
+    max-width: 860px;
+    margin: 0 auto;
+    overflow: visible;
+    padding: 20px 24px 56px;
+  }
+
+  .m-frame.has-tabbar .m-body {
+    padding-bottom: 116px;
+  }
+
+  /* Home screen */
+  .home-frame .home-hero {
+    padding-left: max(24px, calc((100% - 860px) / 2));
+    padding-right: max(24px, calc((100% - 860px) / 2));
+  }
+
+  .home-frame .home-sheet {
+    width: 100%;
+    max-width: 908px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .home-frame .home-scroll {
+    overflow: visible;
+    padding-bottom: 110px;
+  }
+
+  .home-bottom-nav {
+    position: fixed;
+    left: 50%;
+    right: auto;
+    bottom: 16px;
+    transform: translateX(-50%);
+    width: min(460px, calc(100% - 32px));
+    margin: 0;
+  }
+
+  /* Auth screens stay in a readable centered column */
+  .phone-frame .phone-nav {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .phone-frame .phone-body {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 20px 20px 48px;
+  }
+
+  /* Profile screens */
+  .profile-frame {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .profile-frame .pf-top {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    width: 100%;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    background: rgba(247, 248, 250, 0.94);
+    backdrop-filter: blur(10px);
+  }
+
+  .profile-frame .pf-body {
+    width: 100%;
+    max-width: 780px;
+    margin: 0 auto;
+    overflow: visible;
+    padding: 12px 24px 48px;
+  }
+}
