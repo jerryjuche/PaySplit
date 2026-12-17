@@ -264,6 +264,8 @@ export type AdminUserListItem = {
 export type PayinIntent = {
   id: string
   user_id: string
+  user_email?: string
+  user_name?: string
   source: string
   amount_kobo: number
   status: string
@@ -274,11 +276,51 @@ export type PayinIntent = {
   created_at: string
 }
 
+export type AdminTransfer = {
+  id: string
+  user_id: string
+  user_email: string
+  user_name: string
+  reference: string
+  provider_ref?: string
+  status: string
+  amount_kobo: number
+  account_number: string
+  bank_code: string
+  account_name?: string
+  failure_reason?: string
+  attempts: number
+  split_run_id: string
+  allocation_id: string
+  created_at: string
+  updated_at: string
+}
+
+export type SalaryPayment = {
+  id: string
+  provider_ref: string
+  amount_kobo: number
+  sender_name?: string
+  status: string
+  received_at: string
+}
+
+export type ReconciliationSummary = {
+  global_ledger_kobo: number
+  ledger_balanced: boolean
+  total_users: number
+  total_transfers: number
+  pending_transfers: number
+  processing_transfers: number
+  failed_transfers: number
+}
+
 export type AdminUserDetail = {
   user: User
   kyc_records: Record<string, unknown>[]
   virtual_account?: VirtualAccount
-  salary_payments: unknown[]
+  salary_payments: SalaryPayment[]
+  transactions?: Transaction[]
   wallets: Wallet[]
   beneficiaries: Beneficiary[]
   split_rules: SplitRule[]

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strconv"
@@ -280,10 +282,28 @@ func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "admin user detail", err)
 		return
 	}
-	// Mask beneficiaries.
-	masked := maskBeneficiaries(detail.Beneficiaries)
-	detail.Beneficiaries = masked
+	// Mask beneficiary and split-rule account numbers for the console.
+	detail.Beneficiaries = maskBeneficiaries(detail.Beneficiaries)
+	for i := range detail.SplitRules {
+		if detail.SplitRules[i].AccountNumber != "" {
+			detail.SplitRules[i].AccountNumber = maskAccount(detail.SplitRules[i].AccountNumber)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": detail})
+}
+
+// payinEligibility explains why a customer can or cannot receive a test pay-in.
+func payinEligibility(user store.User, va *store.VirtualAccount) (bool, string) {
+	if !user.EmailVerified {
+		return false, "email_not_verified"
+	}
+	if user.KYCStatus != store.KYCStatusVerified {
+		return false, "kyc_not_verified"
+	}
+	if va == nil || va.Status != "active" {
+		return false, "va_not_active"
+	}
+	return true, ""
 }
 
 // adminApproveKYC is a development-only fallback when the Dojah widget cannot
@@ -428,6 +448,11 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	req.UserID = strings.TrimSpace(req.UserID)
+	if req.UserID == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "user_id is required.")
+		return
+	}
 	if req.AmountKobo <= 0 {
 		writeError(w, http.StatusBadRequest, "bad_amount", "amount_kobo must be positive.")
 		return
@@ -441,24 +466,58 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "load user", err)
 		return
 	}
-	if user.KYCStatus != store.KYCStatusVerified {
-		writeError(w, http.StatusUnprocessableEntity, "kyc_not_verified", "The user must be KYC verified.")
-		return
-	}
 	va, err := a.db.VirtualAccountByUser(r.Context(), req.UserID)
-	if err != nil || va.Status != "active" {
-		writeError(w, http.StatusUnprocessableEntity, "va_not_active", "The user must have an active salary account.")
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, "load salary account", err)
+		return
+	}
+	var account *store.VirtualAccount
+	if err == nil {
+		account = &va
+	}
+	if ok, reason := payinEligibility(user, account); !ok {
+		switch reason {
+		case "email_not_verified":
+			writeError(w, http.StatusUnprocessableEntity, reason, "The user must verify their email before a pay-in.")
+		case "kyc_not_verified":
+			writeError(w, http.StatusUnprocessableEntity, reason, "The user must be KYC verified.")
+		default:
+			writeError(w, http.StatusUnprocessableEntity, reason, "The user must have an active salary account.")
+		}
 		return
 	}
 
-	intent, err := a.db.CreatePayinIntent(r.Context(), req.UserID, userIDFrom(r), req.AmountKobo)
-	if err != nil {
-		a.fail(w, "create payin intent", err)
-		return
-	}
-
+	// Check the provider before writing an intent so a missing key does not
+	// leave an orphan pending pay-in behind.
 	if a.paystack == nil || a.cfg.Paystack.SecretKey == "" {
 		writeError(w, http.StatusServiceUnavailable, "provider_unconfigured", "Paystack is not configured.")
+		return
+	}
+
+	adminID := userIDFrom(r)
+	requestHash := sha256.Sum256([]byte(req.UserID + ":" + strconv.FormatInt(req.AmountKobo, 10)))
+	prior, replayed, err := a.db.ClaimPayinRequest(r.Context(), adminID, key, hex.EncodeToString(requestHash[:]))
+	if errors.Is(err, store.ErrIdempotencyConflict) {
+		writeError(w, http.StatusConflict, "idempotency_conflict", "This Idempotency-Key was already used with a different customer or amount.")
+		return
+	}
+	if errors.Is(err, store.ErrMovementBusy) {
+		writeError(w, http.StatusConflict, "request_in_progress", "A pay-in with this Idempotency-Key is still being created.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "claim payin key", err)
+		return
+	}
+	if replayed {
+		writeJSON(w, http.StatusOK, prior)
+		return
+	}
+
+	intent, err := a.db.CreatePayinIntent(r.Context(), req.UserID, adminID, req.AmountKobo)
+	if err != nil {
+		_ = a.db.ReleasePayinRequest(r.Context(), adminID, key)
+		a.fail(w, "create payin intent", err)
 		return
 	}
 
@@ -473,6 +532,8 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			a.log.Warn("initialize checkout", "error", err)
+			_ = a.db.MarkPayinIntentFailed(r.Context(), intent.ID)
+			_ = a.db.ReleasePayinRequest(r.Context(), adminID, key)
 			writeError(w, http.StatusBadGateway, "provider_error", "Paystack did not initialize the checkout.")
 			return
 		}
@@ -484,6 +545,8 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 		a.log.Info("live Paystack checkout skipped", "payin_id", intent.ID)
 	}
 	if err := a.db.UpdatePayinIntentCheckout(r.Context(), intent.ID, providerRef, checkoutURL); err != nil {
+		_ = a.db.MarkPayinIntentFailed(r.Context(), intent.ID)
+		_ = a.db.ReleasePayinRequest(r.Context(), adminID, key)
 		a.fail(w, "update payin intent", err)
 		return
 	}
@@ -491,11 +554,16 @@ func (a *API) adminPayInsCreate(w http.ResponseWriter, r *http.Request) {
 	intent.CheckoutURL = checkoutURL
 	intent.Status = "initialized"
 
+	result := store.PayinCheckout{Payin: intent, CheckoutURL: checkoutURL}
+	if err := a.db.CompletePayinRequest(r.Context(), adminID, key, result); err != nil {
+		a.log.Warn("complete payin key", "error", err)
+	}
+
 	a.audit(r, "admin.payin.create", "payin_intent", intent.ID, map[string]any{"user_id": req.UserID, "amount_kobo": req.AmountKobo})
 	a.publish(r.Context(), req.UserID, "admin", "admin.updated", map[string]any{
 		"reason": "payin_created", "user_id": req.UserID, "payin_id": intent.ID,
 	})
-	writeJSON(w, http.StatusCreated, map[string]any{"payin": intent, "checkout_url": checkoutURL})
+	writeJSON(w, http.StatusCreated, result)
 }
 
 func (a *API) adminPayInsSimulate(w http.ResponseWriter, r *http.Request) {
@@ -512,8 +580,38 @@ func (a *API) adminPayInsSimulate(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "load payin", err)
 		return
 	}
+	if intent.Status == "paid" {
+		writeError(w, http.StatusConflict, "already_paid", "This pay-in is already marked paid.")
+		return
+	}
+	if intent.Status == "failed" {
+		writeError(w, http.StatusUnprocessableEntity, "payin_failed", "This pay-in failed and cannot be simulated. Create a new one.")
+		return
+	}
 	if intent.Reference == "" {
 		writeError(w, http.StatusUnprocessableEntity, "payin_not_ready", "The pay-in has no reference yet.")
+		return
+	}
+	user, err := a.db.UserByID(r.Context(), intent.UserID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "User not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load user", err)
+		return
+	}
+	va, err := a.db.VirtualAccountByUser(r.Context(), intent.UserID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, "load salary account", err)
+		return
+	}
+	var account *store.VirtualAccount
+	if err == nil {
+		account = &va
+	}
+	if ok, reason := payinEligibility(user, account); !ok {
+		writeError(w, http.StatusUnprocessableEntity, reason, "The customer is no longer eligible for a pay-in.")
 		return
 	}
 	if err := a.processSalary(r, intent.UserID, "", "sandbox", intent.Reference,
@@ -539,6 +637,32 @@ func (a *API) adminPayInsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"payins": list})
+}
+
+func (a *API) adminPayouts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	status := strings.TrimSpace(q.Get("status"))
+	switch status {
+	case "", "pending", "processing", "succeeded", "failed", "reversed":
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "Unknown payout status filter.")
+		return
+	}
+	limit := 100
+	if raw := q.Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	list, err := a.db.ListAdminTransfers(r.Context(), status, limit)
+	if err != nil {
+		a.fail(w, "admin payouts", err)
+		return
+	}
+	for i := range list {
+		list[i].AccountNumber = maskAccount(list[i].AccountNumber)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"payouts": list})
 }
 
 func (a *API) adminRuns(w http.ResponseWriter, r *http.Request) {
@@ -599,6 +723,9 @@ func (a *API) adminDeadJobs(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, "dead jobs", err)
 		return
+	}
+	for i := range list {
+		list[i].AccountNumber = maskAccount(list[i].AccountNumber)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": list})
 }

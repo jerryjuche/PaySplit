@@ -430,19 +430,19 @@ func (s *Store) SplitRunByID(ctx context.Context, userID, runID string) (SplitRu
 
 // Transfer is one pending payout.
 type Transfer struct {
-	ID            string
-	UserID        string
-	Reference     string
-	AmountKobo    int64
-	AccountNumber string
-	BankCode      string
-	AccountName   string
-	RecipientCode string
-	SourceAccount string
-	Status        string
-	Attempts      int
-	SplitRunID    string
-	AllocationID  string
+	ID            string `json:"id"`
+	UserID        string `json:"user_id"`
+	Reference     string `json:"reference"`
+	AmountKobo    int64  `json:"amount_kobo"`
+	AccountNumber string `json:"account_number"`
+	BankCode      string `json:"bank_code"`
+	AccountName   string `json:"account_name,omitempty"`
+	RecipientCode string `json:"-"`
+	SourceAccount string `json:"-"`
+	Status        string `json:"status"`
+	Attempts      int    `json:"attempts"`
+	SplitRunID    string `json:"split_run_id"`
+	AllocationID  string `json:"allocation_id"`
 }
 
 const transferColumns = `id::text, user_id::text, idempotency_ref, amount_kobo, account_number, bank_code,

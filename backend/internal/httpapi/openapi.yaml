@@ -1276,6 +1276,22 @@ paths:
                     type: array
                     items: {$ref: "#/components/schemas/PayinIntent"}
 
+  /v1/admin/payouts:
+    get:
+      tags: [Admin]
+      summary: List beneficiary payouts across customers.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: {type: string, enum: [pending, processing, succeeded, failed, reversed]}
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 200}
+      responses:
+        "200": {description: Payouts}
+
   /v1/admin/pay-ins/{id}/simulate:
     post:
       tags: [Admin]
@@ -1643,6 +1659,8 @@ components:
       properties:
         id: {type: string, format: uuid}
         user_id: {type: string, format: uuid}
+        user_email: {type: string, format: email}
+        user_name: {type: string}
         source: {type: string, example: admin_test_payin}
         amount_kobo: {type: integer, format: int64}
         status: {type: string, enum: [pending, initialized, paid, failed]}

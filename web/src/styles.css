@@ -6837,3 +6837,154 @@ svg {
     min-width: 4px;
   }
 }
+
+/* Admin console: customer detail sections, payouts and actions */
+.created-payin {
+  flex-wrap: wrap;
+}
+
+.admin-row-actions {
+  flex-wrap: wrap;
+}
+
+.admin-created-actions {
+  flex-wrap: wrap;
+}
+
+.admin-gap-top {
+  margin-top: 10px;
+}
+
+.admin-section-title {
+  font-size: 0.72rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 18px 0 8px;
+}
+
+.admin-no-margin {
+  margin-top: 0;
+}
+
+.admin-ineligible {
+  background: var(--warning-soft);
+  border: 1px solid #f3dcb7;
+  color: #82420a;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 0.8rem;
+}
+
+.admin-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  align-self: flex-start;
+  font-weight: 650;
+}
+
+.admin-link-btn:disabled {
+  opacity: 0.55;
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.admin-item {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.admin-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-item strong {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-item span,
+.admin-item em {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-allocations {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-allocation {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-allocation > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.admin-allocation strong {
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-allocation span,
+.admin-allocation em {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-detail-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+tr.selected-row td {
+  background: #f4faff;
+}
+
+tr.selected-row:hover td {
+  background: #eef8ff;
+}
+
+@media (max-width: 650px) {
+  .admin-detail-actions .btn {
+    width: 100%;
+  }
+
+  .admin-allocation {
+    flex-wrap: wrap;
+  }
+}

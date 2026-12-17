@@ -1,5 +1,6 @@
 import type {
   AdminOverview,
+  AdminTransfer,
   AdminUserDetail,
   AdminUserListItem,
   AuthResponse,
@@ -9,6 +10,7 @@ import type {
   KYCInitiate,
   KYCStatus,
   PayinIntent,
+  ReconciliationSummary,
   RunNowResult,
   SplitPreview,
   SplitRule,
@@ -441,6 +443,21 @@ export const api = {
   },
   adminPayins() {
     return request<{ payins: PayinIntent[] }>('/admin/pay-ins')
+  },
+  adminPayouts(params: { status?: string; limit?: number } = {}) {
+    return request<{ payouts: AdminTransfer[] }>(`/admin/payouts${query(params)}`)
+  },
+  adminTransactions(params: { user_id?: string; limit?: number; type?: string; status?: string } = {}) {
+    return request<{ transactions: Transaction[] }>(`/admin/transactions${query(params)}`)
+  },
+  adminRunDetail(id: string) {
+    return request<{ run: SplitRun }>(`/admin/runs/${id}`)
+  },
+  adminReconciliation() {
+    return request<{ reconciliation: ReconciliationSummary }>('/admin/reconciliation')
+  },
+  adminRepairRuns() {
+    return request<{ repaired: number }>('/admin/reconciliation/repair', { method: 'POST' })
   },
   adminCreatePayin(user_id: string, amount_kobo: number, idempotencyKey: string) {
     return request<{ payin: PayinIntent; checkout_url: string }>('/admin/pay-ins', {

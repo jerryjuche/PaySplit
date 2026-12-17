@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -184,6 +185,8 @@ func (s *Store) ResetPassword(ctx context.Context, token, passwordHash string) (
 type PayinIntent struct {
 	ID          string    `json:"id"`
 	UserID      string    `json:"user_id"`
+	UserEmail   string    `json:"user_email,omitempty"`
+	UserName    string    `json:"user_name,omitempty"`
 	Source      string    `json:"source"`
 	AmountKobo  int64     `json:"amount_kobo"`
 	Status      string    `json:"status"`
@@ -194,18 +197,34 @@ type PayinIntent struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+const payinColumns = `p.id::text, p.user_id::text, COALESCE(u.email::text, ''), COALESCE(u.full_name, ''),
+	p.source, p.amount_kobo, p.status, COALESCE(p.reference, ''), COALESCE(p.provider_ref, ''),
+	COALESCE(p.checkout_url, ''), COALESCE(p.created_by::text, ''), p.created_at`
+
+const payinFrom = `FROM payin_intents p LEFT JOIN users u ON u.id = p.user_id`
+
+func scanPayin(row rowScanner) (PayinIntent, error) {
+	var p PayinIntent
+	err := row.Scan(&p.ID, &p.UserID, &p.UserEmail, &p.UserName, &p.Source, &p.AmountKobo, &p.Status,
+		&p.Reference, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
+	if isNotFound(err) {
+		return PayinIntent{}, ErrNotFound
+	}
+	return p, err
+}
+
 // CreatePayinIntent records a new pay-in intent with our own checkout reference.
 func (s *Store) CreatePayinIntent(ctx context.Context, userID, createdBy string, amountKobo int64) (PayinIntent, error) {
-	var p PayinIntent
+	var id string
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO payin_intents (user_id, source, amount_kobo, status, created_by, reference)
 		VALUES ($1::uuid, 'admin_test_payin', $2, 'pending', NULLIF($3, '')::uuid,
 			'pspi-' || replace(gen_random_uuid()::text, '-', ''))
-		RETURNING id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
-			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at`,
-		userID, amountKobo, createdBy).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status,
-		&p.Reference, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
-	return p, err
+		RETURNING id::text`, userID, amountKobo, createdBy).Scan(&id)
+	if err != nil {
+		return PayinIntent{}, err
+	}
+	return s.PayinIntentByID(ctx, id)
 }
 
 // UpdatePayinIntentCheckout stores the Paystack checkout result.
@@ -219,18 +238,16 @@ func (s *Store) UpdatePayinIntentCheckout(ctx context.Context, id, providerRef, 
 // ListPayinIntents returns recent pay-in intents.
 func (s *Store) ListPayinIntents(ctx context.Context, limit int) ([]PayinIntent, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
-			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
-		FROM payin_intents ORDER BY created_at DESC LIMIT $1`, limit)
+		SELECT `+payinColumns+` `+payinFrom+`
+		ORDER BY p.created_at DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []PayinIntent{}
 	for rows.Next() {
-		var p PayinIntent
-		if err := rows.Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status, &p.Reference,
-			&p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt); err != nil {
+		p, err := scanPayin(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -240,32 +257,17 @@ func (s *Store) ListPayinIntents(ctx context.Context, limit int) ([]PayinIntent,
 
 // PayinIntentByID finds one pay-in for a sandbox action.
 func (s *Store) PayinIntentByID(ctx context.Context, id string) (PayinIntent, error) {
-	var p PayinIntent
-	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
-			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
-		FROM payin_intents WHERE id = $1::uuid`, id).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo, &p.Status,
-		&p.Reference, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
-	if isNotFound(err) {
-		return PayinIntent{}, ErrNotFound
-	}
-	return p, err
+	return scanPayin(s.pool.QueryRow(ctx, `
+		SELECT `+payinColumns+` `+payinFrom+`
+		WHERE p.id = $1::uuid`, id))
 }
 
 // PayinIntentByReference finds a pay-in by our reference or the provider reference.
 func (s *Store) PayinIntentByReference(ctx context.Context, reference string) (PayinIntent, error) {
-	var p PayinIntent
-	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, user_id::text, source, amount_kobo, status, COALESCE(reference, ''),
-			COALESCE(provider_ref, ''), COALESCE(checkout_url, ''), COALESCE(created_by::text, ''), created_at
-		FROM payin_intents
-		WHERE reference = $1 OR provider_ref = $1
-		ORDER BY created_at DESC LIMIT 1`, reference).Scan(&p.ID, &p.UserID, &p.Source, &p.AmountKobo,
-		&p.Status, &p.Reference, &p.ProviderRef, &p.CheckoutURL, &p.CreatedBy, &p.CreatedAt)
-	if isNotFound(err) {
-		return PayinIntent{}, ErrNotFound
-	}
-	return p, err
+	return scanPayin(s.pool.QueryRow(ctx, `
+		SELECT `+payinColumns+` `+payinFrom+`
+		WHERE p.reference = $1 OR p.provider_ref = $1
+		ORDER BY p.created_at DESC LIMIT 1`, reference))
 }
 
 // MarkPayinIntentPaid flips a pay-in to paid once the charge is verified.
@@ -274,6 +276,131 @@ func (s *Store) MarkPayinIntentPaid(ctx context.Context, id string) error {
 		UPDATE payin_intents SET status = 'paid', updated_at = now()
 		WHERE id = $1::uuid AND status <> 'paid'`, id)
 	return err
+}
+
+// MarkPayinIntentFailed closes a pay-in whose checkout could not start.
+func (s *Store) MarkPayinIntentFailed(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE payin_intents SET status = 'failed', updated_at = now()
+		WHERE id = $1::uuid AND status <> 'paid'`, id)
+	return err
+}
+
+// PayinCheckout is the reply stored for an admin pay-in request.
+type PayinCheckout struct {
+	Payin       PayinIntent `json:"payin"`
+	CheckoutURL string      `json:"checkout_url"`
+}
+
+const payinIdempotencyEndpoint = "admin:payins"
+
+// ClaimPayinRequest reserves an Idempotency-Key for an admin pay-in. When the
+// key already finished, the stored reply is returned instead of a new pay-in.
+func (s *Store) ClaimPayinRequest(ctx context.Context, adminID, key, requestHash string) (PayinCheckout, bool, error) {
+	var inserted bool
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO idempotency_keys (user_id, endpoint, key, request_hash)
+		VALUES ($1::uuid, $2, $3, $4)
+		ON CONFLICT DO NOTHING
+		RETURNING true`, adminID, payinIdempotencyEndpoint, key, requestHash).Scan(&inserted)
+	if err == nil {
+		return PayinCheckout{}, false, nil
+	}
+	if !isNotFound(err) {
+		return PayinCheckout{}, false, err
+	}
+	var gotHash, status string
+	var body []byte
+	if err := s.pool.QueryRow(ctx, `
+		SELECT request_hash, status, COALESCE(response, 'null'::jsonb)
+		FROM idempotency_keys
+		WHERE user_id = $1::uuid AND endpoint = $2 AND key = $3`,
+		adminID, payinIdempotencyEndpoint, key).Scan(&gotHash, &status, &body); err != nil {
+		return PayinCheckout{}, false, err
+	}
+	if gotHash != requestHash {
+		return PayinCheckout{}, false, ErrIdempotencyConflict
+	}
+	if status != "completed" {
+		return PayinCheckout{}, false, ErrMovementBusy
+	}
+	var prior PayinCheckout
+	if err := json.Unmarshal(body, &prior); err != nil {
+		return PayinCheckout{}, false, err
+	}
+	return prior, true, nil
+}
+
+// CompletePayinRequest stores the finished reply for an Idempotency-Key.
+func (s *Store) CompletePayinRequest(ctx context.Context, adminID, key string, result PayinCheckout) error {
+	body, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+		UPDATE idempotency_keys
+		SET status = 'completed', response = $4, completed_at = now()
+		WHERE user_id = $1::uuid AND endpoint = $2 AND key = $3`,
+		adminID, payinIdempotencyEndpoint, key, body)
+	return err
+}
+
+// ReleasePayinRequest frees a key whose request failed before creating a pay-in
+// reply, so the administrator can retry with the same key.
+func (s *Store) ReleasePayinRequest(ctx context.Context, adminID, key string) error {
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM idempotency_keys
+		WHERE user_id = $1::uuid AND endpoint = $2 AND key = $3 AND status = 'processing'`,
+		adminID, payinIdempotencyEndpoint, key)
+	return err
+}
+
+// AdminTransfer is one beneficiary payout as seen by an administrator.
+type AdminTransfer struct {
+	ID            string    `json:"id"`
+	UserID        string    `json:"user_id"`
+	UserEmail     string    `json:"user_email"`
+	UserName      string    `json:"user_name"`
+	Reference     string    `json:"reference"`
+	ProviderRef   string    `json:"provider_ref,omitempty"`
+	Status        string    `json:"status"`
+	AmountKobo    int64     `json:"amount_kobo"`
+	AccountNumber string    `json:"account_number"`
+	BankCode      string    `json:"bank_code"`
+	AccountName   string    `json:"account_name,omitempty"`
+	FailureReason string    `json:"failure_reason,omitempty"`
+	Attempts      int       `json:"attempts"`
+	SplitRunID    string    `json:"split_run_id"`
+	AllocationID  string    `json:"allocation_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// ListAdminTransfers returns recent beneficiary payouts across all customers.
+func (s *Store) ListAdminTransfers(ctx context.Context, status string, limit int) ([]AdminTransfer, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT t.id::text, t.user_id::text, COALESCE(u.email::text, ''), COALESCE(u.full_name, ''),
+			t.idempotency_ref, COALESCE(t.provider_ref, ''), t.status, t.amount_kobo,
+			t.account_number, t.bank_code, COALESCE(t.account_name, ''), COALESCE(t.failure_reason, ''),
+			t.attempts, t.split_run_id::text, t.allocation_id::text, t.created_at, t.updated_at
+		FROM transfers t LEFT JOIN users u ON u.id = t.user_id
+		WHERE ($1::text = '' OR t.status = $1::text)
+		ORDER BY t.created_at DESC LIMIT $2`, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AdminTransfer{}
+	for rows.Next() {
+		var t AdminTransfer
+		if err := rows.Scan(&t.ID, &t.UserID, &t.UserEmail, &t.UserName, &t.Reference, &t.ProviderRef,
+			&t.Status, &t.AmountKobo, &t.AccountNumber, &t.BankCode, &t.AccountName, &t.FailureReason,
+			&t.Attempts, &t.SplitRunID, &t.AllocationID, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // AdminOverview is the admin home summary.
@@ -371,6 +498,7 @@ type AdminUserDetail struct {
 	KYCRecords     []map[string]any  `json:"kyc_records"`
 	VirtualAccount *VirtualAccount   `json:"virtual_account,omitempty"`
 	SalaryPayments []SalaryPayment   `json:"salary_payments"`
+	Transactions   []Transaction     `json:"transactions"`
 	Wallets        []Wallet          `json:"wallets"`
 	Beneficiaries  []Beneficiary     `json:"beneficiaries"`
 	SplitRules     []SplitRule       `json:"split_rules"`
@@ -383,7 +511,7 @@ func (s *Store) AdminUserDetail(ctx context.Context, userID string) (AdminUserDe
 	if err != nil {
 		return AdminUserDetail{}, err
 	}
-	d := AdminUserDetail{User: u, KYCRecords: []map[string]any{}, SalaryPayments: []SalaryPayment{}, Wallets: []Wallet{}, Beneficiaries: []Beneficiary{}, SplitRules: []SplitRule{}, SplitRuns: []SplitRunSummary{}}
+	d := AdminUserDetail{User: u, KYCRecords: []map[string]any{}, SalaryPayments: []SalaryPayment{}, Transactions: []Transaction{}, Wallets: []Wallet{}, Beneficiaries: []Beneficiary{}, SplitRules: []SplitRule{}, SplitRuns: []SplitRunSummary{}}
 
 	rows, err := s.pool.Query(ctx, `SELECT provider, id_type, id_last4, status, provider_ref, created_at FROM kyc_records WHERE user_id = $1::uuid ORDER BY created_at DESC`, userID)
 	if err == nil {
@@ -406,6 +534,9 @@ func (s *Store) AdminUserDetail(ctx context.Context, userID string) (AdminUserDe
 	}
 	if payments, err := s.ListSalaryPayments(ctx, userID, 50); err == nil {
 		d.SalaryPayments = payments
+	}
+	if txns, err := s.ListTransactions(ctx, userID, TransactionFilter{Limit: 25}); err == nil {
+		d.Transactions = txns
 	}
 	if wallets, err := s.ListWallets(ctx, userID); err == nil {
 		d.Wallets = wallets
