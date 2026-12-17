@@ -390,7 +390,7 @@ export function DashboardPage() {
           <div className="cm-user">
             <span className="cm-avatar">{initials(user?.full_name, user?.email)}</span>
             <div>
-              <div className="cm-greeting">Hello, {firstName}!</div>
+              <div className="cm-greeting">Hi, {firstName}!</div>
               <div className="cm-date-text">{LongDate(new Date())}</div>
             </div>
           </div>
@@ -399,54 +399,31 @@ export function DashboardPage() {
           </Link>
         </header>
 
-        <div className="cm-notif-banner">
-          <div className="cm-notif-banner-top">
-            <span className="cm-notif-banner-title">
-              <IconBell size={14} /> Notification
-            </span>
-            <Link to="/activity" className="cm-notif-banner-view">View &gt;</Link>
-          </div>
-          <p className="cm-notif-banner-body">
-            {activeNote?.title || 'Notification'}<br />
-            {activeNote?.body || 'Your salary, splits and transfers will appear here.'}
-          </p>
-          <div className="cm-notif-banner-bar">
-            <span />
-          </div>
-        </div>
-
         <section className="cm-card cm-balance">
-          <div className="cm-balance-label">Salary Account Balance</div>
+          <div className="cm-balance-label">Unallocated Balance</div>
           <div className="cm-balance-row">
             <strong className="cm-balance-amount">{koboToNaira(data.salary_balance_kobo || base)}</strong>
-            <button type="button" className="cm-eye" aria-label="Toggle balance">
-              <IconEye size={16} />
-            </button>
+            <Link to="/salary-partitions" className="cm-link">Configure &gt;</Link>
           </div>
           <div className="cm-balance-foot">
-            <span>*****{data.virtual_account?.account_number?.slice(-4) || '2345'} {accountName}</span>
-            <Link to="/profile/account-details" className="cm-link">View Account Details</Link>
+            <span>Direct deposit via {bankName}</span>
           </div>
         </section>
 
-        <div className="cm-dots">
-          <span className="active" />
-          <span />
-          <span />
-        </div>
-
-        {step ? (
-          <button type="button" className="cm-onboarding-banner" onClick={() => setSetupOpen(true)}>
-            <span className="cm-onboarding-icon">
-              <IconTrend size={16} />
-            </span>
-            <div className="cm-onboarding-text">
-              <strong>Complete Onboarding</strong>
-              <span>{step.body}</span>
-            </div>
+        <div className="cm-action-rows">
+          <Link to="/rules" className="cm-action-row">
+            <span>Split Allocation</span>
             <IconChevronRight size={16} />
-          </button>
-        ) : null}
+          </Link>
+          <Link to="/wallets" className="cm-action-row">
+            <span>Total In Wallet</span>
+            <IconChevronRight size={16} />
+          </Link>
+          <Link to="/activity" className="cm-action-row">
+            <span>Next Split Runs</span>
+            <IconChevronRight size={16} />
+          </Link>
+        </div>
 
         <section className="cm-card cm-partition">
           <div className="cm-card-row">
@@ -463,13 +440,14 @@ export function DashboardPage() {
               remainder={remainder}
               percentLeft={percentLeft}
             />
+            <Link to="/salary-partitions" className="cm-plus" aria-label="Configure salary partitions">+</Link>
           </div>
           <div className="cm-partition-legend">
             <Link to="/wallets" className="cm-legend-item">
               <span className="cm-pill blue" />
               <span>
                 <strong>{koboToNaira(savings)}</strong>
-                <em>Wallets</em>
+                <em>Savings Vaults</em>
               </span>
               <IconChevronRight size={15} />
             </Link>
@@ -478,7 +456,7 @@ export function DashboardPage() {
               <span className="cm-pill dark" />
               <span>
                 <strong>{koboToNaira(transfers)}</strong>
-                <em>Beneficiaries</em>
+                <em>Transfers &amp; Bills</em>
               </span>
               <IconChevronRight size={15} />
             </Link>
@@ -489,14 +467,15 @@ export function DashboardPage() {
           <h2>Salary Allocation &amp; Split Cash Flow</h2>
           <div className="cm-cashflow-head">
             <strong>{koboToNaira(flowTotal)}</strong>
-            {showChange ? <span className="cm-badge">+{Math.round(change)}% from last month</span> : null}
+            {showChange ? <span className="cm-badge">+{Math.round(change)}%</span> : null}
+            {showChange ? <span className="cm-cashflow-from">from last month</span> : null}
           </div>
           <div className="cm-legend-row">
             <span>
-              <i className="blue" /> Wallets
+              <i className="blue" /> Savings Vaults
             </span>
             <span>
-              <i className="dark" /> Recipient/Beneficiaries
+              <i className="dark" /> Transfers &amp; Bills
             </span>
           </div>
           <button type="button" className="cm-date-filter">
