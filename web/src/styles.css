@@ -5813,6 +5813,8 @@ svg {
   height: 44px;
   font-size: 1rem;
   font-weight: 600;
+  color: #16181d;
+  caret-color: #16181d;
   background: transparent;
   width: 100%;
   min-width: 0;
@@ -8765,9 +8767,14 @@ a.adm-stat-card:hover {
   background: rgba(5, 18, 31, 0.45);
   backdrop-filter: blur(3px);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 20px;
+  overflow-y: auto;
+}
+
+input, textarea, select {
+  scroll-margin-bottom: 160px;
 }
 
 .adm-modal {
