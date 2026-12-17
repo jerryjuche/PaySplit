@@ -104,6 +104,8 @@ export default function App() {
             <Route path="/rules" element={<RulesPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/salary-partitions" element={<SalaryPartitionsPage />} />
+            <Route path="/kyc" element={<KYCPage />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
           </Route>
           <Route
             path="/profile/details"
@@ -145,22 +147,7 @@ export default function App() {
               </RequireAuth>
             }
           />
-          <Route
-            path="/onboarding"
-            element={
-              <RequireAuth>
-                <OnboardingPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/kyc"
-            element={
-              <RequireAuth>
-                <KYCPage />
-              </RequireAuth>
-            }
-          />
+          
           <Route
             path="/settings"
             element={
