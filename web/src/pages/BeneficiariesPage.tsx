@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type { Bank, Beneficiary } from '../types'
@@ -319,10 +320,60 @@ export function BeneficiariesPage() {
   }
 
   return (
-    <div className="c-page">
-      <div className="c-page-head">
-        <div>
-          <h1>Beneficiaries</h1>
+    <>
+      <div className="c-beneficiary-mobile">
+        <h1 className="cwm-title">Destination</h1>
+        <div className="cwm-tabs">
+          <Link to="/wallets">Wallet</Link>
+          <Link to="/beneficiaries" className="active">Beneficiary</Link>
+        </div>
+
+        {items.length === 0 ? (
+          <div className="adm-empty">
+            <p>No beneficiaries yet. Add the accounts you pay often, then include them in your salary split.</p>
+            <button type="button" className="adm-btn primary" onClick={openAdd}>
+              Add Beneficiary
+            </button>
+          </div>
+        ) : (
+          <div className="cbm-list">
+            {items.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                className="cbm-card"
+                onClick={() => setViewing(b)}
+              >
+                <div className="cbm-left">
+                  <strong>{b.name}</strong>
+                  <em>{b.bank_name}</em>
+                </div>
+                <div className="cbm-right">
+                  <span className="cbm-next-label">Next Split</span>
+                  <span className="cbm-next-date">
+                    {b.has_active_rule && b.next_split_date
+                      ? new Date(b.next_split_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                      : b.has_active_rule
+                      ? 'Scheduled'
+                      : 'Not in a split'}
+                  </span>
+                </div>
+                <IconChevronRight size={16} />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <button type="button" className="cwm-create" onClick={openAdd}>
+          + Add Beneficiary
+        </button>
+      </div>
+
+      <div className="c-beneficiary-desktop">
+        <div className="c-page">
+          <div className="c-page-head">
+            <div>
+              <h1>Beneficiaries</h1>
           <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Beneficiaries' }]} />
         </div>
         <button type="button" className="adm-btn primary" onClick={openAdd}>
@@ -490,5 +541,7 @@ export function BeneficiariesPage() {
         </div>
       ) : null}
     </div>
+      </div>
+    </>
   )
 }

@@ -12239,3 +12239,80 @@ a.adm-stat-card:hover {
     color: #087052;
   }
 }
+
+/* Customer mobile beneficiaries */
+.c-beneficiary-mobile {
+  display: none;
+}
+
+.c-beneficiary-desktop {
+  display: block;
+}
+
+@media (max-width: 768px) {
+  .c-beneficiary-mobile {
+    display: block;
+  }
+
+  .c-beneficiary-desktop {
+    display: none;
+  }
+
+  .cbm-list {
+    padding: 0 16px 12px;
+  }
+
+  .cbm-card {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px;
+    margin-bottom: 10px;
+    text-align: left;
+  }
+
+  .cbm-left {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .cbm-left strong {
+    font-size: 0.9rem;
+    color: var(--ink);
+  }
+
+  .cbm-left em {
+    font-style: normal;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  .cbm-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+
+  .cbm-next-label {
+    font-size: 0.7rem;
+    color: #d92d20;
+    font-weight: 650;
+  }
+
+  .cbm-next-date {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #087052;
+    background: #e7f8f1;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+}
