@@ -212,6 +212,12 @@ export const api = {
   updateMe(input: Partial<User>) {
     return request<{ user: User }>('/users/profile', { method: 'PATCH', body: JSON.stringify(input) })
   },
+  changePassword(current_password: string, new_password: string) {
+    return request<{ status: string }>('/users/password', {
+      method: 'PATCH',
+      body: JSON.stringify({ current_password, new_password }),
+    })
+  },
   verifyEmail(email: string, code: string) {
     return request<{ user: User }>('/auth/verify-email', {
       method: 'POST',

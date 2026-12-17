@@ -13,8 +13,8 @@ const customerNav = [
 ]
 
 const accountNav = [
+  { to: '/profile', label: 'Profile', icon: '◉' },
   { to: '/onboarding', label: 'Onboarding', icon: '✓' },
-  { to: '/settings', label: 'Settings', icon: '⚙' },
 ]
 
 export function Layout() {

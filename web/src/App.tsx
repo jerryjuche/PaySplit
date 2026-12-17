@@ -14,6 +14,14 @@ import { ForgotPasswordPage, ResetLinkRedirect, ResetPasswordPage } from './page
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
 import { SettingsPage } from './pages/SettingsPage'
+import {
+  AccountDetailsPage,
+  ChangePasswordPage,
+  DeviceManagementPage,
+  NotificationsPage,
+  ProfileDetailsPage,
+  ProfilePage,
+} from './pages/ProfilePages'
 import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { WalletsPage } from './pages/WalletsPage'
 import { WelcomePage } from './pages/WelcomePage'
@@ -72,6 +80,54 @@ export default function App() {
             element={
               <RequireAuth>
                 <WelcomePage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <RequireAuth>
+                <ProfilePage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/profile/details"
+            element={
+              <RequireAuth>
+                <ProfileDetailsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/profile/account-details"
+            element={
+              <RequireAuth>
+                <AccountDetailsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/profile/password"
+            element={
+              <RequireAuth>
+                <ChangePasswordPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/profile/notifications"
+            element={
+              <RequireAuth>
+                <NotificationsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/profile/devices"
+            element={
+              <RequireAuth>
+                <DeviceManagementPage />
               </RequireAuth>
             }
           />
