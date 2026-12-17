@@ -11603,11 +11603,11 @@ a.adm-stat-card:hover {
 
   .cm-card {
     background: #fff;
-    border: 1px solid var(--line);
-    border-radius: 18px;
+    border: 1px solid #e6e9ef;
+    border-radius: 20px;
     padding: 18px;
     margin: 0 16px 14px;
-    box-shadow: var(--shadow);
+    box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.16);
   }
 
   .cm-card-row {
@@ -11656,14 +11656,14 @@ a.adm-stat-card:hover {
     align-items: center;
     justify-content: space-between;
     background: #fff;
-    border: 1px solid var(--line);
-    border-radius: 14px;
+    border: 1px solid #e6e9ef;
+    border-radius: 16px;
     padding: 16px 18px;
     color: var(--ink);
     font-weight: 650;
     font-size: 0.95rem;
     text-decoration: none;
-    box-shadow: var(--shadow);
+    box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.16);
   }
 
   .cm-partition .cm-card-row {
