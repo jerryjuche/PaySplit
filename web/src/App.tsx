@@ -13,6 +13,7 @@ import { OnboardingPage } from './pages/OnboardingPage'
 import { ForgotPasswordPage, ResetLinkRedirect, ResetPasswordPage } from './pages/PasswordPages'
 import { RegisterPage } from './pages/RegisterPage'
 import { RulesPage } from './pages/RulesPage'
+import { SalaryPartitionsPage } from './pages/SalaryPartitionsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import {
   AccountDetailsPage,
@@ -140,17 +141,46 @@ export default function App() {
             }
           />
           <Route
+            path="/onboarding"
+            element={
+              <RequireAuth>
+                <OnboardingPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/kyc"
+            element={
+              <RequireAuth>
+                <KYCPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/beneficiaries"
+            element={
+              <RequireAuth>
+                <BeneficiariesPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/salary-partitions"
+            element={
+              <RequireAuth>
+                <SalaryPartitionsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
             element={
               <RequireAuth>
                 <Layout />
               </RequireAuth>
             }
           >
-            <Route path="/onboarding" element={<OnboardingPage />} />
-            <Route path="/kyc" element={<KYCPage />} />
             <Route path="/wallets" element={<WalletsPage />} />
             <Route path="/rules" element={<RulesPage />} />
-            <Route path="/beneficiaries" element={<BeneficiariesPage />} />
             <Route path="/activity" element={<ActivityPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route

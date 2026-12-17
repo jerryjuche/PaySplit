@@ -148,6 +148,7 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/beneficiaries/{id}", authed(a.getBeneficiary)),
 		r("PATCH", "/beneficiaries/{id}", authed(a.updateBeneficiary)),
 		r("DELETE", "/beneficiaries/{id}", authed(a.deleteBeneficiary)),
+		r("POST", "/beneficiaries/{id}/split-rule", authed(a.createBeneficiaryRule)),
 
 		// Splits
 		r("GET", "/splits/run-now/preview", authed(a.previewSplit)),

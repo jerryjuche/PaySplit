@@ -55,6 +55,8 @@ type Beneficiary struct {
 	AccountName   string    `json:"account_name"`
 	RecipientCode string    `json:"-"`
 	CreatedAt     time.Time `json:"created_at"`
+	HasActiveRule bool      `json:"has_active_rule"`
+	NextSplitDate *string   `json:"next_split_date,omitempty"`
 }
 
 const beneficiaryColumns = `id::text, name, category, narration, bank_code, bank_name, account_number, account_name, recipient_code, created_at`

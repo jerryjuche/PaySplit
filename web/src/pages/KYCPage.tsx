@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { useLiveEvent } from '../live'
+import { MobileShell } from '../components/MobileShell'
 import type { KYCStatus, VirtualAccount } from '../types'
 import {
   Alert,
@@ -75,6 +76,14 @@ function retryCopy(status: string): { title: string; body: string } {
 }
 
 export function KYCPage() {
+  return (
+    <MobileShell title="Profile Verification" backTo="/dashboard">
+      <KYCContent />
+    </MobileShell>
+  )
+}
+
+function KYCContent() {
   const { user, refreshUser, setUser } = useAuth()
   const [status, setStatus] = useState<KYCStatus | null>(null)
   const [step, setStep] = useState<Step>(1)

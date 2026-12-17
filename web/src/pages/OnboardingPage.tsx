@@ -3,11 +3,20 @@ import { Link } from 'react-router-dom'
 import { m } from 'motion/react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { MobileShell } from '../components/MobileShell'
 import { fadeUp, stagger } from '../motion'
 import type { KYCStatus, User, VirtualAccount } from '../types'
 import { Alert, Badge, Card, Loading, PageHeader, StatusBadge, formatDate } from '../ui'
 
 export function OnboardingPage() {
+  return (
+    <MobileShell title="Setup Checklist" backTo="/dashboard">
+      <OnboardingContent />
+    </MobileShell>
+  )
+}
+
+function OnboardingContent() {
   const { user, setUser } = useAuth()
   const [kyc, setKyc] = useState<KYCStatus | null>(null)
   const [va, setVa] = useState<VirtualAccount | null>(null)

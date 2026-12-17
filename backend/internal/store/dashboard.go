@@ -3,30 +3,55 @@ package store
 import (
 	"context"
 	"errors"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Dashboard is the customer home view.
 type Dashboard struct {
-	VirtualAccount          *VirtualAccount   `json:"virtual_account,omitempty"`
-	BalanceKobo             int64             `json:"balance_kobo"`
-	SalaryBalanceKobo       int64             `json:"salary_balance_kobo"`
-	TotalWalletKobo         int64             `json:"total_wallet_kobo"`
-	TotalSalaryReceivedKobo int64             `json:"total_salary_received_kobo"`
-	TotalAllocatedKobo      int64             `json:"total_allocated_kobo"`
-	RecentRuns              []SplitRunSummary `json:"recent_runs"`
-	Wallets                 []Wallet          `json:"wallets"`
-	RecentTransactions      []Transaction     `json:"recent_transactions"`
-	RunNowAvailable         bool              `json:"run_now_available"`
-	EmailVerified           bool              `json:"email_verified"`
-	ProfileComplete         bool              `json:"profile_complete"`
-	KYCStatus               string            `json:"kyc_status"`
-	NextStep                string            `json:"next_step"`
-	NextSalaryDate          *string           `json:"next_salary_date,omitempty"`
-	NextSplitDate           *string           `json:"next_split_date,omitempty"`
-	NextSalaryExpected      bool              `json:"next_salary_expected"`
-	SalaryAwaited           bool              `json:"salary_awaited"`
+	VirtualAccount          *VirtualAccount         `json:"virtual_account,omitempty"`
+	BalanceKobo             int64                   `json:"balance_kobo"`
+	SalaryBalanceKobo       int64                   `json:"salary_balance_kobo"`
+	TotalWalletKobo         int64                   `json:"total_wallet_kobo"`
+	TotalSalaryReceivedKobo int64                   `json:"total_salary_received_kobo"`
+	TotalAllocatedKobo      int64                   `json:"total_allocated_kobo"`
+	RecentRuns              []SplitRunSummary       `json:"recent_runs"`
+	Wallets                 []Wallet                `json:"wallets"`
+	RecentTransactions      []Transaction           `json:"recent_transactions"`
+	RunNowAvailable         bool                    `json:"run_now_available"`
+	EmailVerified           bool                    `json:"email_verified"`
+	ProfileComplete         bool                    `json:"profile_complete"`
+	KYCStatus               string                  `json:"kyc_status"`
+	NextStep                string                  `json:"next_step"`
+	NextSalaryDate          *string                 `json:"next_salary_date,omitempty"`
+	NextSplitDate           *string                 `json:"next_split_date,omitempty"`
+	NextSalaryExpected      bool                    `json:"next_salary_expected"`
+	SalaryAwaited           bool                    `json:"salary_awaited"`
+	PartitionBaseKobo       int64                   `json:"partition_base_kobo"`
+	SavingsAllocationKobo   int64                   `json:"savings_allocation_kobo"`
+	TransfersAllocationKobo int64                   `json:"transfers_allocation_kobo"`
+	LastMonthSalaryKobo     int64                   `json:"last_month_salary_kobo"`
+	SalaryChangePercent     float64                 `json:"salary_change_percent"`
+	Cashflow                []CashflowMonth         `json:"cashflow"`
+	Notifications           []DashboardNotification `json:"notifications"`
+}
+
+// CashflowMonth is one month of savings and transfer allocations.
+type CashflowMonth struct {
+	Month         string `json:"month"`
+	SavingsKobo   int64  `json:"savings_kobo"`
+	TransfersKobo int64  `json:"transfers_kobo"`
+	TotalKobo     int64  `json:"total_kobo"`
+}
+
+// DashboardNotification is one home notification card item.
+type DashboardNotification struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // DashboardForUser builds the home view from the ledger.
@@ -116,6 +141,104 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 		d.NextStep = "ready"
 	}
 
+	// Salary partition plan, cash flow and notification feed.
+	payments, err := s.ListSalaryPayments(ctx, userID, 1)
+	if err != nil {
+		return Dashboard{}, err
+	}
+	base := user.MonthlySalaryKobo
+	if base == 0 && len(payments) > 0 {
+		base = payments[0].AmountKobo
+	}
+	d.PartitionBaseKobo = base
+	for _, rule := range rules {
+		amount := rule.AmountKobo
+		if rule.AllocationMethod != "fixed" {
+			amount = base * rule.ValueBps / 10000
+		}
+		if amount <= 0 {
+			continue
+		}
+		if rule.Destination == "save" {
+			d.SavingsAllocationKobo += amount
+		} else {
+			d.TransfersAllocationKobo += amount
+		}
+	}
+
+	var thisMonthSalary, lastMonthSalary int64
+	if err := s.pool.QueryRow(ctx, `
+		SELECT
+			COALESCE(SUM(CASE WHEN received_at >= date_trunc('month', now()) THEN amount_kobo ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN received_at >= date_trunc('month', now()) - interval '1 month'
+				AND received_at < date_trunc('month', now()) THEN amount_kobo ELSE 0 END), 0)
+		FROM salary_payments WHERE user_id = $1::uuid`, userID).Scan(&thisMonthSalary, &lastMonthSalary); err != nil {
+		return Dashboard{}, err
+	}
+	d.LastMonthSalaryKobo = lastMonthSalary
+	if lastMonthSalary > 0 && base > 0 {
+		d.SalaryChangePercent = (float64(base-lastMonthSalary) / float64(lastMonthSalary)) * 100
+	}
+
+	flowRows, err := s.pool.Query(ctx, `
+		SELECT to_char(date_trunc('month', r.created_at), 'YYYY-MM'),
+			COALESCE(SUM(CASE WHEN a.destination = 'save' OR a.wallet_id IS NOT NULL THEN a.amount_kobo ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN a.destination IN ('transfer', 'bills') THEN a.amount_kobo ELSE 0 END), 0),
+			COALESCE(SUM(a.amount_kobo), 0)
+		FROM split_allocations a JOIN split_runs r ON r.id = a.split_run_id
+		WHERE r.user_id = $1::uuid AND a.status NOT IN ('failed', 'skipped') AND a.amount_kobo > 0
+		GROUP BY 1 ORDER BY 1 DESC LIMIT 6`, userID)
+	if err != nil {
+		return Dashboard{}, err
+	}
+	flow := []CashflowMonth{}
+	for flowRows.Next() {
+		var m CashflowMonth
+		if err := flowRows.Scan(&m.Month, &m.SavingsKobo, &m.TransfersKobo, &m.TotalKobo); err != nil {
+			flowRows.Close()
+			return Dashboard{}, err
+		}
+		flow = append(flow, m)
+	}
+	flowRows.Close()
+	if err := flowRows.Err(); err != nil {
+		return Dashboard{}, err
+	}
+	for i, j := 0, len(flow)-1; i < j; i, j = i+1, j-1 {
+		flow[i], flow[j] = flow[j], flow[i]
+	}
+	d.Cashflow = flow
+
+	notes := []DashboardNotification{}
+	if len(payments) > 0 {
+		p := payments[0]
+		notes = append(notes, DashboardNotification{
+			ID: "salary:" + p.ID, Title: "Salary received",
+			Body: formatNaira(p.AmountKobo) + " landed in your salary account.", CreatedAt: p.ReceivedAt,
+		})
+	}
+	if len(d.RecentRuns) > 0 {
+		run := d.RecentRuns[0]
+		notes = append(notes, DashboardNotification{
+			ID: "run:" + run.ID, Title: "Salary split update",
+			Body:      formatNaira(run.AllocatedKobo) + " was allocated and " + formatNaira(run.RemainderKobo) + " stayed for living.",
+			CreatedAt: run.CreatedAt,
+		})
+	}
+	if len(d.RecentTransactions) > 0 {
+		tx := d.RecentTransactions[0]
+		notes = append(notes, DashboardNotification{
+			ID: "tx:" + tx.ID, Title: "Latest activity",
+			Body:      "Your " + tx.Type + " of " + formatNaira(tx.AmountKobo) + " is " + tx.Status + ".",
+			CreatedAt: tx.CreatedAt,
+		})
+	}
+	sort.Slice(notes, func(i, j int) bool { return notes[i].CreatedAt.After(notes[j].CreatedAt) })
+	if len(notes) > 3 {
+		notes = notes[:3]
+	}
+	d.Notifications = notes
+
 	if user.ExpectedSalaryDay >= 1 && user.ExpectedSalaryDay <= 31 {
 		now := time.Now().UTC()
 		expected := expectedDateForMonth(now.Year(), now.Month(), user.ExpectedSalaryDay)
@@ -143,6 +266,27 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 	}
 
 	return d, nil
+}
+
+// formatNaira renders kobo as a naira amount with thousands separators.
+func formatNaira(kobo int64) string {
+	whole := kobo / 100
+	neg := whole < 0
+	if neg {
+		whole = -whole
+	}
+	digits := strconv.FormatInt(whole, 10)
+	var parts []string
+	for len(digits) > 3 {
+		parts = append([]string{digits[len(digits)-3:]}, parts...)
+		digits = digits[:len(digits)-3]
+	}
+	parts = append([]string{digits}, parts...)
+	out := "₦" + strings.Join(parts, ",")
+	if neg {
+		return "-" + out
+	}
+	return out
 }
 
 // expectedDateForMonth clamps a day-of-month to the last day of the month.

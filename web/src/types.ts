@@ -159,6 +159,20 @@ export type Transaction = {
   created_at: string
 }
 
+export type CashflowMonth = {
+  month: string
+  savings_kobo: number
+  transfers_kobo: number
+  total_kobo: number
+}
+
+export type DashboardNotification = {
+  id: string
+  title: string
+  body: string
+  created_at: string
+}
+
 export type Dashboard = {
   virtual_account?: VirtualAccount
   balance_kobo: number
@@ -178,6 +192,13 @@ export type Dashboard = {
   next_split_date?: string
   next_salary_expected: boolean
   salary_awaited: boolean
+  partition_base_kobo: number
+  savings_allocation_kobo: number
+  transfers_allocation_kobo: number
+  last_month_salary_kobo: number
+  salary_change_percent: number
+  cashflow: CashflowMonth[]
+  notifications: DashboardNotification[]
 }
 
 export type Bank = { name: string; code: string; slug: string }
@@ -192,6 +213,8 @@ export type Beneficiary = {
   account_number: string
   account_name: string
   created_at: string
+  has_active_rule?: boolean
+  next_split_date?: string
 }
 
 export type KYCStatus = {

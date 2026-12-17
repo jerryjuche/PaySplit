@@ -396,6 +396,22 @@ export const api = {
   deleteBeneficiary(id: string) {
     return request<unknown>(`/beneficiaries/${id}`, { method: 'DELETE' })
   },
+  createBeneficiaryRule(
+    id: string,
+    input: {
+      name?: string
+      destination?: 'transfer' | 'bills'
+      allocation_method: 'percentage' | 'fixed'
+      value_bps?: number
+      amount_kobo?: number
+      priority?: number
+    },
+  ) {
+    return request<{ rule: SplitRule }>(`/beneficiaries/${id}/split-rule`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  },
   transactions(params: Record<string, string | number | undefined> = {}) {
     return request<{ transactions: Transaction[] }>(`/transactions${query(params)}`)
   },

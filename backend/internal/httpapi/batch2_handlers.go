@@ -107,10 +107,29 @@ type beneficiaryUpdateRequest struct {
 }
 
 func (a *API) listBeneficiaries(w http.ResponseWriter, r *http.Request) {
-	list, err := a.db.ListBeneficiaries(r.Context(), userIDFrom(r))
+	userID := userIDFrom(r)
+	list, err := a.db.ListBeneficiaries(r.Context(), userID)
 	if err != nil {
 		a.fail(w, "list beneficiaries", err)
 		return
+	}
+	if rules, rerr := a.db.ListRulesFiltered(r.Context(), userID, store.RuleStatusActive); rerr == nil && len(rules) > 0 {
+		var nextSplit *string
+		if dash, derr := a.db.DashboardForUser(r.Context(), userID); derr == nil {
+			nextSplit = dash.NextSplitDate
+		}
+		for i := range list {
+			for _, rule := range rules {
+				if rule.Destination == "save" {
+					continue
+				}
+				if rule.AccountNumber == list[i].AccountNumber && rule.BankCode == list[i].BankCode {
+					list[i].HasActiveRule = true
+					list[i].NextSplitDate = nextSplit
+					break
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"beneficiaries": maskBeneficiaries(list)})
 }
@@ -246,6 +265,111 @@ func (a *API) deleteBeneficiary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// createBeneficiaryRule creates a draft split rule for a saved beneficiary.
+type beneficiaryRuleRequest struct {
+	Name             string `json:"name"`
+	Destination      string `json:"destination"`
+	AllocationMethod string `json:"allocation_method"`
+	ValueBps         int64  `json:"value_bps"`
+	AmountKobo       int64  `json:"amount_kobo"`
+	Priority         int    `json:"priority"`
+}
+
+func (a *API) createBeneficiaryRule(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
+	b, err := a.db.GetBeneficiary(r.Context(), userIDFrom(r), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Beneficiary not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load beneficiary", err)
+		return
+	}
+	var req beneficiaryRuleRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	method := strings.ToLower(strings.TrimSpace(req.AllocationMethod))
+	if method == "" {
+		if req.AmountKobo > 0 {
+			method = "fixed"
+		} else {
+			method = "percentage"
+		}
+	}
+	switch method {
+	case "percentage":
+		if req.ValueBps <= 0 || req.ValueBps > 10000 {
+			writeError(w, http.StatusBadRequest, "invalid_rules", "value_bps must be between 1 and 10000 for a percentage rule.")
+			return
+		}
+		req.AmountKobo = 0
+	case "fixed":
+		if req.AmountKobo <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid_rules", "amount_kobo must be positive for a fixed rule.")
+			return
+		}
+		req.ValueBps = 0
+	default:
+		writeError(w, http.StatusBadRequest, "invalid_rules", `allocation_method must be "percentage" or "fixed".`)
+		return
+	}
+
+	destination := strings.ToLower(strings.TrimSpace(req.Destination))
+	if destination == "" {
+		destination = "transfer"
+	}
+	if destination != "transfer" && destination != "bills" {
+		writeError(w, http.StatusBadRequest, "invalid_rules", `destination must be "transfer" or "bills".`)
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = b.Name
+	}
+	existing, err := a.db.ListRules(r.Context(), userIDFrom(r))
+	if err != nil {
+		a.fail(w, "list rules", err)
+		return
+	}
+	priority := req.Priority
+	if priority < 1 || priority > 10 {
+		priority = len(existing) + 1
+		if priority > 10 {
+			priority = 10
+		}
+	}
+	rule := store.SplitRule{
+		Name: name, Destination: destination, AllocationMethod: method,
+		ValueBps: req.ValueBps, AmountKobo: req.AmountKobo, Priority: priority,
+		AccountName: b.AccountName, AccountNumber: b.AccountNumber,
+		BankCode: b.BankCode, BankName: b.BankName,
+		Status: store.RuleStatusDraft, Active: false,
+	}
+	duplicate, err := a.db.RuleDestinationExists(r.Context(), userIDFrom(r), rule)
+	if err != nil {
+		a.fail(w, "check rule destination", err)
+		return
+	}
+	if duplicate {
+		writeError(w, http.StatusConflict, "RULE_EXISTS_FOR_DESTINATION",
+			"A rule for this destination already exists. Edit or delete it first.")
+		return
+	}
+	saved, err := a.db.CreateRule(r.Context(), userIDFrom(r), rule)
+	if err != nil {
+		a.fail(w, "create beneficiary rule", err)
+		return
+	}
+	a.audit(r, "rule.create", "split_rule", saved.ID, map[string]any{"status": saved.Status})
+	writeJSON(w, http.StatusCreated, map[string]any{"rule": saved})
 }
 
 // --- Splits ---
