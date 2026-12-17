@@ -14,6 +14,7 @@ import { AdminUsersPage } from './pages/AdminUsersPage'
 import { BeneficiariesPage } from './pages/BeneficiariesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { KYCPage } from './pages/KYCPage'
+import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { OnboardingPage } from './pages/OnboardingPage'
 import { ForgotPasswordPage, ResetLinkRedirect, ResetPasswordPage } from './pages/PasswordPages'
@@ -37,7 +38,7 @@ import { Loading } from './ui'
 function HomeRedirect() {
   const { user, loading } = useAuth()
   if (loading) return <Loading />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LandingPage />
   return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />
 }
 
@@ -62,6 +63,7 @@ export default function App() {
         <LiveUpdatesProvider>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
+          <Route path="/landing" element={<LandingPage />} />
           <Route
             path="/login"
             element={
