@@ -74,39 +74,41 @@ export function RegisterPage() {
       ) : null}
 
       <form onSubmit={submit} className="p-form p-form-tall">
-        <AuthBlock className="p-field">
-          <label className="p-label" htmlFor="register-first">
-            First Name
-          </label>
-          <input
-            id="register-first"
-            className="p-input"
-            value={form.first_name}
-            onChange={(e) => change('first_name', e.target.value)}
-            autoComplete="given-name"
-            placeholder="e.g John"
-            required
-          />
-        </AuthBlock>
+        <div className="p-form-row">
+          <AuthBlock className="p-field">
+            <label className="p-label" htmlFor="register-first">
+              First Name
+            </label>
+            <input
+              id="register-first"
+              className="p-input"
+              value={form.first_name}
+              onChange={(e) => change('first_name', e.target.value)}
+              autoComplete="given-name"
+              placeholder="Enter first name"
+              required
+            />
+          </AuthBlock>
 
-        <AuthBlock className="p-field">
-          <label className="p-label" htmlFor="register-last">
-            Last Name
-          </label>
-          <input
-            id="register-last"
-            className="p-input"
-            value={form.last_name}
-            onChange={(e) => change('last_name', e.target.value)}
-            autoComplete="family-name"
-            placeholder="e.g John"
-            required
-          />
-        </AuthBlock>
+          <AuthBlock className="p-field">
+            <label className="p-label" htmlFor="register-last">
+              Last Name
+            </label>
+            <input
+              id="register-last"
+              className="p-input"
+              value={form.last_name}
+              onChange={(e) => change('last_name', e.target.value)}
+              autoComplete="family-name"
+              placeholder="Enter last name"
+              required
+            />
+          </AuthBlock>
+        </div>
 
         <AuthBlock className="p-field">
           <label className="p-label" htmlFor="register-email">
-            Email Address
+            Email or phone number
           </label>
           <input
             id="register-email"
@@ -115,7 +117,7 @@ export function RegisterPage() {
             value={form.email}
             onChange={(e) => change('email', e.target.value)}
             autoComplete="email"
-            placeholder="e.g John@gmail.com"
+            placeholder="Enter your email/phone number"
             required
           />
         </AuthBlock>

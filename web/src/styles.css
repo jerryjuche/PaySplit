@@ -2868,6 +2868,12 @@ input::placeholder {
   flex: 1;
 }
 
+.p-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
 .p-field {
   display: flex;
   flex-direction: column;
@@ -10974,7 +10980,9 @@ a.adm-stat-card:hover {
   align-items: center;
   justify-content: center;
   padding: 40px 24px;
-  background: #f2f4f8;
+  background:
+    linear-gradient(rgba(15, 23, 42, 0.35), rgba(15, 23, 42, 0.35)),
+    url('/landing-bg.jpg') center / cover no-repeat;
 }
 
 .auth-card {
