@@ -1,19 +1,30 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type { Transaction, Wallet } from '../types'
-import { MobileShell } from '../components/MobileShell'
-import { ChevronRightIcon } from '../components/ProfileIcons'
-import { Alert, StatusBadge, formatDate, koboToNaira, nairaToKobo, titleCase } from '../ui'
+import { koboToNaira, nairaToKobo, titleCase } from '../ui'
+import {
+  AdminBreadcrumb,
+  FilterTabs,
+  Pagination,
+  Pill,
+  SearchBox,
+  WalletGlyph,
+  dateTimeRows,
+  txStatusLabel,
+  walletTone,
+} from '../components/adminUi'
+import { IconChevronRight, IconClose, IconSearch, IconTransfer } from '../components/AdminIcons'
 
 const categories = ['Savings', 'Rent', 'Utilities', 'Education', 'Emergency', 'Family', 'Personal', 'Other']
-
 const emptyForm = { name: '', category: 'Savings', target: '', description: '' }
 
 export function WalletsPage() {
   const [wallets, setWallets] = useState<Wallet[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [activity, setActivity] = useState<Transaction[]>([])
+  const [allActivity, setAllActivity] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -21,17 +32,18 @@ export function WalletsPage() {
   const [sheet, setSheet] = useState<'add' | 'edit' | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [amount, setAmount] = useState('')
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [page, setPage] = useState(1)
 
   const selected = wallets.find((wallet) => wallet.id === selectedId) ?? null
+  const totalKobo = wallets.reduce((sum, wallet) => sum + wallet.balance_kobo, 0)
 
   async function load() {
     try {
       const res = await api.wallets()
       setWallets(res.wallets)
-      setSelectedId((current) => {
-        if (!current) return null
-        return res.wallets.some((wallet) => wallet.id === current) ? current : null
-      })
+      setSelectedId((current) => (current && res.wallets.some((w) => w.id === current) ? current : null))
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load wallets.')
@@ -40,8 +52,19 @@ export function WalletsPage() {
     }
   }
 
+  async function loadAllActivity() {
+    try {
+      const res = await api.transactions({ limit: 100 })
+      setAllActivity(res.transactions.filter((tx) => tx.wallet_id || tx.type === 'save' || tx.type === 'split'))
+    } catch {
+      setAllActivity([])
+    }
+  }
+
   useEffect(() => {
     void load()
+    void loadAllActivity()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -65,11 +88,9 @@ export function WalletsPage() {
 
   useLiveEvent(() => {
     void load()
+    void loadAllActivity()
     if (selectedId) {
-      void api
-        .walletActivity(selectedId)
-        .then((res) => setActivity(res.transactions))
-        .catch(() => undefined)
+      void api.walletActivity(selectedId).then((res) => setActivity(res.transactions)).catch(() => undefined)
     }
   }, 'money.updated')
 
@@ -152,6 +173,10 @@ export function WalletsPage() {
       setNotice(kind === 'fund' ? 'Salary moved into wallet.' : 'Money moved back to your salary account.')
       setAmount('')
       await load()
+      if (selectedId) {
+        const res = await api.walletActivity(selectedId)
+        setActivity(res.transactions)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not move money.')
     } finally {
@@ -177,24 +202,44 @@ export function WalletsPage() {
     }
   }
 
+  const walletMap = new Map(wallets.map((w) => [w.id, w]))
+  const filteredActivity = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return allActivity.filter((tx) => {
+      if (filter === 'wallet' && !tx.wallet_id) return false
+      if (filter === 'beneficiary' && tx.wallet_id) return false
+      if (!q) return true
+      return [tx.memo, tx.reference, tx.type].join(' ').toLowerCase().includes(q)
+    })
+  }, [allActivity, search, filter])
+
+  const PAGE = 10
+  const pageCount = Math.max(1, Math.ceil(filteredActivity.length / PAGE))
+  const safePage = Math.min(page, pageCount)
+  const visibleActivity = filteredActivity.slice((safePage - 1) * PAGE, safePage * PAGE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, filter])
+
   const sheetNode = sheet ? (
-    <div className="m-sheet-backdrop" role="presentation" onMouseDown={() => !busy && closeSheet()}>
+    <div className="adm-modal-backdrop" role="presentation" onMouseDown={() => !busy && closeSheet()}>
       <div
-        className="m-sheet"
+        className="adm-modal"
         role="dialog"
         aria-modal="true"
         aria-label={sheet === 'add' ? 'Create wallet' : 'Edit wallet'}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="m-sheet-head">
+        <div className="adm-modal-head">
           <h2>{sheet === 'add' ? 'Create Wallet' : 'Edit Wallet'}</h2>
-          <button type="button" className="m-sheet-close" aria-label="Close" onClick={closeSheet}>
-            ×
+          <button type="button" className="adm-icon-btn" aria-label="Close" onClick={closeSheet}>
+            <IconClose size={16} />
           </button>
         </div>
-        {error ? <Alert tone="danger">{error}</Alert> : null}
-        <form className="pf-form" onSubmit={submit}>
-          <label className="pf-field">
+        {error ? <div className="adm-alert danger">{error}</div> : null}
+        <form className="adm-form-stack" onSubmit={submit}>
+          <label className="adm-field">
             <span>Wallet Name</span>
             <input
               value={form.name}
@@ -203,7 +248,7 @@ export function WalletsPage() {
               required
             />
           </label>
-          <label className="pf-field">
+          <label className="adm-field">
             <span>Category</span>
             <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
               {categories.map((category) => (
@@ -211,16 +256,16 @@ export function WalletsPage() {
               ))}
             </select>
           </label>
-          <label className="pf-field">
+          <label className="adm-field">
             <span>Target Amount (optional)</span>
             <input
               value={form.target}
-              onChange={(e) => setForm((f) => ({ ...f, target: e.target.value.replace(/[^\d,.]/g, '') }))}
+              onChange={(e) => setForm((f) => ({ ...f, target: e.target.value.replace(/[^\\d,.]/g, '') }))}
               inputMode="decimal"
               placeholder="e.g. 500,000"
             />
           </label>
-          <label className="pf-field">
+          <label className="adm-field">
             <span>Note (optional)</span>
             <input
               value={form.description}
@@ -228,11 +273,11 @@ export function WalletsPage() {
               placeholder="Why this matters"
             />
           </label>
-          <div className="m-sheet-actions">
-            <button type="button" className="m-btn-ghost" onClick={closeSheet} disabled={busy}>
+          <div className="adm-modal-actions">
+            <button type="button" className="adm-btn ghost" onClick={closeSheet} disabled={busy}>
               Cancel
             </button>
-            <button type="submit" className="m-btn-primary" disabled={busy}>
+            <button type="submit" className="adm-btn primary" disabled={busy}>
               {busy ? 'Saving…' : sheet === 'add' ? 'Create Wallet' : 'Save Changes'}
             </button>
           </div>
@@ -243,9 +288,11 @@ export function WalletsPage() {
 
   if (loading) {
     return (
-      <MobileShell title="Wallets" tabbar>
-        <div className="pf-empty">Loading wallets…</div>
-      </MobileShell>
+      <div className="c-page">
+        <div className="adm-loading inline">
+          <span className="adm-spinner" /> Loading wallets…
+        </div>
+      </div>
     )
   }
 
@@ -255,195 +302,377 @@ export function WalletsPage() {
         ? Math.min(100, Math.round((selected.balance_kobo / selected.target_amount_kobo) * 100))
         : null
     return (
-      <MobileShell
-        title={selected.name}
-        tabbar
-        onBack={() => {
-          setSelectedId(null)
-          setError('')
-          setNotice('')
-        }}
-        right={
-          <button type="button" className="m-top-action" onClick={() => openEdit(selected)}>
-            Edit
-          </button>
-        }
-        overlay={sheetNode}
-      >
-        {notice ? <Alert tone="success">{notice}</Alert> : null}
-        {error && !sheet ? <Alert tone="danger">{error}</Alert> : null}
-
-        <section className="pf-card wl-detail">
-          <div className="wl-detail-top">
-            <span className="wl-icon">{selected.name.slice(0, 1).toUpperCase()}</span>
-            <span className="badge badge-neutral">{titleCase(selected.category)}</span>
-            <StatusBadge status={selected.linked_split_rule_id ? 'active' : 'draft'} />
+      <div className="c-page">
+        <div className="c-page-head">
+          <div>
+            <h1>{selected.name}</h1>
+            <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Wallets', to: '/wallets' }, { label: selected.name }]} />
           </div>
-          <span className="wl-detail-label">Available balance</span>
-          <strong className="wl-detail-balance">{koboToNaira(selected.balance_kobo)}</strong>
-          {selected.description ? <p className="wl-detail-note">{selected.description}</p> : null}
-          {progress !== null ? (
-            <div className="wl-progress-wrap">
-              <div className="progress large">
-                <span style={{ width: `${progress}%` }} />
+          <div className="c-page-tools">
+            <button type="button" className="adm-btn ghost" onClick={() => openEdit(selected)}>
+              Edit wallet
+            </button>
+            <button type="button" className="adm-btn ghost" onClick={() => setSelectedId(null)}>
+              Back to wallets
+            </button>
+          </div>
+        </div>
+
+        {notice ? <div className="adm-alert success">{notice}</div> : null}
+        {error && !sheet ? <div className="adm-alert danger">{error}</div> : null}
+
+        <div className="c-wallet-detail-grid">
+          <section className="c-card c-wallet-summary-card">
+            <div className="c-wallet-detail-top">
+              <span className={`adm-wallet-tile tone-${walletTone(selected.category)}`}>
+                <WalletGlyph category={selected.category} />
+              </span>
+              <div>
+                <strong>{selected.name}</strong>
+                <span className="adm-cat-pill">{titleCase(selected.category)}</span>
               </div>
-              <span className="wl-progress-text">
-                {progress}% of {koboToNaira(selected.target_amount_kobo)}
+              <span className={`adm-pill ${selected.linked_split_rule_id ? 'success' : 'neutral'}`}>
+                {selected.linked_split_rule_id ? 'In a split' : 'No rule'}
               </span>
             </div>
-          ) : (
-            <span className="wl-progress-text">No target set</span>
-          )}
-          {selected.linked_split_rule_name ? (
-            <div className="wl-linked-rule">
-              Linked rule <strong>{selected.linked_split_rule_name}</strong>
+            <div className="c-wallet-balance-block">
+              <span>Available balance</span>
+              <strong>{koboToNaira(selected.balance_kobo)}</strong>
             </div>
-          ) : null}
-        </section>
-
-        <section className="pf-card wl-move-card">
-          <h2 className="wl-card-title">Move money</h2>
-          <label className="pf-field">
-            <span>Amount (₦)</span>
-            <input
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))}
-              inputMode="decimal"
-              placeholder="10,000"
-            />
-          </label>
-          <div className="wl-move-actions">
-            <button
-              type="button"
-              className="m-btn-primary"
-              onClick={() => void move('fund')}
-              disabled={busy || !amount}
-            >
-              Add from salary
-            </button>
-            <button
-              type="button"
-              className="m-btn-ghost"
-              onClick={() => void move('withdraw')}
-              disabled={busy || !amount}
-            >
-              Move to salary
-            </button>
-          </div>
-        </section>
-
-        <section className="pf-card wl-activity-card">
-          <h2 className="wl-card-title">Wallet activity</h2>
-          {activity.length === 0 ? (
-            <p className="wl-empty">Money movements for this wallet will show here.</p>
-          ) : (
-            <div className="wl-activity-list">
-              {activity.map((tx) => (
-                <div className="wl-activity-row" key={tx.id}>
-                  <div className="wl-activity-main">
-                    <strong>{titleCase(tx.type)}</strong>
-                    <span>{tx.memo || tx.reference || '—'}</span>
-                    <em>{formatDate(tx.created_at)}</em>
-                  </div>
-                  <div className="wl-activity-side">
-                    <strong>{koboToNaira(tx.amount_kobo)}</strong>
-                    <StatusBadge status={tx.status} />
-                  </div>
+            {selected.description ? <p className="c-wallet-note">{selected.description}</p> : null}
+            {progress !== null ? (
+              <div className="c-progress-wrap">
+                <div className="c-progress">
+                  <span style={{ width: `${progress}%` }} />
                 </div>
-              ))}
+                <span>
+                  {progress}% of {koboToNaira(selected.target_amount_kobo)}
+                </span>
+              </div>
+            ) : (
+              <span className="adm-muted">No target set</span>
+            )}
+            {selected.linked_split_rule_name ? (
+              <div className="c-linked-rule">
+                Linked rule <strong>{selected.linked_split_rule_name}</strong>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="c-card">
+            <h2 className="c-card-sub">Move money</h2>
+            <label className="adm-field">
+              <span>Amount (₦)</span>
+              <input
+                value={amount}
+                onChange={(e) => setAmount(e.target.value.replace(/[^\\d,.]/g, ''))}
+                inputMode="decimal"
+                placeholder="10,000"
+              />
+            </label>
+            <div className="c-move-actions">
+              <button type="button" className="adm-btn primary" onClick={() => void move('fund')} disabled={busy || !amount}>
+                {busy ? 'Working…' : 'Add from salary'}
+              </button>
+              <button type="button" className="adm-btn ghost" onClick={() => void move('withdraw')} disabled={busy || !amount}>
+                Move to salary
+              </button>
+            </div>
+            <button type="button" className="c-danger-link" onClick={() => void remove()} disabled={busy}>
+              Delete Wallet
+            </button>
+          </section>
+        </div>
+
+        <section className="c-panel">
+          <div className="c-panel-head">
+            <h2>Wallet activity</h2>
+          </div>
+          {activity.length === 0 ? (
+            <div className="adm-empty">Money movements for this wallet will show here.</div>
+          ) : (
+            <div className="c-table-wrap">
+              <table className="c-table">
+                <thead>
+                  <tr>
+                    <th>Reference</th>
+                    <th>Type</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th className="right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activity.map((tx) => {
+                    const status = txStatusLabel(tx.status)
+                    return (
+                      <tr key={tx.id}>
+                        <td className="adm-mono">{tx.reference || tx.id.slice(0, 8)}</td>
+                        <td>{titleCase(tx.type)}</td>
+                        <td>{dateTimeRows(tx.created_at)}</td>
+                        <td>
+                          <Pill tone={status.tone}>{status.label}</Pill>
+                        </td>
+                        <td className="right c-amount">{koboToNaira(tx.amount_kobo)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </section>
-
-        <button type="button" className="m-btn-danger wl-delete" onClick={() => void remove()} disabled={busy}>
-          Delete Wallet
-        </button>
-      </MobileShell>
+        {sheetNode}
+      </div>
     )
   }
 
-  const totalKobo = wallets.reduce((sum, wallet) => sum + wallet.balance_kobo, 0)
-
   return (
-    <MobileShell
-      title="Wallets"
-      tabbar
-      right={
-        <button type="button" className="m-top-action" onClick={openAdd}>
-          Add
+    <>
+      <div className="c-wallet-mobile">
+        <h1 className="cwm-title">Destination</h1>
+        <div className="cwm-tabs">
+          <Link to="/wallets" className="active">Wallet</Link>
+          <Link to="/beneficiaries">Beneficiary</Link>
+        </div>
+
+        {wallets.length === 0 ? (
+          <div className="adm-empty">
+            <p>No wallets yet. Create a wallet to give part of your salary a purpose.</p>
+            <button type="button" className="adm-btn primary" onClick={openAdd}>
+              Create Wallet
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="cwm-carousel">
+              {wallets.map((wallet) => {
+                const tone = walletTone(wallet.category)
+                const progress =
+                  wallet.target_amount_kobo > 0
+                    ? Math.min(100, Math.round((wallet.balance_kobo / wallet.target_amount_kobo) * 100))
+                    : null
+                return (
+                  <div key={wallet.id} className={`cwm-wallet-card tone-${tone}`}>
+                    <div className="cwm-wallet-top">
+                      <span className={`adm-wallet-tile tone-${tone}`}>
+                        <WalletGlyph category={wallet.category} />
+                      </span>
+                      <div className="cwm-wallet-name">
+                        <strong>{wallet.name}</strong>
+                        <em>{titleCase(wallet.category)}</em>
+                      </div>
+                      <strong className="cwm-wallet-amount">{koboToNaira(wallet.balance_kobo)}</strong>
+                    </div>
+                    <div className="cwm-wallet-meta">
+                      <span>Target: {wallet.target_amount_kobo ? koboToNaira(wallet.target_amount_kobo) : '—'}</span>
+                      <span>{progress !== null ? `${progress}%` : ''}</span>
+                    </div>
+                    {progress !== null ? (
+                      <div className="c-progress small">
+                        <span style={{ width: `${progress}%` }} />
+                      </div>
+                    ) : null}
+                    <div className="cwm-wallet-foot">
+                      <span>Created: {new Date(wallet.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                      <button type="button" className="cwm-view" onClick={() => setSelectedId(wallet.id)}>
+                        View wallet →
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="cwm-dots">
+              {wallets.slice(0, 5).map((_, i) => (
+                <span key={i} className={i === 0 ? 'active' : ''} />
+              ))}
+            </div>
+          </>
+        )}
+
+        <button type="button" className="cwm-create" onClick={openAdd}>
+          + Create Wallet
         </button>
-      }
-      overlay={sheetNode}
-    >
-      {notice ? <Alert tone="success">{notice}</Alert> : null}
-      {error && !sheet ? <Alert tone="danger">{error}</Alert> : null}
+
+        <section className="cwm-activity">
+          <div className="cwm-activity-head">
+            <strong>Recent Activity</strong>
+            <Link to="/activity">See all</Link>
+          </div>
+          {allActivity.length === 0 ? (
+            <div className="adm-empty">No wallet activity yet.</div>
+          ) : (
+            allActivity.slice(0, 5).map((tx) => {
+              const status = txStatusLabel(tx.status)
+              const wallet = tx.wallet_id ? wallets.find((w) => w.id === tx.wallet_id) : undefined
+              return (
+                <div key={tx.id} className="cwm-tx">
+                  <span className="cam-icon tone-green">
+                    <IconTransfer size={16} />
+                  </span>
+                  <div className="cwm-tx-text">
+                    <strong>{wallet ? `${wallet.name} Wallet` : titleCase(tx.type)}</strong>
+                    <em>{new Date(tx.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</em>
+                  </div>
+                  <div className="cwm-tx-right">
+                    <strong className="out">-{koboToNaira(tx.amount_kobo)}</strong>
+                    <em className="cam-status success">{status.label}</em>
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </section>
+      </div>
+
+      <div className="c-wallet-desktop">
+        <div className="c-page">
+          <div className="c-page-head">
+            <div>
+              <h1>Wallets</h1>
+          <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Wallets' }]} />
+        </div>
+        <button type="button" className="adm-btn primary" onClick={openAdd}>
+          + Create Wallet
+        </button>
+      </div>
+
+      {notice ? <div className="adm-alert success">{notice}</div> : null}
+      {error && !sheet ? <div className="adm-alert danger">{error}</div> : null}
 
       {wallets.length === 0 ? (
-        <div className="pf-empty">
+        <div className="adm-empty">
           <p>No wallets yet. Create a wallet to give part of your salary a purpose.</p>
-          <button type="button" className="p-btn pf-empty-btn" onClick={openAdd}>
+          <button type="button" className="adm-btn primary" onClick={openAdd}>
             Create Wallet
           </button>
         </div>
       ) : (
         <>
-          <section className="pf-card wl-summary">
-            <span>Total in wallets</span>
-            <strong>{koboToNaira(totalKobo)}</strong>
-            <em>
-              {wallets.length} wallet{wallets.length === 1 ? '' : 's'}
-            </em>
+          <section className="c-card">
+            <div className="c-card-head">
+              <h2>Total in wallets</h2>
+            </div>
+            <div className="c-wallet-summary">
+              <strong>{koboToNaira(totalKobo)}</strong>
+              <span>
+                {wallets.length} wallet{wallets.length === 1 ? '' : 's'}
+              </span>
+            </div>
           </section>
 
-          <div className="wl-list">
+          <div className="c-wallet-grid">
             {wallets.map((wallet) => {
-              const pct =
+              const tone = walletTone(wallet.category)
+              const progress =
                 wallet.target_amount_kobo > 0
                   ? Math.min(100, Math.round((wallet.balance_kobo / wallet.target_amount_kobo) * 100))
                   : null
               return (
                 <button
                   type="button"
-                  className="wl-row"
                   key={wallet.id}
+                  className={`c-wallet-card tone-${tone}`}
                   onClick={() => {
                     setSelectedId(wallet.id)
                     setError('')
                     setNotice('')
                   }}
                 >
-                  <span className="wl-icon">{wallet.name.slice(0, 1).toUpperCase()}</span>
-                  <span className="wl-row-main">
+                  <span className={`adm-wallet-tile tone-${tone}`}>
+                    <WalletGlyph category={wallet.category} />
+                  </span>
+                  <div className="c-wallet-card-text">
                     <strong>{wallet.name}</strong>
-                    <span>
-                      {titleCase(wallet.category)}
-                      {wallet.linked_split_rule_id ? ' · In a split' : ' · No rule'}
-                    </span>
-                    {pct !== null ? (
-                      <span className="wl-row-progress">
-                        <span className="progress">
-                          <span style={{ width: `${pct}%` }} />
+                    <em>{titleCase(wallet.category)}</em>
+                    {progress !== null ? (
+                      <span className="c-wallet-progress">
+                        <span className="c-progress small">
+                          <span style={{ width: `${progress}%` }} />
                         </span>
-                        <em>
-                          {pct}% of {koboToNaira(wallet.target_amount_kobo)}
-                        </em>
+                        <small>
+                          {progress}% of {koboToNaira(wallet.target_amount_kobo)}
+                        </small>
                       </span>
                     ) : null}
-                  </span>
-                  <span className="wl-row-side">
+                    <span className="c-wallet-rule">
+                      {wallet.linked_split_rule_id ? 'In a split' : 'No rule'}
+                    </span>
+                  </div>
+                  <div className="c-wallet-card-side">
                     <strong>{koboToNaira(wallet.balance_kobo)}</strong>
-                    <ChevronRightIcon size={16} />
-                  </span>
+                    <IconChevronRight size={16} />
+                  </div>
                 </button>
               )
             })}
           </div>
 
-          <button type="button" className="sp-add-link" onClick={openAdd}>
-            + Create another wallet
-          </button>
+          <section className="c-panel">
+            <div className="c-panel-head">
+              <h2>All Wallet Activity</h2>
+              <div className="c-panel-tools">
+                <SearchBox value={search} onChange={setSearch} placeholder="Search" />
+                <FilterTabs
+                  tabs={[
+                    { key: 'all', label: 'All' },
+                    { key: 'wallet', label: 'Wallets' },
+                    { key: 'beneficiary', label: 'Beneficiary' },
+                  ]}
+                  value={filter}
+                  onChange={setFilter}
+                />
+              </div>
+            </div>
+            {visibleActivity.length === 0 ? (
+              <div className="adm-empty">No wallet activity yet.</div>
+            ) : (
+              <div className="c-table-wrap">
+                <table className="c-table">
+                  <thead>
+                    <tr>
+                      <th>Reference</th>
+                      <th>Destination</th>
+                      <th>Category</th>
+                      <th>Date</th>
+                      <th>Status</th>
+                      <th className="right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleActivity.map((tx) => {
+                      const status = txStatusLabel(tx.status)
+                      const wallet = tx.wallet_id ? walletMap.get(tx.wallet_id) : undefined
+                      return (
+                        <tr key={tx.id}>
+                          <td className="adm-mono">{tx.reference || tx.id.slice(0, 8)}</td>
+                          <td>{wallet ? `${wallet.name} Wallet` : titleCase(tx.type)}</td>
+                          <td>
+                            <span className="adm-cat-pill">{wallet ? titleCase(wallet.category) : titleCase(tx.type)}</span>
+                          </td>
+                          <td>{dateTimeRows(tx.created_at)}</td>
+                          <td>
+                            <Pill tone={status.tone}>{status.label}</Pill>
+                          </td>
+                          <td className="right c-amount">{koboToNaira(tx.amount_kobo)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="c-panel-foot">
+              <span>Showing {visibleActivity.length} of {filteredActivity.length} entries</span>
+              <Pagination page={safePage} pageCount={pageCount} onChange={setPage} />
+            </div>
+          </section>
         </>
       )}
-    </MobileShell>
+      {sheetNode}
+    </div>
+      </div>
+    </>
   )
 }

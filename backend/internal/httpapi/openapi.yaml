@@ -1196,6 +1196,18 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         "200": {description: User}
+    delete:
+      tags: [Admin]
+      summary: Soft-delete a customer account and its mutable records.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Deleted}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
 
   /v1/admin/users/{id}/kyc/approve:
     post:
@@ -1209,6 +1221,23 @@ paths:
       responses:
         "200": {description: Approved}
         "403": {$ref: "#/components/responses/Error"}
+
+  /v1/admin/users/{id}/beneficiaries/{beneficiaryId}:
+    delete:
+      tags: [Admin]
+      summary: Soft-delete a customer's beneficiary and pause its linked split rules.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: beneficiaryId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/Error"}
 
   /v1/admin/transactions:
     get:

@@ -128,7 +128,10 @@ export function ResetPasswordPage() {
     try {
       if (admin) await api.adminResetPassword(token, password)
       else await api.resetPassword(token, password)
-      navigate('/login', { replace: true, state: { notice: 'Password reset. Sign in with your new password.' } })
+      navigate(admin ? '/admin/login' : '/login', {
+        replace: true,
+        state: { notice: 'Password reset. Sign in with your new password.' },
+      })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reset the password.')
     } finally {

@@ -285,7 +285,52 @@ func (a *API) adminUsers(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "admin users", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": list})
+	total, err := a.db.CountUsers(r.Context(), strings.TrimSpace(q.Get("q")), strings.TrimSpace(q.Get("kyc_status")))
+	if err != nil {
+		a.fail(w, "count users", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": list, "total": total})
+}
+
+// adminDeleteUser soft-deletes a customer account and its mutable records,
+// while retaining financial history for audit and reconciliation.
+func (a *API) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "User id is required.")
+		return
+	}
+	if id == userIDFrom(r) {
+		writeError(w, http.StatusForbidden, "cannot_delete_self", "You cannot delete your own account.")
+		return
+	}
+	user, err := a.db.UserByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "User not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load user", err)
+		return
+	}
+	if user.Role == "admin" {
+		writeError(w, http.StatusForbidden, "cannot_delete_admin", "Administrator accounts cannot be deleted.")
+		return
+	}
+	if err := a.db.DeleteUser(r.Context(), id); errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "User not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "admin delete user", err)
+		return
+	}
+	a.audit(r, "admin.user.delete", "user", id, map[string]any{"email": user.Email})
+	a.publish(r.Context(), id, "admin", "admin.updated", map[string]any{
+		"reason": "user_deleted", "user_id": id,
+	})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +343,8 @@ func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "admin user detail", err)
 		return
 	}
-	// Mask beneficiary and split-rule account numbers for the console.
+	// Fill beneficiary rule state (next split, active flag), then mask numbers.
+	a.attachBeneficiaryRuleState(r.Context(), detail.User.ID, detail.Beneficiaries)
 	detail.Beneficiaries = maskBeneficiaries(detail.Beneficiaries)
 	for i := range detail.SplitRules {
 		if detail.SplitRules[i].AccountNumber != "" {
@@ -306,6 +352,27 @@ func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": detail})
+}
+
+// adminDeleteBeneficiary soft-deletes a customer's saved beneficiary and pauses
+// any active split rules linked to its account.
+func (a *API) adminDeleteBeneficiary(w http.ResponseWriter, r *http.Request) {
+	userID := r.PathValue("id")
+	beneficiaryID := r.PathValue("beneficiaryId")
+	err := a.db.DeleteBeneficiary(r.Context(), userID, beneficiaryID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Beneficiary not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "admin delete beneficiary", err)
+		return
+	}
+	a.audit(r, "admin.beneficiary.delete", "beneficiary", beneficiaryID, map[string]any{"user_id": userID})
+	a.publish(r.Context(), userID, "admin", "admin.updated", map[string]any{
+		"reason": "beneficiary_deleted", "user_id": userID, "beneficiary_id": beneficiaryID,
+	})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // payinEligibility explains why a customer can or cannot receive a test pay-in.

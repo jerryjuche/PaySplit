@@ -18,7 +18,9 @@ import {
   ShieldIcon,
   TrashIcon,
 } from '../components/ProfileIcons'
-import type { User, VirtualAccount } from '../types'
+import type { User, VirtualAccount, Wallet } from '../types'
+import { AdminBreadcrumb, WalletGlyph, walletTone } from '../components/adminUi'
+import { koboToNaira, titleCase } from '../ui'
 
 const AVATAR_KEY = 'paysplit.avatar'
 
@@ -178,10 +180,30 @@ export function ProfilePage() {
   const { user, setUser, logout } = useAuth()
   const navigate = useNavigate()
   const [current, setCurrent] = useState<User | null>(user)
+  const [va, setVa] = useState<VirtualAccount | null>(null)
+  const [wallets, setWallets] = useState<Wallet[]>([])
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [savingBiometrics, setSavingBiometrics] = useState(false)
+
+  const [fullName, setFullName] = useState(user?.full_name ?? '')
+  const [phoneDigits, setPhoneDigits] = useState(() => {
+    const digits = (user?.phone ?? '').replace(/\D/g, '')
+    return digits.startsWith('234') ? digits.slice(3) : digits.slice(-10)
+  })
+  const [expectedDay, setExpectedDay] = useState(user?.expected_salary_day ? String(user.expected_salary_day) : '')
+  const [employer, setEmployer] = useState(user?.employer ?? '')
+  const [monthlySalary, setMonthlySalary] = useState(
+    user?.monthly_salary_kobo ? String(user.monthly_salary_kobo / 100) : '',
+  )
+
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs | null>(null)
+  const [notifTab, setNotifTab] = useState<'push' | 'sms' | 'email'>('push')
+  const [notifSaving, setNotifSaving] = useState(false)
+
+  const [copiedAccount, setCopiedAccount] = useState(false)
+  const [biometrics, setBiometrics] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -191,6 +213,30 @@ export function ProfilePage() {
         if (!active) return
         setCurrent(res.user)
         setUser(res.user)
+        setFullName(res.user.full_name ?? '')
+        const digits = (res.user.phone ?? '').replace(/\D/g, '')
+        setPhoneDigits(digits.startsWith('234') ? digits.slice(3) : digits.slice(-10))
+        setExpectedDay(res.user.expected_salary_day ? String(res.user.expected_salary_day) : '')
+        setEmployer(res.user.employer ?? '')
+        setMonthlySalary(res.user.monthly_salary_kobo ? String(res.user.monthly_salary_kobo / 100) : '')
+      })
+      .catch(() => undefined)
+    api
+      .virtualAccount()
+      .then((res) => {
+        if (active) setVa(res.virtual_account ?? null)
+      })
+      .catch(() => undefined)
+    api
+      .wallets()
+      .then((res) => {
+        if (active) setWallets(res.wallets)
+      })
+      .catch(() => undefined)
+    api
+      .notifications()
+      .then((res) => {
+        if (active) setNotifPrefs(res.notifications)
       })
       .catch(() => undefined)
     return () => {
@@ -203,19 +249,77 @@ export function ProfilePage() {
     return '@' + source.toLowerCase().replace(/[^a-z0-9]/g, '')
   }, [current])
 
-  async function toggleBiometrics() {
-    if (!current || savingBiometrics) return
+  const account = useMemo(() => {
+    if (!current) return 'USER00000000'
+    return `USER${current.id.replace(/-/g, '').slice(-8).toUpperCase()}`
+  }, [current])
+
+  async function copyAccountNumber() {
+    if (!va?.account_number) return
+    try {
+      await navigator.clipboard.writeText(va.account_number)
+      setCopiedAccount(true)
+      window.setTimeout(() => setCopiedAccount(false), 1600)
+    } catch {
+      setCopiedAccount(false)
+    }
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
     setError('')
     setNotice('')
-    setSavingBiometrics(true)
+    const parts = fullName.trim().split(/\s+/).filter(Boolean)
+    if (parts.length < 2) {
+      setError('Enter both your first name and last name.')
+      return
+    }
+    if (phoneDigits.length !== 10) {
+      setError('Enter a 10 digit phone number.')
+      return
+    }
+    setSaving(true)
     try {
-      const res = await api.updateMe({ biometrics_enabled: !current.biometrics_enabled })
+      const monthlySalaryKobo = Math.round(Number(monthlySalary.replace(/[^\\d.]/g, '') || '0') * 100)
+      const res = await api.updateMe({
+        first_name: parts[0],
+        last_name: parts.slice(1).join(' '),
+        phone: `+234${phoneDigits}`,
+        country: 'NG',
+        expected_salary_day: expectedDay ? Number(expectedDay) : 0,
+        employer: employer.trim(),
+        monthly_salary_kobo: monthlySalaryKobo,
+      })
       setCurrent(res.user)
       setUser(res.user)
+      setNotice('Profile saved.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save biometrics preference.')
+      setError(err instanceof Error ? err.message : 'Could not save your profile.')
     } finally {
-      setSavingBiometrics(false)
+      setSaving(false)
+    }
+  }
+
+  async function toggleNotif(key: keyof NotificationPrefs, tab: 'push' | 'sms' | 'email') {
+    if (!notifPrefs) return
+    setError('')
+    setNotice('')
+    const next: NotificationPrefs = { ...notifPrefs }
+    // toggle the first matching field for the active channel
+    const field = `${tab}_${key}` as keyof NotificationPrefs
+    if (field in next) {
+      ;(next as any)[field] = !(next as any)[field]
+    }
+    setNotifPrefs(next)
+    setNotifSaving(true)
+    try {
+      const res = await api.updateNotifications(next)
+      setNotifPrefs(res.notifications)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save notification preferences.')
+      setNotifPrefs(notifPrefs)
+    } finally {
+      setNotifSaving(false)
     }
   }
 
@@ -238,74 +342,351 @@ export function ProfilePage() {
     }
   }
 
-  const email = current?.email ?? ''
-  const account = accountId(current)
+  const notifRows = [
+    { key: 'salary_received', label: 'Salary received alerts' },
+    { key: 'split_completed', label: 'Split completed alerts' },
+    { key: 'transfer_updates', label: 'Transfer status updates' },
+    { key: 'marketing', label: 'Product updates and tips' },
+  ]
+
+  const totalWalletKobo = wallets.reduce((sum, w) => sum + w.balance_kobo, 0)
 
   return (
-    <ProfileShell title="Profile" centered backTo="/dashboard">
-      {notice ? <div className="pf-banner">{notice}</div> : null}
-      {error ? <div className="pf-banner error">{error}</div> : null}
+    <>
+      <div className="c-profile-mobile">
+        <header className="cpm-header">
+          <button type="button" className="circle-back" aria-label="Go back" onClick={() => navigate('/dashboard')}>
+            <BackIcon />
+          </button>
+          <h1>Profile</h1>
+          <span className="circle-back-spacer" />
+        </header>
 
-      <section className="pf-card pf-identity">
-        <div className="pf-identity-top">
-          <Avatar user={current} size={64} />
-          <div className="pf-identity-text">
-            <strong>{current?.full_name || 'Your profile'}</strong>
-            <span>{handle}</span>
+        <div className="cpm-card">
+          <div className="cpm-avatar-wrap">
+            <Avatar user={current} size={56} />
           </div>
-          <Link to="/profile/details" className="pf-chevron-link" aria-label="Edit profile">
-            <ChevronRightIcon size={20} />
-          </Link>
+          <div className="cpm-user">
+            <strong>{current?.full_name || 'Your profile'}</strong>
+            <span>@{handle}</span>
+          </div>
+          <div className="cpm-account">
+            <span>Account ID: {account}</span>
+            <button type="button" className="c-copy-btn" aria-label="Copy account id" onClick={() => navigator.clipboard.writeText(account).catch(() => undefined)}>
+              <CopyIcon size={14} />
+            </button>
+          </div>
+          <span className="cpm-chevron">›</span>
         </div>
-        <div className="pf-account-id">
-          <span>Account ID:</span>
-          <strong>{account}</strong>
-          <CopyButton value={account} label="Copy account ID" />
+
+        <div className="cpm-section">
+          <h2>Main</h2>
+          <div className="cpm-menu">
+            <Link to="/profile/account-details" className="cpm-row">
+              <BankIcon size={20} />
+              <span>Account Details</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+            <Link to="/profile/notifications" className="cpm-row">
+              <BellIcon size={20} />
+              <span>Notification Preference</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+          </div>
         </div>
-        <div className="pf-identity-email">{email}</div>
-      </section>
 
-      <h2 className="pf-section-title">Main</h2>
-      <section className="pf-card pf-menu-card">
-        <MenuRow icon={<BankIcon />} label="Account Details" to="/profile/account-details" />
-        <MenuRow icon={<BellIcon />} label="Notification Preference" to="/profile/notifications" />
-        <MenuRow icon={<SettingsIcon />} label="Settings" to="/settings" />
-      </section>
+        <div className="cpm-section">
+          <h2>Security</h2>
+          <div className="cpm-menu">
+            <Link to="/profile/password" className="cpm-row">
+              <LockIcon size={20} />
+              <span>Change Password</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+            <div className="cpm-row">
+              <ShieldIcon size={20} />
+              <span>2 Factor Authentication</span>
+              <ChevronRightIcon size={16} />
+            </div>
+            <Link to="/profile/devices" className="cpm-row">
+              <PhoneIcon size={20} />
+              <span>Device Management</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+            <div className="cpm-row">
+              <BiometricsIcon size={20} />
+              <span>Biometrics</span>
+              <label className="pf-switch">
+                <input type="checkbox" checked={biometrics} onChange={() => setBiometrics((v) => !v)} aria-label="Biometrics" />
+                <span />
+              </label>
+            </div>
+          </div>
+        </div>
 
-      <h2 className="pf-section-title">Security</h2>
-      <section className="pf-card pf-menu-card">
-        <MenuRow icon={<LockIcon />} label="Change Password" to="/profile/password" />
-        <MenuRow
-          icon={<ShieldIcon />}
-          label="2 Factor Authentication"
-          onClick={() => setNotice('Two factor authentication is not available yet.')}
-        />
-        <MenuRow icon={<PhoneIcon />} label="Device Management" to="/profile/devices" />
-        <MenuRow
-          icon={<BiometricsIcon />}
-          label="Biometrics"
-          right={
-            <Toggle
-              label="Biometrics"
-              checked={Boolean(current?.biometrics_enabled)}
-              onChange={toggleBiometrics}
-              disabled={savingBiometrics}
-            />
-          }
-        />
-      </section>
+        <div className="cpm-section">
+          <h2>Actions</h2>
+          <div className="cpm-menu">
+            <button type="button" className="cpm-row danger" onClick={() => void handleLogout()}>
+              <LogoutIcon size={20} />
+              <span>Logout</span>
+            </button>
+            <button type="button" className="cpm-row danger" onClick={() => void handleDelete()} disabled={deleting}>
+              <TrashIcon size={20} />
+              <span>Delete Account</span>
+            </button>
+          </div>
+        </div>
+      </div>
 
-      <h2 className="pf-section-title">Actions</h2>
-      <section className="pf-card pf-menu-card">
-        <MenuRow icon={<LogoutIcon />} label="Logout" danger onClick={handleLogout} />
-        <MenuRow
-          icon={<TrashIcon />}
-          label={deleting ? 'Deleting…' : 'Delete Account'}
-          danger
-          onClick={deleting ? undefined : handleDelete}
-        />
-      </section>
-    </ProfileShell>
+      <div className="c-profile-desktop">
+        <div className="c-page c-profile-page">
+          <div className="c-page-head">
+        <div>
+          <h1>Profile &amp; Setting</h1>
+          <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Profile & Setting' }]} />
+        </div>
+      </div>
+
+      {notice ? <div className="adm-alert success">{notice}</div> : null}
+      {error ? <div className="adm-alert danger">{error}</div> : null}
+
+      <div className="c-profile-grid">
+        <aside className="c-profile-left">
+          <section className="c-card c-profile-summary">
+            <div className="c-profile-avatar-wrap">
+              <Avatar user={current} size={84} />
+            </div>
+            <strong className="c-profile-name">{current?.full_name || 'Your profile'}</strong>
+            <span className="c-profile-tier">Tier 2</span>
+            <div className="c-profile-divider" />
+            <div className="c-profile-kv">
+              <span>Account ID:</span>
+              <span>
+                {account} <button type="button" className="c-copy-btn" aria-label="Copy account id" onClick={() => navigator.clipboard.writeText(account).catch(() => undefined)}><CopyIcon size={13} /></button>
+              </span>
+            </div>
+            <div className="c-profile-kv">
+              <span>Member since:</span>
+              <span>{current?.created_at ? new Date(current.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'January 2024'}</span>
+            </div>
+            <button type="button" className="c-outline-btn" onClick={() => (document.querySelector<HTMLInputElement>('.pf-camera-btn + input, .pf-avatar-wrap input') as HTMLInputElement | null)?.click()}>
+              Change profile photo
+            </button>
+          </section>
+
+          <section className="c-card c-account-details">
+            <h2>Account Details</h2>
+            <div className="c-account-number-block">
+              <span>Account Number:</span>
+              <div className="c-account-number-row">
+                <strong>{va?.account_number || '—'}</strong>
+                <button type="button" className="c-copy-btn" aria-label="Copy account number" onClick={copyAccountNumber}>
+                  <CopyIcon size={14} />
+                </button>
+              </div>
+              {copiedAccount ? <em className="adm-muted small">Copied</em> : null}
+            </div>
+            <div className="c-profile-kv">
+              <span>Account Name:</span>
+              <strong>{va?.account_name || current?.full_name || '—'}</strong>
+            </div>
+            <div className="c-profile-kv">
+              <span>Bank Name:</span>
+              <strong>{va?.bank_name || 'Providus Bank / PaySplit'}</strong>
+            </div>
+          </section>
+
+          <section className="c-profile-wallets">
+            <h2>Wallets</h2>
+            {wallets.length === 0 ? (
+              <div className="adm-empty">No wallets yet.</div>
+            ) : (
+              <div className="c-profile-wallet-list">
+                {wallets.slice(0, 4).map((wallet) => {
+                  const tone = walletTone(wallet.category)
+                  return (
+                    <Link key={wallet.id} to="/wallets" className={`c-profile-wallet-row tone-${tone}`}>
+                      <span className={`adm-wallet-tile tone-${tone}`}>
+                        <WalletGlyph category={wallet.category} />
+                      </span>
+                      <span className="c-profile-wallet-text">
+                        <strong>{wallet.name}</strong>
+                        <em>{titleCase(wallet.category)}</em>
+                      </span>
+                      <strong className="c-profile-wallet-amount">{koboToNaira(wallet.balance_kobo)}</strong>
+                      <ChevronRightIcon size={16} />
+                    </Link>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="c-card c-help-card">
+            <h2>Here to help</h2>
+            <p>Questions about your account? Our support team is available around the clock.</p>
+            <Link to="/settings" className="c-head-link">
+              Contact support →
+            </Link>
+          </section>
+        </aside>
+
+        <section className="c-profile-right">
+          <div className="c-card">
+            <h2 className="c-card-sub">Personal details</h2>
+            <form className="adm-form-stack" onSubmit={submit}>
+              <div className="adm-field-grid two">
+                <label className="adm-field">
+                  <span>First name</span>
+                  <input
+                    value={fullName.split(' ')[0] ?? ''}
+                    onChange={(e) => {
+                      const rest = fullName.trim().split(/\s+/).slice(1).join(' ')
+                      setFullName(`${e.target.value} ${rest}`.trim())
+                    }}
+                    required
+                  />
+                </label>
+                <label className="adm-field">
+                  <span>Last name</span>
+                  <input
+                    value={fullName.trim().split(/\s+/).slice(1).join(' ')}
+                    onChange={(e) => {
+                      const first = fullName.trim().split(/\s+/)[0] ?? ''
+                      setFullName(`${first} ${e.target.value}`.trim())
+                    }}
+                    required
+                  />
+                </label>
+              </div>
+              <label className="adm-field">
+                <span>Email address</span>
+                <input value={current?.email ?? ''} readOnly />
+              </label>
+              <label className="adm-field">
+                <span>Phone Number</span>
+                <div className="pf-phone-input">
+                  <span className="pf-phone-prefix">+234</span>
+                  <input
+                    value={phoneDigits}
+                    onChange={(e) => setPhoneDigits(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    inputMode="numeric"
+                    placeholder="8012345678"
+                  />
+                </div>
+              </label>
+              <div className="adm-form-actions">
+                <button type="submit" className="adm-btn primary" disabled={saving}>
+                  {saving ? 'Saving…' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="c-card">
+            <h2 className="c-card-sub">Salary Income Source</h2>
+            <form className="adm-form-stack" onSubmit={submit}>
+              <label className="adm-field">
+                <span>Employer</span>
+                <input
+                  value={employer}
+                  onChange={(e) => setEmployer(e.target.value)}
+                  placeholder="Talent Nation"
+                />
+              </label>
+              <div className="adm-field-grid two">
+                <label className="adm-field">
+                  <span>Monthly Salary Amount</span>
+                  <input
+                    value={monthlySalary}
+                    onChange={(e) => setMonthlySalary(e.target.value.replace(/[^\\d,.]/g, ''))}
+                    inputMode="decimal"
+                    placeholder="850,000"
+                  />
+                </label>
+                <label className="adm-field">
+                  <span>Expected Payday of Month</span>
+                  <select value={expectedDay} onChange={(e) => setExpectedDay(e.target.value)}>
+                    <option value="">Select day</option>
+                    {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
+                      <option key={day} value={day}>
+                        {day}th
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="adm-form-actions">
+                <button type="submit" className="adm-btn primary" disabled={saving}>
+                  {saving ? 'Saving…' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="c-card">
+            <h2 className="c-card-sub">Notifications</h2>
+            <div className="c-notif-tabs">
+              {(['push', 'sms', 'email'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  className={`c-notif-tab ${notifTab === tab ? 'active' : ''}`}
+                  onClick={() => setNotifTab(tab)}
+                >
+                  {tab === 'push' ? 'Push Notifications' : tab === 'sms' ? 'SMS Alerts' : 'Email Notifications'}
+                </button>
+              ))}
+            </div>
+            <div className="c-notif-list">
+              {notifRows.map((row) => {
+                const field = `${notifTab}_${row.key}` as keyof NotificationPrefs
+                const checked = notifPrefs ? Boolean((notifPrefs as any)[field] ?? (notifPrefs as any)[row.key] ?? true) : true
+                return (
+                  <div key={row.key} className="c-notif-row-item">
+                    <span>{row.label}</span>
+                    <label className="pf-switch">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleNotif(row.key as any, notifTab)}
+                        disabled={notifSaving || !notifPrefs}
+                        aria-label={row.label}
+                      />
+                      <span />
+                    </label>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="c-card">
+            <h2 className="c-card-sub">Security</h2>
+            <div className="c-security-row">
+              <div>
+                <strong>Password</strong>
+                <span>Last updated recently</span>
+              </div>
+              <button type="button" className="c-outline-btn" onClick={() => navigate('/profile/password')}>
+                Change password
+              </button>
+            </div>
+            <div className="c-security-actions">
+              <button type="button" className="adm-btn ghost" onClick={handleLogout}>
+                Sign Out
+              </button>
+              <button type="button" className="adm-btn danger" onClick={handleDelete} disabled={deleting}>
+                {deleting ? 'Deleting…' : 'Delete Account'}
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+      </div>
+    </>
   )
 }
 

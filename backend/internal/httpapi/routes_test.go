@@ -51,6 +51,7 @@ func TestRoutesMountUnderBothPrefixes(t *testing.T) {
 		{http.MethodPost, "/api/v1/kyc/initiate", http.StatusUnauthorized},
 		{http.MethodPost, "/api/v1/kyc/refresh", http.StatusUnauthorized},
 		{http.MethodPost, "/api/v1/admin/users/abc/kyc/approve", http.StatusServiceUnavailable},
+		{http.MethodDelete, "/api/v1/admin/users/abc/beneficiaries/def", http.StatusServiceUnavailable},
 		{http.MethodGet, "/api/v1/banks", http.StatusUnauthorized},
 		{http.MethodPost, "/api/v1/banks/resolve", http.StatusUnauthorized},
 		{http.MethodGet, "/api/v1/beneficiaries", http.StatusUnauthorized},

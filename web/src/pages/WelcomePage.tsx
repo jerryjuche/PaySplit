@@ -24,8 +24,8 @@ export function WelcomePage() {
         <m.div className="welcome-copy" variants={fadeUp}>
           <h1 className="welcome-title">Welcome to PaySplit, {firstName}</h1>
           <p className="welcome-sub">
-            Your account has been created successfully. Let&apos;s personalise your profile and set up your salary
-            partitions in under 3 minutes.
+            Your account and security credentials are confirmed. Let&apos;s personalise your
+            profile and set up your salary partitions in under 3 minutes.
           </p>
         </m.div>
 

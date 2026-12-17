@@ -10,11 +10,13 @@ export function AuthFrame({
   backTo,
   topRight,
   className = '',
+  onClose,
 }: {
   children: ReactNode
   backTo?: BackTarget
   topRight?: ReactNode
   className?: string
+  onClose?: () => void
 }) {
   const navigate = useNavigate()
 
@@ -24,29 +26,28 @@ export function AuthFrame({
     else backTo()
   }
 
-  return (
-    <div className="phone-stage">
-      <div className={`phone-frame ${className}`}>
-        {backTo || topRight ? (
-          <div className="phone-nav">
-            {backTo ? (
-              <button type="button" className="circle-back" aria-label="Go back" onClick={goBack}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M19 12H5" />
-                  <path d="m12 19-7-7 7-7" />
-                </svg>
-              </button>
-            ) : (
-              <span className="circle-back-spacer" />
-            )}
-            {topRight ? <div className="phone-top-link">{topRight}</div> : null}
-          </div>
-        ) : null}
+  function handleClose() {
+    if (onClose) return onClose()
+    if (backTo) return goBack()
+    navigate('/')
+  }
 
-        <m.div className="phone-body" variants={stagger} initial="hidden" animate="show">
-          {children}
-        </m.div>
-      </div>
+  return (
+    <div className="auth-stage">
+      <m.div
+        className={`auth-card ${className}`}
+        variants={stagger}
+        initial="hidden"
+        animate="show"
+      >
+        <button type="button" className="auth-close" aria-label="Close" onClick={handleClose}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+        {topRight ? <div className="auth-top-link">{topRight}</div> : null}
+        <div className="auth-body">{children}</div>
+      </m.div>
     </div>
   )
 }

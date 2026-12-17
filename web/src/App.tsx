@@ -2,12 +2,20 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth'
 import { LiveUpdatesProvider } from './live'
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/Protected'
-import { Layout } from './components/Layout'
+import { AdminShell } from './components/AdminShell'
+import { CustomerShell } from './components/CustomerShell'
 import { ActivityPage } from './pages/ActivityPage'
+import { AdminLoginPage } from './pages/AdminLoginPage'
+import { AdminOperationsPage } from './pages/AdminOperationsPage'
 import { AdminPage } from './pages/AdminPage'
+import { AdminSettingsPage } from './pages/AdminSettingsPage'
+import { AdminUserDetailPage } from './pages/AdminUserDetailPage'
+import { AdminUsersPage } from './pages/AdminUsersPage'
 import { BeneficiariesPage } from './pages/BeneficiariesPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { NotificationsListPage } from './pages/NotificationsPage'
 import { KYCPage } from './pages/KYCPage'
+import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { OnboardingPage } from './pages/OnboardingPage'
 import { ForgotPasswordPage, ResetLinkRedirect, ResetPasswordPage } from './pages/PasswordPages'
@@ -31,7 +39,7 @@ import { Loading } from './ui'
 function HomeRedirect() {
   const { user, loading } = useAuth()
   if (loading) return <Loading />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <LandingPage />
   return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />
 }
 
@@ -56,6 +64,7 @@ export default function App() {
         <LiveUpdatesProvider>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
+          <Route path="/landing" element={<LandingPage />} />
           <Route
             path="/login"
             element={
@@ -85,21 +94,23 @@ export default function App() {
             }
           />
           <Route
-            path="/dashboard"
             element={
               <RequireAuth>
-                <DashboardPage />
+                <CustomerShell />
               </RequireAuth>
             }
-          />
-          <Route
-            path="/profile"
-            element={
-              <RequireAuth>
-                <ProfilePage />
-              </RequireAuth>
-            }
-          />
+          >
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/notifications" element={<NotificationsListPage />} />
+            <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/wallets" element={<WalletsPage />} />
+            <Route path="/beneficiaries" element={<BeneficiariesPage />} />
+            <Route path="/rules" element={<RulesPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/salary-partitions" element={<SalaryPartitionsPage />} />
+            <Route path="/kyc" element={<KYCPage />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
+          </Route>
           <Route
             path="/profile/details"
             element={
@@ -140,62 +151,7 @@ export default function App() {
               </RequireAuth>
             }
           />
-          <Route
-            path="/onboarding"
-            element={
-              <RequireAuth>
-                <OnboardingPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/kyc"
-            element={
-              <RequireAuth>
-                <KYCPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/beneficiaries"
-            element={
-              <RequireAuth>
-                <BeneficiariesPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/salary-partitions"
-            element={
-              <RequireAuth>
-                <SalaryPartitionsPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/wallets"
-            element={
-              <RequireAuth>
-                <WalletsPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/rules"
-            element={
-              <RequireAuth>
-                <RulesPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/activity"
-            element={
-              <RequireAuth>
-                <ActivityPage />
-              </RequireAuth>
-            }
-          />
+          
           <Route
             path="/settings"
             element={
@@ -204,21 +160,21 @@ export default function App() {
               </RequireAuth>
             }
           />
+          <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route
             element={
               <RequireAuth>
-                <Layout />
+                <RequireAdmin>
+                  <AdminShell />
+                </RequireAdmin>
               </RequireAuth>
             }
           >
-            <Route
-              path="/admin"
-              element={
-                <RequireAdmin>
-                  <AdminPage />
-                </RequireAdmin>
-              }
-            />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/users" element={<AdminUsersPage />} />
+            <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
+            <Route path="/admin/operations" element={<AdminOperationsPage />} />
+            <Route path="/admin/settings" element={<AdminSettingsPage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
