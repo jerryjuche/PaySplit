@@ -428,15 +428,17 @@ func (s *Store) AdminOverview(ctx context.Context) (AdminOverview, error) {
 
 // AdminUserListItem is one row in the admin users list.
 type AdminUserListItem struct {
-	User                 User   `json:"user"`
-	VirtualAccountStatus string `json:"va_status"`
-	PayinEligible        bool   `json:"payin_eligible"`
-	IneligibleReason     string `json:"ineligible_reason"`
+	User                 User       `json:"user"`
+	VirtualAccountStatus string     `json:"va_status"`
+	VirtualAccountNumber string     `json:"virtual_account_number,omitempty"`
+	VirtualBankName      string     `json:"virtual_bank_name,omitempty"`
+	PayinEligible        bool       `json:"payin_eligible"`
+	IneligibleReason     string     `json:"ineligible_reason"`
+	TotalSalaryPaidKobo  int64      `json:"total_salary_paid_kobo"`
+	LastSalaryPaidAt     *time.Time `json:"last_salary_paid_at,omitempty"`
 }
 
-// ListUsers returns a searchable/filterable list of customers.
-func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, offset int) ([]AdminUserListItem, error) {
-	// Build where with manual counters.
+func userListWhere(query, kycStatus string) (string, []any) {
 	where := []string{"role = 'customer'", "deleted_at IS NULL"}
 	args := []any{}
 	n := 0
@@ -452,11 +454,24 @@ func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, o
 		args = append(args, kycStatus)
 		where = append(where, fmt.Sprintf("kyc_status = $%d", n1))
 	}
+	return strings.Join(where, " AND "), args
+}
+
+// CountUsers returns how many customers match the list filters.
+func (s *Store) CountUsers(ctx context.Context, query, kycStatus string) (int, error) {
+	clause, args := userListWhere(query, kycStatus)
+	var total int
+	err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE `+clause, args...).Scan(&total)
+	return total, err
+}
+
+// ListUsers returns a searchable/filterable list of customers.
+func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, offset int) ([]AdminUserListItem, error) {
+	clause, args := userListWhere(query, kycStatus)
+	n := len(args)
 	args = append(args, limit, offset)
-	n1 := next()
-	n2 := next()
 	sql := fmt.Sprintf(`SELECT `+userColumns+`
-		FROM users WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, strings.Join(where, " AND "), n1, n2)
+		FROM users WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, clause, n+1, n+2)
 
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
@@ -474,6 +489,8 @@ func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, o
 		va, err := s.VirtualAccountByUser(ctx, u.ID)
 		if err == nil {
 			item.VirtualAccountStatus = va.Status
+			item.VirtualAccountNumber = va.AccountNumber
+			item.VirtualBankName = va.BankName
 		} else {
 			item.VirtualAccountStatus = "none"
 		}
@@ -492,20 +509,57 @@ func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, o
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Fill salary paid totals for the returned customers in one query.
+	if len(out) > 0 {
+		ids := make([]string, 0, len(out))
+		for _, item := range out {
+			ids = append(ids, item.User.ID)
+		}
+		aggRows, err := s.pool.Query(ctx, `SELECT user_id::text, COALESCE(SUM(amount_kobo), 0), MAX(received_at)
+			FROM salary_payments WHERE user_id = ANY($1::uuid[]) GROUP BY user_id`, ids)
+		if err == nil {
+			type salaryAgg struct {
+				total int64
+				last  time.Time
+			}
+			agg := map[string]salaryAgg{}
+			for aggRows.Next() {
+				var uid string
+				var total int64
+				var last time.Time
+				if scanErr := aggRows.Scan(&uid, &total, &last); scanErr == nil {
+					agg[uid] = salaryAgg{total: total, last: last}
+				}
+			}
+			aggRows.Close()
+			for i := range out {
+				if a, ok := agg[out[i].User.ID]; ok {
+					out[i].TotalSalaryPaidKobo = a.total
+					last := a.last
+					out[i].LastSalaryPaidAt = &last
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // AdminUserDetail is the full admin view of one user.
 type AdminUserDetail struct {
-	User           User              `json:"user"`
-	KYCRecords     []map[string]any  `json:"kyc_records"`
-	VirtualAccount *VirtualAccount   `json:"virtual_account,omitempty"`
-	SalaryPayments []SalaryPayment   `json:"salary_payments"`
-	Transactions   []Transaction     `json:"transactions"`
-	Wallets        []Wallet          `json:"wallets"`
-	Beneficiaries  []Beneficiary     `json:"beneficiaries"`
-	SplitRules     []SplitRule       `json:"split_rules"`
-	SplitRuns      []SplitRunSummary `json:"split_runs"`
+	User                   User              `json:"user"`
+	KYCRecords             []map[string]any  `json:"kyc_records"`
+	VirtualAccount         *VirtualAccount   `json:"virtual_account,omitempty"`
+	SalaryPayments         []SalaryPayment   `json:"salary_payments"`
+	Transactions           []Transaction     `json:"transactions"`
+	Wallets                []Wallet          `json:"wallets"`
+	Beneficiaries          []Beneficiary     `json:"beneficiaries"`
+	SplitRules             []SplitRule       `json:"split_rules"`
+	SplitRuns              []SplitRunSummary `json:"split_runs"`
+	RuleAllocatedThisMonth map[string]int64  `json:"rule_allocated_this_month"`
 }
 
 // AdminUserDetail loads one user's full profile.
@@ -514,7 +568,7 @@ func (s *Store) AdminUserDetail(ctx context.Context, userID string) (AdminUserDe
 	if err != nil {
 		return AdminUserDetail{}, err
 	}
-	d := AdminUserDetail{User: u, KYCRecords: []map[string]any{}, SalaryPayments: []SalaryPayment{}, Transactions: []Transaction{}, Wallets: []Wallet{}, Beneficiaries: []Beneficiary{}, SplitRules: []SplitRule{}, SplitRuns: []SplitRunSummary{}}
+	d := AdminUserDetail{User: u, KYCRecords: []map[string]any{}, SalaryPayments: []SalaryPayment{}, Transactions: []Transaction{}, Wallets: []Wallet{}, Beneficiaries: []Beneficiary{}, SplitRules: []SplitRule{}, SplitRuns: []SplitRunSummary{}, RuleAllocatedThisMonth: map[string]int64{}}
 
 	rows, err := s.pool.Query(ctx, `SELECT provider, id_type, id_last4, status, provider_ref, created_at FROM kyc_records WHERE user_id = $1::uuid ORDER BY created_at DESC`, userID)
 	if err == nil {
@@ -552,6 +606,21 @@ func (s *Store) AdminUserDetail(ctx context.Context, userID string) (AdminUserDe
 	}
 	if runs, err := s.ListSplitRuns(ctx, userID, 50); err == nil {
 		d.SplitRuns = runs
+	}
+	if allocRows, err := s.pool.Query(ctx, `
+		SELECT a.split_rule_id::text, COALESCE(SUM(a.amount_kobo), 0)
+		FROM split_allocations a JOIN split_runs r ON r.id = a.split_run_id
+		WHERE r.user_id = $1::uuid AND a.split_rule_id IS NOT NULL AND a.status = 'success'
+		  AND date_trunc('month', r.created_at) = date_trunc('month', now())
+		GROUP BY a.split_rule_id`, userID); err == nil {
+		for allocRows.Next() {
+			var ruleID string
+			var total int64
+			if scanErr := allocRows.Scan(&ruleID, &total); scanErr == nil {
+				d.RuleAllocatedThisMonth[ruleID] = total
+			}
+		}
+		allocRows.Close()
 	}
 	return d, nil
 }

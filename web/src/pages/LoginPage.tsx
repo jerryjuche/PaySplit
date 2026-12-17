@@ -163,9 +163,9 @@ export function LoginPage() {
             Switch Account
           </button>
         </p>
-        <button type="button" className="p-admin-link" onClick={() => switchMode(!admin)}>
-          {admin ? 'Customer sign in' : 'Admin sign in'}
-        </button>
+        <Link to="/admin/login" className="p-admin-link">
+          Admin sign in
+        </Link>
       </AuthBlock>
     </AuthFrame>
   )

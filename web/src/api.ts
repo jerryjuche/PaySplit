@@ -435,7 +435,13 @@ export const api = {
     return request<{ overview: AdminOverview }>('/admin/overview')
   },
   adminUsers(params: { q?: string; kyc_status?: string; limit?: number; offset?: number } = {}) {
-    return request<{ users: AdminUserListItem[] }>(`/admin/users${query(params)}`)
+    return request<{ users: AdminUserListItem[]; total: number }>(`/admin/users${query(params)}`)
+  },
+  adminProfile() {
+    return request<{ user: User }>('/admin/profile')
+  },
+  adminUpdateProfile(input: { first_name?: string; last_name?: string; phone?: string; full_name?: string }) {
+    return request<{ user: User }>('/admin/profile', { method: 'PATCH', body: JSON.stringify(input) })
   },
   adminUser(id: string) {
     return request<{ user: AdminUserDetail }>(`/admin/users/${id}`)

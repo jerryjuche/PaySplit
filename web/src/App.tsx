@@ -2,9 +2,14 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth'
 import { LiveUpdatesProvider } from './live'
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/Protected'
-import { Layout } from './components/Layout'
+import { AdminShell } from './components/AdminShell'
 import { ActivityPage } from './pages/ActivityPage'
+import { AdminLoginPage } from './pages/AdminLoginPage'
+import { AdminOperationsPage } from './pages/AdminOperationsPage'
 import { AdminPage } from './pages/AdminPage'
+import { AdminSettingsPage } from './pages/AdminSettingsPage'
+import { AdminUserDetailPage } from './pages/AdminUserDetailPage'
+import { AdminUsersPage } from './pages/AdminUsersPage'
 import { BeneficiariesPage } from './pages/BeneficiariesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { KYCPage } from './pages/KYCPage'
@@ -204,21 +209,21 @@ export default function App() {
               </RequireAuth>
             }
           />
+          <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route
             element={
               <RequireAuth>
-                <Layout />
+                <RequireAdmin>
+                  <AdminShell />
+                </RequireAdmin>
               </RequireAuth>
             }
           >
-            <Route
-              path="/admin"
-              element={
-                <RequireAdmin>
-                  <AdminPage />
-                </RequireAdmin>
-              }
-            />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/users" element={<AdminUsersPage />} />
+            <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
+            <Route path="/admin/operations" element={<AdminOperationsPage />} />
+            <Route path="/admin/settings" element={<AdminSettingsPage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

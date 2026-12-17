@@ -285,7 +285,12 @@ func (a *API) adminUsers(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "admin users", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": list})
+	total, err := a.db.CountUsers(r.Context(), strings.TrimSpace(q.Get("q")), strings.TrimSpace(q.Get("kyc_status")))
+	if err != nil {
+		a.fail(w, "count users", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": list, "total": total})
 }
 
 func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +303,8 @@ func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "admin user detail", err)
 		return
 	}
-	// Mask beneficiary and split-rule account numbers for the console.
+	// Fill beneficiary rule state (next split, active flag), then mask numbers.
+	a.attachBeneficiaryRuleState(r.Context(), detail.User.ID, detail.Beneficiaries)
 	detail.Beneficiaries = maskBeneficiaries(detail.Beneficiaries)
 	for i := range detail.SplitRules {
 		if detail.SplitRules[i].AccountNumber != "" {

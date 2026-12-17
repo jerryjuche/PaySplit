@@ -292,8 +292,12 @@ export type AdminOverview = {
 export type AdminUserListItem = {
   user: User
   va_status: string
+  virtual_account_number?: string
+  virtual_bank_name?: string
   payin_eligible: boolean
   ineligible_reason: string
+  total_salary_paid_kobo?: number
+  last_salary_paid_at?: string
 }
 
 export type PayinIntent = {
@@ -360,4 +364,5 @@ export type AdminUserDetail = {
   beneficiaries: Beneficiary[]
   split_rules: SplitRule[]
   split_runs: SplitRunSummary[]
+  rule_allocated_this_month?: Record<string, number>
 }
