@@ -13,7 +13,7 @@ import {
   dateTimeRows,
   txStatusLabel,
 } from '../components/adminUi'
-import { IconChevronRight, IconClose, IconDownload, IconSearch } from '../components/AdminIcons'
+import { IconChevronRight, IconClose, IconDownload, IconSearch, IconTransfer } from '../components/AdminIcons'
 
 type DownloadKey = 'csv' | 'receipt' | null
 
@@ -260,9 +260,101 @@ export function ActivityPage() {
   const detailType = selectedRow?.destinationType || 'Other'
   const detailStatus = selectedTx ? txStatusLabel(selectedTx.status) : { tone: 'neutral', label: '' }
 
+  const mobileGroups = useMemo(() => {
+    const groups = new Map<string, Row[]>()
+    filtered.slice(0, 24).forEach((row) => {
+      const d = new Date(row.tx.created_at)
+      const key = Number.isNaN(d.getTime())
+        ? 'Recent'
+        : d.toLocaleDateString('en-US', { month: 'long' })
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key)!.push(row)
+    })
+    return Array.from(groups.entries())
+  }, [filtered])
+
   return (
-    <div className="c-page">
-      <div className="c-page-head">
+    <>
+      <div className="c-activity-mobile">
+        <div className="cam-search-row">
+          <label className="cam-search">
+            <IconSearch size={16} />
+            <input
+              type="search"
+              value={search}
+              placeholder="Search"
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <button type="button" className="cam-export" onClick={() => void exportStatement()} disabled={exporting}>
+            <IconDownload size={15} /> {exporting ? 'Exporting…' : 'Export'}
+          </button>
+        </div>
+
+        <div className="cam-filters">
+          {[
+            { key: 'all', label: 'All' },
+            { key: 'wallet', label: 'Wallets' },
+            { key: 'beneficiary', label: 'Transfer' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              className={filter === tab.key ? 'active' : ''}
+              onClick={() => setFilter(tab.key)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="adm-loading inline">
+            <span className="adm-spinner" /> Loading transactions…
+          </div>
+        ) : mobileGroups.length === 0 ? (
+          <div className="adm-empty">No transactions found.</div>
+        ) : (
+          mobileGroups.map(([month, monthRows]) => (
+            <section key={month} className="cam-group">
+              <div className="cam-month">
+                <span>{month}</span>
+                <i />
+              </div>
+              {monthRows.map((row) => {
+                const status = txStatusLabel(row.tx.status)
+                return (
+                  <button
+                    key={row.tx.id}
+                    type="button"
+                    className="cam-tx"
+                    onClick={() => openTx(row)}
+                  >
+                    <span className={`cam-icon tone-${row.tone}`}>
+                      <IconTransfer size={16} />
+                    </span>
+                    <span className="cam-tx-text">
+                      <strong>{row.destination}</strong>
+                      <em>{new Date(row.tx.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</em>
+                    </span>
+                    <span className="cam-tx-right">
+                      <strong className={row.income ? 'in' : 'out'}>
+                        {row.income ? '' : '-'}
+                        {koboToNaira(row.tx.amount_kobo)}
+                      </strong>
+                      <em className={`cam-status ${status.tone}`}>{status.label}</em>
+                    </span>
+                  </button>
+                )
+              })}
+            </section>
+          ))
+        )}
+      </div>
+
+      <div className="c-activity-desktop">
+        <div className="c-page">
+          <div className="c-page-head">
         <div>
           <h1>Transactions</h1>
           <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Transactions' }]} />
@@ -550,5 +642,7 @@ export function ActivityPage() {
         </div>
       ) : null}
     </div>
+      </div>
+    </>
   )
 }
