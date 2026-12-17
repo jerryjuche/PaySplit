@@ -394,9 +394,9 @@ export function DashboardPage() {
               <div className="cm-date-text">{LongDate(new Date())}</div>
             </div>
           </div>
-          <button type="button" className="cm-bell" aria-label="Notifications">
+          <Link to="/notifications" className="cm-bell" aria-label="Notifications">
             <IconBell size={18} />
-          </button>
+          </Link>
         </header>
 
         <div className="cm-notif-banner">
