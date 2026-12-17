@@ -57,20 +57,19 @@ export function LoginPage() {
   }
 
   return (
-    <AuthFrame
-      topRight={
-        <span className="p-top-text">
-          Don&apos;t have an account?{' '}
-          <Link to="/register" className="p-link">
-            Sign Up
-          </Link>
-        </span>
-      }
-    >
+    <AuthFrame>
       <AuthBlock className="p-heading">
+        <div className="auth-logo">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+            <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+            <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+          </svg>
+        </div>
         {admin ? <span className="p-mode-pill">Admin sign in</span> : null}
         <h1 className="p-title">Welcome back!</h1>
-        <p className="p-sub">Enter your details, to log in to your account</p>
+        <p className="p-sub">Please enter your details, to log in to your account</p>
       </AuthBlock>
 
       {notice ? (
@@ -124,7 +123,11 @@ export function LoginPage() {
           />
         </AuthBlock>
 
-        <AuthBlock className="p-forgot-row">
+        <AuthBlock className="p-options-row">
+          <label className="p-checkbox">
+            <input type="checkbox" />
+            <span>Remember for 30 days</span>
+          </label>
           <Link to="/forgot-password" state={{ admin }} className="p-link p-link-small">
             Forgot password
           </Link>
@@ -132,36 +135,17 @@ export function LoginPage() {
 
         <AuthBlock>
           <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
-            {busy ? 'Logging in…' : 'Login'}
+            {busy ? 'Logging in…' : 'Confirm'}
           </m.button>
         </AuthBlock>
       </form>
 
-      <AuthBlock className="p-scan-wrap">
-        <button
-          type="button"
-          className="p-scan"
-          aria-label="Focus email to sign in"
-          title="Sign in"
-          onClick={() => emailRef.current?.focus()}
-        >
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <path d="M4 8V6a2 2 0 0 1 2-2h2" />
-            <path d="M16 4h2a2 2 0 0 1 2 2v2" />
-            <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
-            <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
-            <circle cx="12" cy="12" r="3.2" />
-            <path d="M12 8.8V7.4" />
-          </svg>
-        </button>
-      </AuthBlock>
-
       <AuthBlock className="p-bottom">
         <p className="p-bottom-text">
-          Not Progress?{' '}
-          <button type="button" className="p-link p-link-button" onClick={switchAccount}>
-            Switch Account
-          </button>
+          Don&apos;t have an account?{' '}
+          <Link to="/register" className="p-link">
+            Create One
+          </Link>
         </p>
         <Link to="/admin/login" className="p-admin-link">
           Admin sign in

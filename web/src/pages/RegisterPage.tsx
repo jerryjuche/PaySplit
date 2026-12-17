@@ -51,20 +51,18 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthFrame
-      backTo="/login"
-      topRight={
-        <span className="p-top-text">
-          Already have an account?{' '}
-          <Link to="/login" className="p-link">
-            Login
-          </Link>
-        </span>
-      }
-    >
+    <AuthFrame backTo="/login">
       <AuthBlock className="p-heading">
-        <h1 className="p-title">Create Account</h1>
-        <p className="p-sub">Enter your details, to create your account</p>
+        <div className="auth-logo">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+            <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+            <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+          </svg>
+        </div>
+        <h1 className="p-title">Create an account</h1>
+        <p className="p-sub">Enter your email to create account</p>
       </AuthBlock>
 
       {error ? (
@@ -150,10 +148,18 @@ export function RegisterPage() {
 
         <AuthBlock className="p-submit">
           <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
-            {busy ? 'Creating account…' : 'Sign Up'}
+            {busy ? 'Creating account…' : 'Confirm'}
           </m.button>
         </AuthBlock>
       </form>
+      <AuthBlock className="p-bottom">
+        <p className="p-bottom-text">
+          Already have an account?{' '}
+          <Link to="/login" className="p-link">
+            Sign in
+          </Link>
+        </p>
+      </AuthBlock>
     </AuthFrame>
   )
 }

@@ -10930,6 +10930,114 @@ a.adm-stat-card:hover {
   }
 }
 
+/* Desktop auth layout */
+.auth-stage {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+  background: #f2f4f8;
+}
+
+.auth-card {
+  position: relative;
+  width: min(440px, 100%);
+  background: #fff;
+  border: 1px solid #e6e9ef;
+  border-radius: 18px;
+  box-shadow: 0 18px 48px -24px rgba(15, 23, 42, 0.18);
+  padding: 34px 32px 28px;
+}
+
+.auth-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: #667085;
+  border-radius: 8px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.auth-close:hover {
+  background: #f0f2f6;
+  color: #0d1726;
+}
+
+.auth-top-link {
+  text-align: right;
+  font-size: 13px;
+  color: #475467;
+  margin-bottom: 6px;
+}
+
+.auth-logo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+  color: #0d1726;
+}
+
+.auth-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.p-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: #475467;
+}
+
+.p-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #475467;
+}
+
+.p-checkbox input {
+  width: 16px;
+  height: 16px;
+  accent-color: #22a6f2;
+}
+
+.p-bottom {
+  text-align: center;
+  margin-top: 18px;
+  font-size: 13px;
+  color: #475467;
+}
+
+.p-admin-link {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #667085;
+  text-align: center;
+}
+
+.auth-card .p-heading {
+  margin: 8px 0 22px;
+}
+
+.auth-card .p-btn {
+  width: 100%;
+  justify-content: center;
+}
+
 /* Salary partitions modal */
 .c-setup-modal {
   width: min(760px, calc(100vw - 32px));
