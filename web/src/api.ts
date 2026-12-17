@@ -1,5 +1,7 @@
 import type {
   AdminOverview,
+  AdminRunSummary,
+  AdminTransaction,
   AdminTransfer,
   AdminUserDetail,
   AdminUserListItem,
@@ -447,8 +449,21 @@ export const api = {
   adminPayouts(params: { status?: string; limit?: number } = {}) {
     return request<{ payouts: AdminTransfer[] }>(`/admin/payouts${query(params)}`)
   },
-  adminTransactions(params: { user_id?: string; limit?: number; type?: string; status?: string } = {}) {
-    return request<{ transactions: Transaction[] }>(`/admin/transactions${query(params)}`)
+  adminTransactions(
+    params: {
+      user_id?: string
+      limit?: number
+      type?: string
+      status?: string
+      q?: string
+      from?: string
+      to?: string
+    } = {},
+  ) {
+    return request<{ transactions: AdminTransaction[] }>(`/admin/transactions${query(params)}`)
+  },
+  adminRuns(params: { limit?: number; offset?: number } = {}) {
+    return request<{ runs: AdminRunSummary[] }>(`/admin/runs${query(params)}`)
   },
   adminRunDetail(id: string) {
     return request<{ run: SplitRun }>(`/admin/runs/${id}`)

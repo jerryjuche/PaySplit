@@ -443,6 +443,17 @@ func (a *API) replaceRules(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "kyc_required", "Verify your BVN or NIN before activating rules.")
 			return
 		}
+		if rule.WalletID != "" {
+			owned, err := a.db.WalletOwnedByUser(r.Context(), userIDFrom(r), rule.WalletID)
+			if err != nil {
+				a.fail(w, "check wallet", err)
+				return
+			}
+			if !owned {
+				writeError(w, http.StatusBadRequest, "invalid_rules", "That wallet does not exist.")
+				return
+			}
+		}
 	}
 
 	saved, err := a.db.ReplaceRules(r.Context(), userIDFrom(r), rules)
@@ -497,6 +508,17 @@ func (a *API) addRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if built[0].WalletID != "" {
+		owned, err := a.db.WalletOwnedByUser(r.Context(), userIDFrom(r), built[0].WalletID)
+		if err != nil {
+			a.fail(w, "check wallet", err)
+			return
+		}
+		if !owned {
+			writeError(w, http.StatusBadRequest, "invalid_rules", "That wallet does not exist.")
+			return
+		}
+	}
 	duplicate, err := a.db.RuleDestinationExists(r.Context(), userIDFrom(r), built[0])
 	if err != nil {
 		a.fail(w, "check rule destination", err)

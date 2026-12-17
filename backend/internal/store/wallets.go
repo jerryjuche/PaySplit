@@ -20,18 +20,40 @@ var (
 	ErrMovementBusy = errors.New("store: movement with this idempotency key is still processing")
 )
 
+// Wallet categories supported by FR-09 and the existing forms.
+var WalletCategories = []string{
+	"Savings", "Emergency", "Rent", "Bills", "Education", "Travel", "Investment", "Utilities", "Family", "Personal", "Other",
+}
+
+// ErrInvalidWalletCategory is returned for an unsupported wallet category.
+var ErrInvalidWalletCategory = errors.New("store: invalid wallet category")
+
+// NormalizeWalletCategory accepts case-insensitive input and returns the
+// canonical stored label.
+func NormalizeWalletCategory(raw string) (string, error) {
+	value := strings.TrimSpace(raw)
+	for _, category := range WalletCategories {
+		if strings.EqualFold(value, category) {
+			return category, nil
+		}
+	}
+	return "", ErrInvalidWalletCategory
+}
+
 // Wallet is a savings wallet. BalanceKobo is derived from the ledger, never stored.
 type Wallet struct {
-	ID               string    `json:"id"`
-	UserID           string    `json:"user_id"`
-	Name             string    `json:"name"`
-	Category         string    `json:"category"`
-	TargetAmountKobo int64     `json:"target_amount_kobo"`
-	Description      string    `json:"description"`
-	BalanceKobo      int64     `json:"balance_kobo"`
-	LinkedRuleID     string    `json:"linked_split_rule_id,omitempty"`
-	LinkedRuleName   string    `json:"linked_split_rule_name,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID                 string    `json:"id"`
+	UserID             string    `json:"user_id"`
+	Name               string    `json:"name"`
+	Category           string    `json:"category"`
+	TargetAmountKobo   int64     `json:"target_amount_kobo"`
+	Description        string    `json:"description"`
+	BalanceKobo        int64     `json:"balance_kobo"`
+	TotalAllocatedKobo int64     `json:"total_allocated_kobo"`
+	TotalMovedBackKobo int64     `json:"total_moved_back_kobo"`
+	LinkedRuleID       string    `json:"linked_split_rule_id,omitempty"`
+	LinkedRuleName     string    `json:"linked_split_rule_name,omitempty"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // WalletPatch holds optional fields for PATCH.
@@ -52,7 +74,12 @@ func WalletLedgerAccount(userID, walletID string) string {
 func SalaryCollectionAccount(userID string) string { return "USER:" + userID + ":SALARY" }
 
 const walletColumns = `w.id::text, w.user_id::text, w.name, w.category, w.target_amount_kobo, w.description,
-	COALESCE(b.balance_kobo, 0), COALESCE(r.id::text, ''), COALESCE(r.name, ''), w.created_at`
+	COALESCE(b.balance_kobo, 0),
+	COALESCE((SELECT SUM(t.amount_kobo) FROM transactions t
+		WHERE t.user_id = w.user_id AND t.wallet_id = w.id AND t.type = 'split' AND t.status = 'success'), 0),
+	COALESCE((SELECT SUM(t.amount_kobo) FROM transactions t
+		WHERE t.user_id = w.user_id AND t.wallet_id = w.id AND t.type = 'wallet_to_salary' AND t.status = 'success'), 0),
+	COALESCE(r.id::text, ''), COALESCE(r.name, ''), w.created_at`
 
 const walletJoins = `
 	FROM wallets w
@@ -67,7 +94,7 @@ const walletJoins = `
 func scanWallet(row rowScanner) (Wallet, error) {
 	var w Wallet
 	err := row.Scan(&w.ID, &w.UserID, &w.Name, &w.Category, &w.TargetAmountKobo, &w.Description,
-		&w.BalanceKobo, &w.LinkedRuleID, &w.LinkedRuleName, &w.CreatedAt)
+		&w.BalanceKobo, &w.TotalAllocatedKobo, &w.TotalMovedBackKobo, &w.LinkedRuleID, &w.LinkedRuleName, &w.CreatedAt)
 	if isNotFound(err) {
 		return Wallet{}, ErrWalletNotFound
 	}
@@ -202,6 +229,15 @@ func (s *Store) DeleteWallet(ctx context.Context, userID, walletID string) error
 	}
 	if balance != 0 {
 		return ErrWalletHasBalance
+	}
+
+	// FR-09 / 9.3: do not silently redirect or break rules when a wallet is
+	// removed. Pause its rules so they stop executing; history stays intact.
+	if _, err := tx.Exec(ctx, `
+		UPDATE split_rules SET status = 'paused', active = false, updated_at = now()
+		WHERE user_id = $1::uuid AND wallet_id = $2::uuid AND deleted_at IS NULL AND status = 'active'`,
+		userID, walletID); err != nil {
+		return err
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -361,7 +397,7 @@ func (s *Store) moveBetweenWalletAndSalary(ctx context.Context, userID, walletID
 		txType, memo = "salary_to_wallet", "Moved from salary to wallet"
 	}
 	if _, err := insertTransaction(ctx, tx, userID, txType, "success", amountKobo,
-		"wallet_movement:"+endpoint+":"+key, memo, walletID, "", ""); err != nil {
+		"wallet_movement:"+endpoint+":"+key, "", memo, walletID, "", ""); err != nil {
 		return MovementResult{}, err
 	}
 

@@ -4,6 +4,8 @@ import { useAuth } from '../auth'
 import { useLiveEvent } from '../live'
 import type {
   AdminOverview,
+  AdminRunSummary,
+  AdminTransaction,
   AdminTransfer,
   AdminUserDetail,
   AdminUserListItem,
@@ -173,8 +175,11 @@ function AdminConsole() {
   const [users, setUsers] = useState<AdminUserListItem[]>([])
   const [payins, setPayins] = useState<PayinIntent[]>([])
   const [payouts, setPayouts] = useState<AdminTransfer[]>([])
+  const [runs, setRuns] = useState<AdminRunSummary[]>([])
+  const [adminTxns, setAdminTxns] = useState<AdminTransaction[]>([])
   const [reconciliation, setReconciliation] = useState<ReconciliationSummary | null>(null)
   const [query, setQuery] = useState('')
+  const [txQuery, setTxQuery] = useState('')
   const [kycFilter, setKycFilter] = useState('')
   const [payoutFilter, setPayoutFilter] = useState('')
   const [selected, setSelected] = useState<AdminUserDetail | null>(null)
@@ -194,11 +199,13 @@ function AdminConsole() {
 
   async function load() {
     try {
-      const [ovRes, usersRes, payinRes, payoutRes, statusRes, reconRes] = await Promise.all([
+      const [ovRes, usersRes, payinRes, payoutRes, runsRes, txRes, statusRes, reconRes] = await Promise.all([
         api.adminOverview(),
         api.adminUsers({ q: query.trim(), kyc_status: kycFilter, limit: 100 }),
         api.adminPayins(),
         api.adminPayouts({ status: payoutFilter, limit: 100 }),
+        api.adminRuns({ limit: 50 }),
+        api.adminTransactions({ q: txQuery.trim(), limit: 100 }),
         api.systemStatus().catch(() => null),
         api.adminReconciliation().catch(() => null),
       ])
@@ -206,6 +213,8 @@ function AdminConsole() {
       setUsers(usersRes.users)
       setPayins(payinRes.payins)
       setPayouts(payoutRes.payouts)
+      setRuns(runsRes.runs)
+      setAdminTxns(txRes.transactions)
       setReconciliation(reconRes?.reconciliation ?? null)
       setSandboxEnabled(Boolean(statusRes?.sandbox_tools_enabled))
       setLastLoaded(new Date().toISOString())
@@ -259,6 +268,17 @@ function AdminConsole() {
       setPayouts(res.payouts)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load payouts.')
+    }
+  }
+
+  async function searchAdminTransactions(event?: React.FormEvent) {
+    event?.preventDefault()
+    setError('')
+    try {
+      const res = await api.adminTransactions({ q: txQuery.trim(), limit: 100 })
+      setAdminTxns(res.transactions)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not search transactions.')
     }
   }
 
@@ -659,6 +679,148 @@ function AdminConsole() {
               </div>
             )}
           </Card>
+
+          <Card title="Split runs">
+            {runs.length === 0 ? (
+              <Empty title="No split runs yet" message="Salary and manual split runs appear here." />
+            ) : (
+              <div className="table-wrap scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Run</th>
+                      <th>Customer</th>
+                      <th>Source</th>
+                      <th>Status</th>
+                      <th className="right">Salary</th>
+                      <th className="right">Allocated</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {runs.map((run) => (
+                      <tr key={run.id}>
+                        <td data-label="Run">
+                          <div className="mono small break">{run.id.slice(0, 8)}</div>
+                          <div className="muted tiny">{formatDateTime(run.created_at)}</div>
+                          {run.provider_ref ? (
+                            <div className="muted tiny break">Ref: {run.provider_ref}</div>
+                          ) : null}
+                        </td>
+                        <td data-label="Customer">
+                          <div>{run.user_name || run.user_id.slice(0, 8)}</div>
+                          <div className="muted tiny break">{run.user_email}</div>
+                        </td>
+                        <td data-label="Source">
+                          <span>{titleCase(run.source)}</span>
+                          {run.admin_email ? (
+                            <div className="muted tiny break">Admin: {run.admin_email}</div>
+                          ) : null}
+                        </td>
+                        <td data-label="Status"><StatusBadge status={run.status} /></td>
+                        <td data-label="Salary" className="right">{koboToNaira(run.total_kobo)}</td>
+                        <td data-label="Allocated" className="right strong">
+                          {koboToNaira(run.allocated_kobo)}
+                          <div className="muted tiny">Left {koboToNaira(run.remainder_kobo)}</div>
+                        </td>
+                        <td data-label="Actions" className="right">
+                          <button
+                            type="button"
+                            className="text-link admin-link-btn"
+                            onClick={() => void toggleRun(run.id)}
+                            disabled={runLoading && runDetailId !== run.id}
+                          >
+                            {runDetailId === run.id ? 'Hide' : 'View'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {runDetailId && runDetail && runs.some((run) => run.id === runDetailId) ? (
+              <div className="admin-allocations">
+                {runDetail.allocations.length === 0 ? (
+                  <span className="muted small">No allocations.</span>
+                ) : (
+                  runDetail.allocations.map((allocation) => (
+                    <div className="admin-allocation" key={allocation.id}>
+                      <div>
+                        <strong>{allocation.name || '—'}</strong>
+                        <span>
+                          {titleCase(allocation.destination)} · {koboToNaira(allocation.amount_kobo)} of{' '}
+                          {koboToNaira(allocation.requested_kobo)}
+                        </span>
+                        {allocation.skip_reason ? <em>{titleCase(allocation.skip_reason)}</em> : null}
+                      </div>
+                      <StatusBadge status={allocation.status} />
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : null}
+          </Card>
+
+          <Card
+            title="Platform transactions"
+            action={
+              <form className="filter-row" onSubmit={searchAdminTransactions}>
+                <Input
+                  placeholder="Search reference, customer or memo"
+                  value={txQuery}
+                  onChange={(e) => setTxQuery(e.target.value)}
+                />
+                <Button type="submit" variant="secondary">
+                  Search
+                </Button>
+              </form>
+            }
+          >
+            {adminTxns.length === 0 ? (
+              <Empty title="No transactions found" message="Try a different search." />
+            ) : (
+              <div className="table-wrap scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Transaction</th>
+                      <th>Customer</th>
+                      <th>Status</th>
+                      <th className="right">Amount</th>
+                      <th className="right">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {adminTxns.map((tx) => (
+                      <tr key={tx.id}>
+                        <td data-label="Transaction">
+                          <div><strong>{titleCase(tx.type)}</strong></div>
+                          <div className="muted tiny break">{tx.memo || '—'}</div>
+                          <div className="mono tiny break">{tx.reference}</div>
+                          {tx.provider_ref ? (
+                            <div className="muted tiny break">Provider ref: {tx.provider_ref}</div>
+                          ) : null}
+                        </td>
+                        <td data-label="Customer">
+                          <div>{tx.user_name || '—'}</div>
+                          <div className="muted tiny break">{tx.user_email}</div>
+                        </td>
+                        <td data-label="Status">
+                          <StatusBadge status={tx.status} />
+                          {tx.fee_kobo ? (
+                            <div className="muted tiny">Fee {koboToNaira(tx.fee_kobo)}</div>
+                          ) : null}
+                        </td>
+                        <td data-label="Amount" className="right strong">{koboToNaira(tx.amount_kobo)}</td>
+                        <td data-label="Date" className="right muted">{formatDateTime(tx.created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </div>
 
         <div className="stack gap">
@@ -923,6 +1085,17 @@ function AdminConsole() {
                         Salary {koboToNaira(run.total_kobo)} · Allocated {koboToNaira(run.allocated_kobo)} · Left{' '}
                         {koboToNaira(run.remainder_kobo)}
                       </span>
+                      {run.wallet_kobo != null || run.transfers_kobo != null ? (
+                        <span>
+                          Wallets {koboToNaira(run.wallet_kobo ?? 0)} · Beneficiaries{' '}
+                          {koboToNaira(run.transfers_kobo ?? 0)}
+                        </span>
+                      ) : null}
+                      {run.provider_ref || run.source ? (
+                        <em>
+                          {[run.source ? `Source: ${titleCase(run.source)}` : '', run.provider_ref].filter(Boolean).join(' · ')}
+                        </em>
+                      ) : null}
                       <button
                         type="button"
                         className="text-link admin-link-btn"
@@ -971,7 +1144,8 @@ function AdminConsole() {
                         <StatusBadge status={tx.status} />
                       </div>
                       <span>{tx.memo || tx.reference || '—'}</span>
-                      <em>{formatDate(tx.created_at)}</em>
+                      {tx.provider_ref ? <em>Provider ref: {tx.provider_ref}</em> : null}
+                      <em>{formatDate(tx.created_at)} · Fee {koboToNaira(tx.fee_kobo ?? 0)}</em>
                     </div>
                   ))}
                 </div>

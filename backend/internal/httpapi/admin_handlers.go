@@ -187,15 +187,31 @@ func (a *API) adminProfile(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) adminUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		FullName string `json:"full_name"`
-		Phone    string `json:"phone"`
+		FullName  string  `json:"full_name"`
+		FirstName *string `json:"first_name"`
+		LastName  *string `json:"last_name"`
+		Phone     string  `json:"phone"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	// Simple: update via direct SQL through store? Store has no UpdateUser. Add inline via UserByID? We'll reuse CreateUser? No.
-	if err := a.db.UpdateUserProfile(r.Context(), userIDFrom(r), strings.TrimSpace(req.FullName), strings.TrimSpace(req.Phone)); err != nil {
+	fullName := strings.TrimSpace(req.FullName)
+	if req.FirstName != nil || req.LastName != nil {
+		first, last := "", ""
+		if req.FirstName != nil {
+			first = strings.TrimSpace(*req.FirstName)
+		}
+		if req.LastName != nil {
+			last = strings.TrimSpace(*req.LastName)
+		}
+		if first == "" || last == "" {
+			writeError(w, http.StatusBadRequest, "bad_name", "Enter both first name and last name.")
+			return
+		}
+		fullName = first + " " + last
+	}
+	if err := a.db.UpdateUserProfile(r.Context(), userIDFrom(r), fullName, strings.TrimSpace(req.Phone)); err != nil {
 		a.fail(w, "update profile", err)
 		return
 	}
@@ -370,6 +386,7 @@ func (a *API) adminApproveKYC(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "reload user", err)
 		return
 	}
+	a.audit(r, "admin.kyc.approve", "user", user.ID, map[string]any{"kyc_status": updated.KYCStatus})
 	a.publish(r.Context(), user.ID, "user", "kyc.updated", map[string]any{
 		"kyc_status": updated.KYCStatus, "id_check_status": "passed", "liveness_status": "passed", "next_step": "none",
 	})
@@ -411,6 +428,9 @@ func (a *API) adminTransactions(w http.ResponseWriter, r *http.Request) {
 		if t, err := time.Parse("2006-01-02", raw); err == nil {
 			f.To = t
 		}
+	}
+	if raw := q.Get("q"); raw != "" {
+		f.Query = strings.TrimSpace(raw)
 	}
 	userID := strings.TrimSpace(q.Get("user_id"))
 	list, err := a.db.ListAdminTransactions(r.Context(), userID, f)
@@ -715,6 +735,7 @@ func (a *API) adminRepairRuns(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "repair runs", err)
 		return
 	}
+	a.audit(r, "admin.runs.repair", "split_run", "", map[string]any{"repaired": count})
 	writeJSON(w, http.StatusOK, map[string]any{"repaired": count})
 }
 

@@ -45,18 +45,19 @@ func NormalizeBeneficiaryCategory(raw string) (string, error) {
 
 // Beneficiary is a saved payout account.
 type Beneficiary struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Category      string    `json:"category"`
-	Narration     string    `json:"narration,omitempty"`
-	BankCode      string    `json:"bank_code"`
-	BankName      string    `json:"bank_name"`
-	AccountNumber string    `json:"account_number"`
-	AccountName   string    `json:"account_name"`
-	RecipientCode string    `json:"-"`
-	CreatedAt     time.Time `json:"created_at"`
-	HasActiveRule bool      `json:"has_active_rule"`
-	NextSplitDate *string   `json:"next_split_date,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Category      string     `json:"category"`
+	Narration     string     `json:"narration,omitempty"`
+	BankCode      string     `json:"bank_code"`
+	BankName      string     `json:"bank_name"`
+	AccountNumber string     `json:"account_number"`
+	AccountName   string     `json:"account_name"`
+	RecipientCode string     `json:"-"`
+	CreatedAt     time.Time  `json:"created_at"`
+	HasActiveRule bool       `json:"has_active_rule"`
+	NextSplitDate *string    `json:"next_split_date,omitempty"`
+	LinkedRule    *SplitRule `json:"linked_rule,omitempty"`
 }
 
 const beneficiaryColumns = `id::text, name, category, narration, bank_code, bank_name, account_number, account_name, recipient_code, created_at`
@@ -140,16 +141,35 @@ func (s *Store) UpdateBeneficiary(ctx context.Context, userID, id, name, categor
 		RETURNING `+beneficiaryColumns, id, userID, name, category, narrationArg, accountName))
 }
 
-// DeleteBeneficiary soft-deletes a beneficiary.
+// DeleteBeneficiary soft-deletes a beneficiary and pauses its split rules so
+// existing money instructions stop executing (FR-12, 9.3).
 func (s *Store) DeleteBeneficiary(ctx context.Context, userID, id string) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE beneficiaries SET deleted_at = now(), updated_at = now()
-		WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL`, id, userID)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+	defer tx.Rollback(ctx)
+
+	var accountNumber, bankCode string
+	if err := tx.QueryRow(ctx, `
+		UPDATE beneficiaries SET deleted_at = now(), updated_at = now()
+		WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL
+		RETURNING account_number, bank_code`, id, userID).Scan(&accountNumber, &bankCode); err != nil {
+		if isNotFound(err) {
+			return ErrNotFound
+		}
+		return err
 	}
-	return nil
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE split_rules SET status = 'paused', active = false, updated_at = now()
+		WHERE user_id = $1::uuid AND deleted_at IS NULL AND status = 'active'
+		  AND destination IN ('transfer', 'bills')
+		  AND lower(COALESCE(account_number, '')) = lower($2)
+		  AND lower(COALESCE(bank_code, '')) = lower($3)`,
+		userID, accountNumber, bankCode); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }

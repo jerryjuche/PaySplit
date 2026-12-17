@@ -275,6 +275,7 @@ func (a *API) refreshKYC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	beforeStatus := user.KYCStatus
 	idStatus, liveStatus := verificationStageStatus(result)
 	if _, verified, err := a.db.RecordDojahOutcome(r.Context(), session.WidgetRef,
 		idStatus, liveStatus, last4Value(result.Value), result.ReferenceID,
@@ -289,6 +290,9 @@ func (a *API) refreshKYC(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.fail(w, "reload user", err)
 		return
+	}
+	if updated.KYCStatus != beforeStatus {
+		a.notifyKYCResult(r.Context(), updated)
 	}
 	payload, err := a.kycStatusPayload(r.Context(), updated)
 	if err != nil {
@@ -567,6 +571,10 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	last4 := last4Value(outcome.Value)
+	beforeStatus := ""
+	if before, err := a.db.UserByID(r.Context(), session.UserID); err == nil {
+		beforeStatus = before.KYCStatus
+	}
 	session, verified, err := a.db.RecordDojahOutcome(r.Context(), session.WidgetRef,
 		outcome.IDStatus, outcome.LivenessStatus, last4, outcome.ProviderRef, outcome.EventStatus)
 	if err != nil {
@@ -577,6 +585,9 @@ func (a *API) handleDojahWebhook(w http.ResponseWriter, r *http.Request) {
 	if user, err := a.db.UserByID(r.Context(), session.UserID); err == nil {
 		if verified {
 			a.provisionSalaryAccount(r.Context(), user)
+		}
+		if user.KYCStatus != beforeStatus {
+			a.notifyKYCResult(r.Context(), user)
 		}
 		a.publish(r.Context(), user.ID, "user", "kyc.updated", map[string]any{
 			"kyc_status":      user.KYCStatus,

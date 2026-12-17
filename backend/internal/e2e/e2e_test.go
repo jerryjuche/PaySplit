@@ -258,9 +258,11 @@ func TestPaystackSalaryPath(t *testing.T) {
 
 	email := fmt.Sprintf("e2e-user-%d@example.test", suffix)
 	code, resp := c.do(http.MethodPost, "/v1/auth/register", "", "", map[string]string{
-		"email":     email,
-		"password":  "password12345",
-		"full_name": "E2E User",
+		"email":            email,
+		"password":         "password12345",
+		"confirm_password": "password12345",
+		"first_name":       "E2E",
+		"last_name":        "User",
 	})
 	if code != http.StatusCreated {
 		t.Fatalf("register: %d %v", code, resp)

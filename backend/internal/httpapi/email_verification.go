@@ -50,7 +50,7 @@ func (a *API) startEmailVerification(ctx context.Context, user store.User) (bool
 	}
 
 	body := fmt.Sprintf(
-		"<p>Hi %s,</p><p>Your PaySplit verification code is:</p>"+
+		"<p>Hi %s,</p><p>Welcome to PaySplit. Your email verification code is:</p>"+
 			"<p style=\"font-size:28px;font-weight:700;letter-spacing:6px\">%s</p>"+
 			"<p>This code expires in 15 minutes. If you did not create an account, ignore this email.</p>",
 		html.EscapeString(user.FullName), code)
@@ -78,6 +78,38 @@ func (a *API) notifyEmailVerified(ctx context.Context, user store.User) {
 		html.EscapeString(user.FullName))
 	if err := a.db.EnqueueEmail(ctx, user.Email, "Your PaySplit email is verified", body); err != nil {
 		a.log.Error("queue verified email", "user", user.ID, "error", err)
+	}
+}
+
+// notifyKYCResult sends the mandatory verification-result email (FR-24).
+// Callers send it only when the overall KYC status actually changes.
+func (a *API) notifyKYCResult(ctx context.Context, user store.User) {
+	if a.mail == nil || !a.mail.Enabled() {
+		return
+	}
+	subject, body := "Identity verification update", ""
+	switch user.KYCStatus {
+	case store.KYCStatusApproved:
+		subject = "Your PaySplit identity is verified"
+		body = "<p>Your identity verification is approved. Your salary account and financial features are now available.</p>"
+	case store.KYCStatusPendingReview:
+		subject = "Your PaySplit identity check is under review"
+		body = "<p>Your identity verification is pending review. We will email you when a decision is ready.</p>"
+	case store.KYCStatusRejected:
+		subject = "Your PaySplit identity check was not approved"
+		body = "<p>Your identity verification was not approved. Open PaySplit to see the next step.</p>"
+	case store.KYCStatusActionRequired:
+		subject = "Action needed on your PaySplit identity check"
+		body = "<p>More information is needed to finish your identity verification. Open PaySplit to continue.</p>"
+	case store.KYCStatusReverificationRequired:
+		subject = "Please verify your PaySplit identity again"
+		body = "<p>Your identity needs another check. Open PaySplit to start verification again.</p>"
+	default:
+		return
+	}
+	body = "<p>Hi " + html.EscapeString(user.FullName) + ",</p>" + body
+	if err := a.db.EnqueueEmail(ctx, user.Email, subject, body); err != nil {
+		a.log.Error("queue kyc result email", "user", user.ID, "error", err)
 	}
 }
 
@@ -162,6 +194,16 @@ func (a *API) requireEmailVerified(w http.ResponseWriter, r *http.Request) (stor
 		return store.User{}, false
 	}
 	return user, true
+}
+
+// requireVerifiedEmail blocks handlers until the caller verifies their email.
+func (a *API) requireVerifiedEmail(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := a.requireEmailVerified(w, r); !ok {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func notificationView(user store.User) map[string]bool {

@@ -45,6 +45,10 @@ export function LoginPage() {
       const res = await login(email.trim(), password, admin)
       navigate(from || (res.user.role === 'admin' ? '/admin' : '/dashboard'), { replace: true })
     } catch (err) {
+      if (!admin && err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
+        navigate('/verify', { replace: true, state: { email: email.trim().toLowerCase() } })
+        return
+      }
       setError(err instanceof Error ? err.message : 'Could not sign in.')
       setAdminDenied(admin && err instanceof ApiError && err.status === 403)
     } finally {

@@ -96,6 +96,9 @@ func (a *API) Handler() http.Handler {
 
 func (a *API) routes(prefix string) []route {
 	authed := func(h http.HandlerFunc) http.Handler {
+		return a.requireAuth(a.requireDB(a.requireVerifiedEmail(h)))
+	}
+	authOnly := func(h http.HandlerFunc) http.Handler {
 		return a.requireAuth(a.requireDB(h))
 	}
 	r := func(method, path string, h http.Handler) route {
@@ -108,17 +111,17 @@ func (a *API) routes(prefix string) []route {
 		r("POST", "/auth/login", http.HandlerFunc(a.login)),
 		r("POST", "/auth/refresh", http.HandlerFunc(a.refresh)),
 		r("POST", "/auth/logout", http.HandlerFunc(a.logout)),
-		r("DELETE", "/auth/delete", authed(http.HandlerFunc(a.deleteAccount))),
+		r("DELETE", "/auth/delete", authOnly(http.HandlerFunc(a.deleteAccount))),
 		r("POST", "/auth/verify-email", http.HandlerFunc(a.verifyEmail)),
 		r("POST", "/auth/resend-verification", http.HandlerFunc(a.resendVerification)),
 		r("POST", "/auth/forgot-password", http.HandlerFunc(a.forgotPassword)),
 		r("POST", "/auth/reset-password", http.HandlerFunc(a.resetPassword)),
-		r("GET", "/me", a.requireAuth(http.HandlerFunc(a.me))),
+		r("GET", "/me", authOnly(http.HandlerFunc(a.me))),
 		r("PATCH", "/users/profile", authed(a.updateProfile)),
 		r("PATCH", "/users/password", authed(a.changePassword)),
 		r("GET", "/users/notifications", authed(a.getNotifications)),
 		r("PATCH", "/users/notifications", authed(a.updateNotifications)),
-		r("GET", "/events", authed(a.events)),
+		r("GET", "/events", authOnly(a.events)),
 
 		// KYC and salary account
 		r("POST", "/kyc/initiate", authed(a.initiateKYC)),

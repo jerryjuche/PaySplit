@@ -92,6 +92,7 @@ func planItems(balance int64, rules []SplitRule) ([]PreviewItem, int64) {
 			AccountName:      r.AccountName,
 			AccountNumber:    r.AccountNumber,
 			BankCode:         r.BankCode,
+			CreatedAt:        r.CreatedAt,
 		})
 	}
 	plan, err := splitter.Build(balance, coreRules, splitter.Name{Type: splitter.Save, Label: "Savings"})
@@ -291,7 +292,7 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 			}
 			credits[account] += item.AmountKobo
 			if _, err := insertTransaction(ctx, tx, userID, "split", "success", item.AmountKobo, reference,
-				"Split to "+item.Name, item.WalletID, "", runID); err != nil {
+				"", "Split to "+item.Name, item.WalletID, "", runID); err != nil {
 				return RunNowResult{}, err
 			}
 			continue
@@ -317,7 +318,7 @@ func (s *Store) RunNow(ctx context.Context, userID, key string) (RunNowResult, e
 		}
 
 		txnID, err := insertTransaction(ctx, tx, userID, item.Destination, "pending", item.AmountKobo,
-			reference, "Payout to "+item.Name, "", beneficiaryID, runID)
+			reference, "", "Payout to "+item.Name, "", beneficiaryID, runID)
 		if err != nil {
 			return RunNowResult{}, err
 		}
@@ -386,12 +387,12 @@ func findBeneficiaryTx(ctx context.Context, tx pgx.Tx, userID, accountNumber, ba
 		userID, accountNumber, bankCode))
 }
 
-func insertTransaction(ctx context.Context, tx pgx.Tx, userID, typ, status string, amount int64, reference, memo, walletID, beneficiaryID, runID string) (string, error) {
+func insertTransaction(ctx context.Context, tx pgx.Tx, userID, typ, status string, amount int64, reference, providerRef, memo, walletID, beneficiaryID, runID string) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `
-		INSERT INTO transactions (user_id, type, status, amount_kobo, reference, memo, wallet_id, beneficiary_id, split_run_id)
-		VALUES ($1::uuid, $2, $3, $4, $5, $6, NULLIF($7, '')::uuid, NULLIF($8, '')::uuid, NULLIF($9, '')::uuid)
-		RETURNING id::text`, userID, typ, status, amount, reference, memo, walletID, beneficiaryID, runID).Scan(&id)
+		INSERT INTO transactions (user_id, type, status, amount_kobo, reference, provider_ref, memo, wallet_id, beneficiary_id, split_run_id)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, NULLIF($8, '')::uuid, NULLIF($9, '')::uuid, NULLIF($10, '')::uuid)
+		RETURNING id::text`, userID, typ, status, amount, reference, providerRef, memo, walletID, beneficiaryID, runID).Scan(&id)
 	return id, err
 }
 
@@ -401,6 +402,8 @@ type SplitRunSummary struct {
 	TotalKobo     int64     `json:"total_kobo"`
 	AllocatedKobo int64     `json:"allocated_kobo"`
 	RemainderKobo int64     `json:"remainder_kobo"`
+	WalletKobo    int64     `json:"wallet_kobo"`
+	TransfersKobo int64     `json:"transfers_kobo"`
 	Status        string    `json:"status"`
 	CreatedAt     time.Time `json:"created_at"`
 }
@@ -408,8 +411,17 @@ type SplitRunSummary struct {
 // ListSplitRuns returns recent runs of a user.
 func (s *Store) ListSplitRuns(ctx context.Context, userID string, limit int) ([]SplitRunSummary, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
-		FROM split_runs WHERE user_id = $1::uuid ORDER BY created_at DESC LIMIT $2`, userID, limit)
+		SELECT r.id::text, r.total_kobo, r.allocated_kobo, r.remainder_kobo,
+			COALESCE(a.wallet_kobo, 0), COALESCE(a.transfers_kobo, 0),
+			r.status, r.created_at
+		FROM split_runs r
+		LEFT JOIN LATERAL (
+			SELECT
+				COALESCE(SUM(amount_kobo) FILTER (WHERE destination = 'save' AND status = 'success' AND kind = 'rule'), 0) AS wallet_kobo,
+				COALESCE(SUM(amount_kobo) FILTER (WHERE destination IN ('transfer', 'bills') AND status = 'success'), 0) AS transfers_kobo
+			FROM split_allocations WHERE split_run_id = r.id
+		) a ON true
+		WHERE r.user_id = $1::uuid ORDER BY r.created_at DESC LIMIT $2`, userID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +430,8 @@ func (s *Store) ListSplitRuns(ctx context.Context, userID string, limit int) ([]
 	out := []SplitRunSummary{}
 	for rows.Next() {
 		var r SplitRunSummary
-		if err := rows.Scan(&r.ID, &r.TotalKobo, &r.AllocatedKobo, &r.RemainderKobo, &r.Status, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.TotalKobo, &r.AllocatedKobo, &r.RemainderKobo,
+			&r.WalletKobo, &r.TransfersKobo, &r.Status, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

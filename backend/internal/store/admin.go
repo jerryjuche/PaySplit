@@ -483,6 +483,9 @@ func (s *Store) ListUsers(ctx context.Context, query, kycStatus string, limit, o
 		} else if item.VirtualAccountStatus != "active" {
 			item.PayinEligible = false
 			item.IneligibleReason = "va_not_active"
+		} else if !u.EmailVerified {
+			item.PayinEligible = false
+			item.IneligibleReason = "email_not_verified"
 		} else {
 			item.PayinEligible = true
 			item.IneligibleReason = ""
@@ -553,78 +556,131 @@ func (s *Store) AdminUserDetail(ctx context.Context, userID string) (AdminUserDe
 	return d, nil
 }
 
-// ListAdminTransactions returns transactions across users.
-func (s *Store) ListAdminTransactions(ctx context.Context, userID string, f TransactionFilter) ([]Transaction, error) {
-	if userID != "" {
-		f2 := f
-		_ = f2
-	}
-	// Reuse ListTransactions by temporarily? It filters by userID. If empty, query all.
-	if userID == "" {
-		args := []any{}
-		where := []string{}
-		n := 0
-		next := func() int { n++; return n }
-		if f.Type != "" {
-			n1 := next()
-			args = append(args, f.Type)
-			where = append(where, fmt.Sprintf("type = $%d", n1))
-		}
-		if f.Status != "" {
-			n1 := next()
-			args = append(args, f.Status)
-			where = append(where, fmt.Sprintf("status = $%d", n1))
-		}
-		if !f.From.IsZero() {
-			n1 := next()
-			args = append(args, f.From)
-			where = append(where, fmt.Sprintf("created_at >= $%d", n1))
-		}
-		if !f.To.IsZero() {
-			n1 := next()
-			args = append(args, f.To.Add(24*time.Hour))
-			where = append(where, fmt.Sprintf("created_at < $%d", n1))
-		}
-		sql := `SELECT ` + transactionColumns + ` FROM transactions`
-		if len(where) > 0 {
-			sql += " WHERE " + strings.Join(where, " AND ")
-		}
-		sql += " ORDER BY created_at DESC"
-		args = append(args, f.Limit, f.Offset)
-		n1 := next()
-		n2 := next()
-		sql += fmt.Sprintf(" LIMIT $%d OFFSET $%d", n1, n2)
-		rows, err := s.pool.Query(ctx, sql, args...)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		out := []Transaction{}
-		for rows.Next() {
-			t, err := scanTransaction(rows)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, t)
-		}
-		return out, rows.Err()
-	}
-	return s.ListTransactions(ctx, userID, f)
+// AdminTransaction is one platform transaction joined with its customer so
+// the admin history can show and search by customer (FR-31).
+type AdminTransaction struct {
+	Transaction
+	UserEmail string `json:"user_email"`
+	UserName  string `json:"user_name"`
 }
 
-// ListAllSplitRuns returns recent runs across users.
-func (s *Store) ListAllSplitRuns(ctx context.Context, limit, offset int) ([]SplitRunSummary, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
-		FROM split_runs ORDER BY created_at DESC LIMIT $1 OFFSET $2`, limit, offset)
+const adminTransactionColumns = `t.id::text, t.type, t.status, t.amount_kobo, t.fee_kobo,
+	t.reference, t.provider_ref, t.failure_reason, t.memo, COALESCE(t.wallet_id::text, ''),
+	COALESCE(t.beneficiary_id::text, ''), COALESCE(t.split_run_id::text, ''), t.created_at,
+	u.email::text, u.full_name`
+
+func scanAdminTransaction(row rowScanner) (AdminTransaction, error) {
+	var t AdminTransaction
+	err := row.Scan(&t.ID, &t.Type, &t.Status, &t.AmountKobo, &t.FeeKobo,
+		&t.Reference, &t.ProviderRef, &t.FailureReason, &t.Memo, &t.WalletID, &t.BeneficiaryID,
+		&t.SplitRunID, &t.CreatedAt, &t.UserEmail, &t.UserName)
+	if isNotFound(err) {
+		return AdminTransaction{}, ErrNotFound
+	}
+	return t, err
+}
+
+// ListAdminTransactions returns transactions across users with customer
+// details, text search, date, status and type filters.
+func (s *Store) ListAdminTransactions(ctx context.Context, userID string, f TransactionFilter) ([]AdminTransaction, error) {
+	args := []any{}
+	where := []string{}
+	clause := func(format string, value any) {
+		args = append(args, value)
+		where = append(where, fmt.Sprintf(format, len(args)))
+	}
+	if strings.TrimSpace(userID) != "" {
+		clause("t.user_id = $%d::uuid", strings.TrimSpace(userID))
+	}
+	if f.Type != "" {
+		clause("t.type = $%d", f.Type)
+	}
+	if f.Status != "" {
+		clause("t.status = $%d", f.Status)
+	}
+	if !f.From.IsZero() {
+		clause("t.created_at >= $%d", f.From)
+	}
+	if !f.To.IsZero() {
+		clause("t.created_at < $%d", f.To.Add(24*time.Hour))
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		args = append(args, "%"+q+"%")
+		n := len(args)
+		where = append(where, fmt.Sprintf(
+			"(t.reference ILIKE $%d OR t.memo ILIKE $%d OR t.provider_ref ILIKE $%d OR u.email::text ILIKE $%d OR u.full_name ILIKE $%d)",
+			n, n, n, n, n))
+	}
+
+	sql := `SELECT ` + adminTransactionColumns + `
+		FROM transactions t JOIN users u ON u.id = t.user_id`
+	if len(where) > 0 {
+		sql += " WHERE " + strings.Join(where, " AND ")
+	}
+	sql += " ORDER BY t.created_at DESC"
+	args = append(args, f.Limit, f.Offset)
+	sql += fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []SplitRunSummary{}
+	out := []AdminTransaction{}
 	for rows.Next() {
-		var r SplitRunSummary
-		if err := rows.Scan(&r.ID, &r.TotalKobo, &r.AllocatedKobo, &r.RemainderKobo, &r.Status, &r.CreatedAt); err != nil {
+		t, err := scanAdminTransaction(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// AdminRunSummary is one run in the platform-wide admin run history. It
+// records the customer, pay-in actor, provider reference and result (FR-32).
+type AdminRunSummary struct {
+	ID            string    `json:"id"`
+	UserID        string    `json:"user_id"`
+	UserEmail     string    `json:"user_email"`
+	UserName      string    `json:"user_name"`
+	Source        string    `json:"source"`
+	ProviderRef   string    `json:"provider_ref"`
+	AdminID       string    `json:"admin_id,omitempty"`
+	AdminEmail    string    `json:"admin_email,omitempty"`
+	TotalKobo     int64     `json:"total_kobo"`
+	AllocatedKobo int64     `json:"allocated_kobo"`
+	RemainderKobo int64     `json:"remainder_kobo"`
+	Status        string    `json:"status"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// ListAllSplitRuns returns recent runs across users.
+func (s *Store) ListAllSplitRuns(ctx context.Context, limit, offset int) ([]AdminRunSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT r.id::text, r.user_id::text, u.email::text, u.full_name,
+			CASE WHEN r.salary_payment_id IS NULL THEN 'manual' ELSE 'salary' END,
+			COALESCE(sp.provider_ref, ''), COALESCE(au.id::text, ''), COALESCE(au.email::text, ''),
+			r.total_kobo, r.allocated_kobo, r.remainder_kobo, r.status, r.created_at
+		FROM split_runs r
+		JOIN users u ON u.id = r.user_id
+		LEFT JOIN salary_payments sp ON sp.id = r.salary_payment_id
+		LEFT JOIN LATERAL (
+			SELECT created_by FROM payin_intents
+			WHERE reference = sp.provider_ref ORDER BY created_at DESC LIMIT 1
+		) pi ON true
+		LEFT JOIN users au ON au.id = pi.created_by
+		ORDER BY r.created_at DESC LIMIT $1 OFFSET $2`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AdminRunSummary{}
+	for rows.Next() {
+		var r AdminRunSummary
+		if err := rows.Scan(&r.ID, &r.UserID, &r.UserEmail, &r.UserName, &r.Source,
+			&r.ProviderRef, &r.AdminID, &r.AdminEmail, &r.TotalKobo, &r.AllocatedKobo,
+			&r.RemainderKobo, &r.Status, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -636,9 +692,30 @@ func (s *Store) ListAllSplitRuns(ctx context.Context, limit, offset int) ([]Spli
 func (s *Store) GetSplitRunAdmin(ctx context.Context, runID string) (SplitRun, error) {
 	var run SplitRun
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, COALESCE(salary_payment_id::text, ''), user_id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
-		FROM split_runs WHERE id = $1::uuid`, runID).
-		Scan(&run.ID, &run.SalaryPayment, &run.UserID, &run.TotalKobo, &run.AllocatedKobo, &run.RemainderKobo, &run.Status, &run.CreatedAt)
+		SELECT r.id::text, COALESCE(r.salary_payment_id::text, ''), r.user_id::text,
+			r.total_kobo, r.allocated_kobo, r.remainder_kobo,
+			COALESCE(a.wallet_kobo, 0), COALESCE(a.transfers_kobo, 0),
+			r.status, CASE WHEN r.salary_payment_id IS NULL THEN 'manual' ELSE 'salary' END,
+			COALESCE(sp.provider_ref, ''), COALESCE(au.id::text, ''), COALESCE(au.email::text, ''),
+			u.email::text, u.full_name, r.created_at
+		FROM split_runs r
+		JOIN users u ON u.id = r.user_id
+		LEFT JOIN salary_payments sp ON sp.id = r.salary_payment_id
+		LEFT JOIN LATERAL (
+			SELECT created_by FROM payin_intents
+			WHERE reference = sp.provider_ref ORDER BY created_at DESC LIMIT 1
+		) pi ON true
+		LEFT JOIN users au ON au.id = pi.created_by
+		LEFT JOIN LATERAL (
+			SELECT
+				COALESCE(SUM(amount_kobo) FILTER (WHERE destination = 'save' AND status = 'success' AND kind = 'rule'), 0) AS wallet_kobo,
+				COALESCE(SUM(amount_kobo) FILTER (WHERE destination IN ('transfer', 'bills') AND status = 'success'), 0) AS transfers_kobo
+			FROM split_allocations WHERE split_run_id = r.id
+		) a ON true
+		WHERE r.id = $1::uuid`, runID).
+		Scan(&run.ID, &run.SalaryPayment, &run.UserID, &run.TotalKobo, &run.AllocatedKobo,
+			&run.RemainderKobo, &run.WalletKobo, &run.TransfersKobo, &run.Status, &run.Source,
+			&run.ProviderRef, &run.AdminID, &run.AdminEmail, &run.UserEmail, &run.UserName, &run.CreatedAt)
 	if isNotFound(err) {
 		return SplitRun{}, ErrNotFound
 	}
@@ -648,7 +725,7 @@ func (s *Store) GetSplitRunAdmin(ctx context.Context, runID string) (SplitRun, e
 	rows, err := s.pool.Query(ctx, `
 		SELECT id::text, COALESCE(split_rule_id::text, ''), destination, name, amount_kobo,
 		       requested_kobo, available_kobo, status, skip_reason, kind, priority,
-		       COALESCE(account_number, ''), COALESCE(bank_code, '')
+		       COALESCE(account_number, ''), COALESCE(bank_code, ''), COALESCE(wallet_id::text, '')
 		FROM split_allocations WHERE split_run_id = $1::uuid ORDER BY priority, created_at`, runID)
 	if err != nil {
 		return SplitRun{}, err
@@ -658,12 +735,12 @@ func (s *Store) GetSplitRunAdmin(ctx context.Context, runID string) (SplitRun, e
 		var a Allocation
 		if err := rows.Scan(&a.ID, &a.SplitRuleID, &a.Destination, &a.Name, &a.AmountKobo,
 			&a.RequestedKobo, &a.AvailableKobo, &a.Status, &a.SkipReason, &a.Kind,
-			&a.Priority, &a.AccountNumber, &a.BankCode); err != nil {
+			&a.Priority, &a.AccountNumber, &a.BankCode, &a.WalletID); err != nil {
 			return SplitRun{}, err
 		}
 		run.Allocations = append(run.Allocations, a)
 	}
-	return run, nil
+	return run, rows.Err()
 }
 
 // ListDeadTransfers returns failed transfers that exhausted retries.
@@ -767,10 +844,11 @@ func (s *Store) UpdateUserProfile(ctx context.Context, userID, fullName, phone s
 }
 
 // GetTransactionAdmin returns a transaction without an owner check.
-func (s *Store) GetTransactionAdmin(ctx context.Context, id string) (Transaction, error) {
+func (s *Store) GetTransactionAdmin(ctx context.Context, id string) (AdminTransaction, error) {
 	if !validUUID(id) {
-		return Transaction{}, ErrNotFound
+		return AdminTransaction{}, ErrNotFound
 	}
-	return scanTransaction(s.pool.QueryRow(ctx, `SELECT `+transactionColumns+`
-		FROM transactions WHERE id = $1::uuid`, id))
+	return scanAdminTransaction(s.pool.QueryRow(ctx, `SELECT `+adminTransactionColumns+`
+		FROM transactions t JOIN users u ON u.id = t.user_id
+		WHERE t.id = $1::uuid`, id))
 }

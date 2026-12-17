@@ -3,6 +3,7 @@ package splitter
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func rule(id string, priority int, bps int64, dest Destination) Rule {
@@ -43,6 +44,23 @@ func TestTieBreakByID(t *testing.T) {
 
 	if plan.Allocations[0].RuleID != "a" {
 		t.Fatalf("tie-break: got %s first", plan.Allocations[0].RuleID)
+	}
+}
+
+func TestTieBreakByCreatedAt(t *testing.T) {
+	now := time.Now()
+	older := rule("z", 1, 1000, Save)
+	older.CreatedAt = now.Add(-time.Hour)
+	newer := rule("a", 1, 1000, Save)
+	newer.CreatedAt = now
+
+	plan, err := Build(100_000, []Rule{newer, older}, savings)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if plan.Allocations[0].RuleID != "z" {
+		t.Fatalf("tie-break: got %s first, want the earlier-created rule", plan.Allocations[0].RuleID)
 	}
 }
 

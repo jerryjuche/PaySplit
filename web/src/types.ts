@@ -56,6 +56,8 @@ export type Wallet = {
   target_amount_kobo: number
   description: string
   balance_kobo: number
+  total_allocated_kobo?: number
+  total_moved_back_kobo?: number
   linked_split_rule_id?: string
   linked_split_rule_name?: string
   created_at: string
@@ -102,9 +104,33 @@ export type SplitRun = {
   total_kobo: number
   allocated_kobo: number
   remainder_kobo: number
+  wallet_kobo?: number
+  transfers_kobo?: number
+  source?: string
+  provider_ref?: string
+  admin_id?: string
+  admin_email?: string
+  user_email?: string
+  user_name?: string
   status: string
   created_at: string
   allocations: Allocation[]
+}
+
+export type AdminRunSummary = {
+  id: string
+  user_id: string
+  user_email: string
+  user_name: string
+  source: string
+  provider_ref: string
+  admin_id?: string
+  admin_email?: string
+  total_kobo: number
+  allocated_kobo: number
+  remainder_kobo: number
+  status: string
+  created_at: string
 }
 
 export type SplitRunSummary = Omit<SplitRun, 'allocations' | 'user_id' | 'salary_payment_id'> & {
@@ -150,13 +176,21 @@ export type Transaction = {
   id: string
   type: string
   status: string
-  amount_kobo: number
-  reference: string
-  memo: string
+  	amount_kobo: number
+	fee_kobo?: number
+	reference: string
+	provider_ref?: string
+	failure_reason?: string
+	memo: string
   wallet_id?: string
   beneficiary_id?: string
   split_run_id?: string
   created_at: string
+}
+
+export type AdminTransaction = Transaction & {
+  user_email: string
+  user_name: string
 }
 
 export type CashflowMonth = {
@@ -215,6 +249,7 @@ export type Beneficiary = {
   created_at: string
   has_active_rule?: boolean
   next_split_date?: string
+  linked_rule?: SplitRule
 }
 
 export type KYCStatus = {

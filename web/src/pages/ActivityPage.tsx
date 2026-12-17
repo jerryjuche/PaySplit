@@ -29,6 +29,7 @@ export function ActivityPage() {
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [downloading, setDownloading] = useState<DownloadKey>(null)
   const [error, setError] = useState('')
@@ -121,8 +122,15 @@ export function ActivityPage() {
     }
   }
 
+  const needle = search.trim().toLowerCase()
   const filteredTx = transactions.filter(
-    (tx) => (!type || tx.type === type) && (!status || tx.status === status),
+    (tx) =>
+      (!type || tx.type === type) &&
+      (!status || tx.status === status) &&
+      (!needle ||
+        tx.memo.toLowerCase().includes(needle) ||
+        tx.reference.toLowerCase().includes(needle) ||
+        (tx.provider_ref ?? '').toLowerCase().includes(needle)),
   )
   const txTypes = [...new Set(transactions.map((tx) => tx.type))].sort()
 
@@ -216,8 +224,21 @@ export function ActivityPage() {
             <span>Reference</span>
             <span className="mono break">{selectedTx.reference || '—'}</span>
           </div>
+          {selectedTx.provider_ref ? (
+            <div>
+              <span>Provider reference</span>
+              <span className="mono break">{selectedTx.provider_ref}</span>
+            </div>
+          ) : null}
+          <div>
+            <span>Fee</span>
+            <span>{koboToNaira(selectedTx.fee_kobo ?? 0)}</span>
+          </div>
         </div>
         <p className="m-soft-note mn-tx-memo">{selectedTx.memo || 'No memo provided.'}</p>
+        {selectedTx.failure_reason ? (
+          <p className="m-soft-note mn-tx-memo">Reason: {selectedTx.failure_reason}</p>
+        ) : null}
         <div className="m-sheet-actions">
           <button
             type="button"
@@ -283,6 +304,15 @@ export function ActivityPage() {
       {tab === 'transactions' ? (
         <>
           <div className="mn-filter-row">
+            <label className="pf-field">
+              <span>Search</span>
+              <input
+                type="search"
+                value={search}
+                placeholder="Reference or description"
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
             <label className="pf-field">
               <span>Type</span>
               <select value={type} onChange={(e) => setType(e.target.value)}>

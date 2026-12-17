@@ -12,10 +12,11 @@ import (
 
 // EmailWorker drains email_outbox.
 type EmailWorker struct {
-	db       *store.Store
-	mail     mailer.Sender
-	log      *slog.Logger
-	interval time.Duration
+	db          *store.Store
+	mail        mailer.Sender
+	log         *slog.Logger
+	interval    time.Duration
+	lastSummary time.Time
 }
 
 // NewEmail builds the email delivery worker.
@@ -45,6 +46,15 @@ func (w *EmailWorker) Run(ctx context.Context) {
 func (w *EmailWorker) drain(ctx context.Context) {
 	if w.mail == nil || !w.mail.Enabled() {
 		return
+	}
+	// Queue the previous month's split summary once every six hours.
+	if w.lastSummary.IsZero() || time.Since(w.lastSummary) >= 6*time.Hour {
+		w.lastSummary = time.Now()
+		if n, err := w.db.SendMonthlySplitSummaries(ctx, time.Now()); err != nil {
+			w.log.Error("queue monthly split summaries", "error", err)
+		} else if n > 0 {
+			w.log.Info("queued monthly split summaries", "count", n)
+		}
 	}
 	emails, err := w.db.ClaimEmails(ctx, 10)
 	if err != nil {

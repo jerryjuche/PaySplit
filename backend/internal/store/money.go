@@ -111,7 +111,15 @@ type SplitRun struct {
 	TotalKobo     int64        `json:"total_kobo"`
 	AllocatedKobo int64        `json:"allocated_kobo"`
 	RemainderKobo int64        `json:"remainder_kobo"`
+	WalletKobo    int64        `json:"wallet_kobo"`
+	TransfersKobo int64        `json:"transfers_kobo"`
 	Status        string       `json:"status"`
+	Source        string       `json:"source,omitempty"`
+	ProviderRef   string       `json:"provider_ref,omitempty"`
+	AdminID       string       `json:"admin_id,omitempty"`
+	AdminEmail    string       `json:"admin_email,omitempty"`
+	UserEmail     string       `json:"user_email,omitempty"`
+	UserName      string       `json:"user_name,omitempty"`
 	CreatedAt     time.Time    `json:"created_at"`
 	Allocations   []Allocation `json:"allocations"`
 }
@@ -138,9 +146,21 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		return SplitRun{}, err
 	}
 
-	rules, err := activeRulesTx(ctx, tx, in.UserID)
-	if err != nil {
+	// FR-06 / 9.5: saved configurations must not execute while required
+	// verification is missing. The salary is still recorded and stays in the
+	// salary account until the customer is eligible.
+	var emailVerified, kycApproved bool
+	if err := tx.QueryRow(ctx, `
+		SELECT email_verified_at IS NOT NULL, kyc_status = 'approved'
+		FROM users WHERE id = $1::uuid`, in.UserID).Scan(&emailVerified, &kycApproved); err != nil {
 		return SplitRun{}, err
+	}
+	var rules []SplitRule
+	if emailVerified && kycApproved {
+		rules, err = activeRulesTx(ctx, tx, in.UserID)
+		if err != nil {
+			return SplitRun{}, err
+		}
 	}
 
 	// planItems keeps each rule's wallet id, so save rules credit the right wallet.
@@ -186,7 +206,7 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 		memo = "Salary from " + sender
 	}
 	if _, err := insertTransaction(ctx, tx, in.UserID, "salary", "success", in.AmountKobo,
-		in.ProviderRef, memo, "", "", run.ID); err != nil {
+		in.ProviderRef, in.ProviderRef, memo, "", "", run.ID); err != nil {
 		return SplitRun{}, err
 	}
 
@@ -259,7 +279,7 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 			}
 			credits[account] += a.AmountKobo
 			if _, err := insertTransaction(ctx, tx, in.UserID, "split", "success", a.AmountKobo,
-				transferReference(allocID), "Split to "+a.Name, a.WalletID, "", run.ID); err != nil {
+				transferReference(allocID), "", "Split to "+a.Name, a.WalletID, "", run.ID); err != nil {
 				return SplitRun{}, err
 			}
 			continue
@@ -282,7 +302,7 @@ func (s *Store) ProcessSalary(ctx context.Context, in SalaryInput) (SplitRun, er
 			return SplitRun{}, err
 		}
 		if _, err := insertTransaction(ctx, tx, in.UserID, a.Destination, "pending", a.AmountKobo,
-			transferReference(allocID), "Payout to "+a.Name, "", beneficiaryID, run.ID); err != nil {
+			transferReference(allocID), "", "Payout to "+a.Name, "", beneficiaryID, run.ID); err != nil {
 			return SplitRun{}, err
 		}
 	}
@@ -393,10 +413,23 @@ func (s *Store) ListSalaryPayments(ctx context.Context, userID string, limit int
 func (s *Store) SplitRunByID(ctx context.Context, userID, runID string) (SplitRun, error) {
 	var run SplitRun
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, COALESCE(salary_payment_id::text, ''), user_id::text, total_kobo, allocated_kobo, remainder_kobo, status, created_at
-		FROM split_runs WHERE id = $1::uuid AND user_id = $2::uuid`, runID, userID).
+		SELECT r.id::text, COALESCE(r.salary_payment_id::text, ''), r.user_id::text,
+			r.total_kobo, r.allocated_kobo, r.remainder_kobo,
+			COALESCE(a.wallet_kobo, 0), COALESCE(a.transfers_kobo, 0),
+			r.status, CASE WHEN r.salary_payment_id IS NULL THEN 'manual' ELSE 'salary' END,
+			COALESCE(sp.provider_ref, ''), r.created_at
+		FROM split_runs r
+		LEFT JOIN salary_payments sp ON sp.id = r.salary_payment_id
+		LEFT JOIN LATERAL (
+			SELECT
+				COALESCE(SUM(amount_kobo) FILTER (WHERE destination = 'save' AND status = 'success' AND kind = 'rule'), 0) AS wallet_kobo,
+				COALESCE(SUM(amount_kobo) FILTER (WHERE destination IN ('transfer', 'bills') AND status = 'success'), 0) AS transfers_kobo
+			FROM split_allocations WHERE split_run_id = r.id
+		) a ON true
+		WHERE r.id = $1::uuid AND r.user_id = $2::uuid`, runID, userID).
 		Scan(&run.ID, &run.SalaryPayment, &run.UserID, &run.TotalKobo, &run.AllocatedKobo,
-			&run.RemainderKobo, &run.Status, &run.CreatedAt)
+			&run.RemainderKobo, &run.WalletKobo, &run.TransfersKobo, &run.Status, &run.Source,
+			&run.ProviderRef, &run.CreatedAt)
 	if isNotFound(err) {
 		return SplitRun{}, ErrNotFound
 	}
@@ -433,6 +466,7 @@ type Transfer struct {
 	ID            string `json:"id"`
 	UserID        string `json:"user_id"`
 	Reference     string `json:"reference"`
+	ProviderRef   string `json:"provider_ref,omitempty"`
 	AmountKobo    int64  `json:"amount_kobo"`
 	AccountNumber string `json:"account_number"`
 	BankCode      string `json:"bank_code"`
@@ -445,9 +479,9 @@ type Transfer struct {
 	AllocationID  string `json:"allocation_id"`
 }
 
-const transferColumns = `id::text, user_id::text, idempotency_ref, amount_kobo, account_number, bank_code,
-	COALESCE(account_name, ''), COALESCE(recipient_code, ''), COALESCE(source_account, ''), status, attempts,
-	split_run_id::text, allocation_id::text`
+const transferColumns = `id::text, user_id::text, idempotency_ref, COALESCE(provider_ref, ''), amount_kobo,
+	account_number, bank_code, COALESCE(account_name, ''), COALESCE(recipient_code, ''),
+	COALESCE(source_account, ''), status, attempts, split_run_id::text, allocation_id::text`
 
 func transferReference(allocationID string) string {
 	return "ps_tr_" + strings.ReplaceAll(allocationID, "-", "")
@@ -455,7 +489,7 @@ func transferReference(allocationID string) string {
 
 func scanTransfer(row rowScanner) (Transfer, error) {
 	var t Transfer
-	err := row.Scan(&t.ID, &t.UserID, &t.Reference, &t.AmountKobo, &t.AccountNumber,
+	err := row.Scan(&t.ID, &t.UserID, &t.Reference, &t.ProviderRef, &t.AmountKobo, &t.AccountNumber,
 		&t.BankCode, &t.AccountName, &t.RecipientCode, &t.SourceAccount, &t.Status, &t.Attempts,
 		&t.SplitRunID, &t.AllocationID)
 	if isNotFound(err) {
@@ -591,8 +625,9 @@ func (s *Store) CompleteTransfer(ctx context.Context, id, providerRef string) er
 
 	// Keep the transaction, allocation and run in step with the transfer.
 	if _, err := tx.Exec(ctx, `
-		UPDATE transactions SET status = 'success'
-		WHERE user_id = $1::uuid AND reference = $2`, transfer.UserID, transfer.Reference); err != nil {
+		UPDATE transactions
+		SET status = 'success', provider_ref = COALESCE(NULLIF($3, ''), provider_ref)
+		WHERE user_id = $1::uuid AND reference = $2`, transfer.UserID, transfer.Reference, transfer.ProviderRef); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -702,8 +737,8 @@ func (s *Store) FailTransfer(ctx context.Context, id, reason string, retryIn tim
 
 	// Keep the transaction, allocation and run in step with the refund.
 	if _, err := tx.Exec(ctx, `
-		UPDATE transactions SET status = 'failed'
-		WHERE user_id = $1::uuid AND reference = $2`, transfer.UserID, transfer.Reference); err != nil {
+		UPDATE transactions SET status = 'failed', failure_reason = $3
+		WHERE user_id = $1::uuid AND reference = $2`, transfer.UserID, transfer.Reference, reason); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -778,11 +813,113 @@ func recomputeRunStatusTx(ctx context.Context, tx pgx.Tx, runID string) error {
 	return err
 }
 
+// ReverseTransfer records a provider reversal of an already paid transfer.
+// It creates matching ledger entries instead of overwriting history (FR-27).
+func (s *Store) ReverseTransfer(ctx context.Context, id, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "Reversed by provider"
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var current string
+	if err := tx.QueryRow(ctx, `SELECT status FROM transfers WHERE id = $1::uuid FOR UPDATE`, id).Scan(&current); err != nil {
+		if isNotFound(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if current == "reversed" {
+		return nil
+	}
+	// Only a paid transfer can be reversed here. Unpaid ones use FailTransfer.
+	if current != "succeeded" {
+		return ErrNotFound
+	}
+
+	transfer, err := scanTransfer(tx.QueryRow(ctx, `
+		UPDATE transfers SET status = 'reversed', failure_reason = $2, updated_at = now()
+		WHERE id = $1::uuid AND status = 'succeeded'
+		RETURNING `+transferColumns, id, reason))
+	if isNotFound(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	refundAccount := transfer.SourceAccount
+	if refundAccount == "" {
+		refundAccount = WalletAccount(transfer.UserID)
+	}
+	if err := applyLedgerTx(ctx, tx, ledgerTxn{
+		Ref:  "reversal:" + transfer.ID,
+		Memo: "Transfer reversed: " + reason,
+		Entries: []ledgerEntry{
+			{AccountCode: AccountPaidOut, AmountKobo: -transfer.AmountKobo},
+			{AccountCode: refundAccount, AmountKobo: transfer.AmountKobo},
+		},
+	}); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE transactions SET status = 'failed', failure_reason = $3
+		WHERE user_id = $1::uuid AND reference = $2`, transfer.UserID, transfer.Reference, reason); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE split_allocations SET status = 'failed', skip_reason = $2
+		WHERE id = $1::uuid`, transfer.AllocationID, reason); err != nil {
+		return err
+	}
+	if err := recomputeRunStatusTx(ctx, tx, transfer.SplitRunID); err != nil {
+		return err
+	}
+	if err := insertEventTx(ctx, tx, transfer.UserID, "user", "money.updated", map[string]any{
+		"reason":      "transfer_reversed",
+		"run_id":      transfer.SplitRunID,
+		"status":      "reversed",
+		"reference":   transfer.Reference,
+		"amount_kobo": transfer.AmountKobo,
+		"message":     reason,
+	}); err != nil {
+		return err
+	}
+	if err := insertEventTx(ctx, tx, transfer.UserID, "admin", "admin.updated", map[string]any{
+		"reason": "transfer_reversed", "user_id": transfer.UserID, "run_id": transfer.SplitRunID,
+	}); err != nil {
+		return err
+	}
+
+	money := func(kobo int64) string { return fmt.Sprintf("NGN %d.%02d", kobo/100, kobo%100) }
+	account := transfer.AccountNumber
+	if len(account) > 4 {
+		account = strings.Repeat("*", len(account)-4) + account[len(account)-4:]
+	}
+	recipient := transfer.AccountName
+	if strings.TrimSpace(recipient) == "" {
+		recipient = "beneficiary"
+	}
+	alertBody := fmt.Sprintf(
+		"<p>A transfer of %s to %s (%s) was reversed by the provider.</p><p>Reason: %s</p><p>The amount was returned to your salary account.</p>",
+		money(transfer.AmountKobo), html.EscapeString(recipient), html.EscapeString(account), html.EscapeString(reason))
+	if err := s.queueEmailTx(ctx, tx, transfer.UserID, "notify_transfers", "Transfer reversed", alertBody); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
+}
+
 // SettleTransferByRef handles a provider webhook for a transfer.
 func (s *Store) SettleTransferByRef(ctx context.Context, reference, status, reason string) error {
-	var id string
+	var id, current string
 	err := s.pool.QueryRow(ctx, `
-		SELECT id::text FROM transfers WHERE idempotency_ref = $1`, reference).Scan(&id)
+		SELECT id::text, status FROM transfers WHERE idempotency_ref = $1`, reference).Scan(&id, &current)
 	if isNotFound(err) {
 		return ErrNotFound
 	}
@@ -793,7 +930,12 @@ func (s *Store) SettleTransferByRef(ctx context.Context, reference, status, reas
 	switch status {
 	case "succeeded":
 		return s.CompleteTransfer(ctx, id, "")
-	case "failed", "reversed":
+	case "reversed":
+		if current == "succeeded" {
+			return s.ReverseTransfer(ctx, id, reason)
+		}
+		return s.FailTransfer(ctx, id, reason, 0)
+	case "failed":
 		return s.FailTransfer(ctx, id, reason, 0)
 	default:
 		return nil

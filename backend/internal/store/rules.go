@@ -115,20 +115,41 @@ func (s *Store) GetRule(ctx context.Context, userID, ruleID string) (SplitRule, 
 // RuleDestinationExists reports whether another live rule already targets the same place.
 // A linked wallet or the same payout account counts as the same destination.
 func (s *Store) RuleDestinationExists(ctx context.Context, userID string, r SplitRule) (bool, error) {
+	return s.RuleDestinationExistsExcept(ctx, userID, r, "")
+}
+
+// RuleDestinationExistsExcept is RuleDestinationExists while ignoring one rule,
+// so an update does not conflict with itself.
+func (s *Store) RuleDestinationExistsExcept(ctx context.Context, userID string, r SplitRule, excludeID string) (bool, error) {
 	var exists bool
 	err := s.pool.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM split_rules
 			WHERE user_id = $1::uuid AND deleted_at IS NULL
+			  AND ($6::text = '' OR id <> NULLIF($6, '')::uuid)
 			  AND (
-				($2::text <> '' AND wallet_id = $2::uuid)
+				($2::text <> '' AND wallet_id = NULLIF($2, '')::uuid)
 				OR (
 					destination = $3
 					AND lower(COALESCE(account_number, '')) = lower($4)
 					AND lower(COALESCE(bank_code, '')) = lower($5)
 				)
 			  )
-		)`, userID, r.WalletID, r.Destination, r.AccountNumber, r.BankCode).Scan(&exists)
+		)`, userID, r.WalletID, r.Destination, r.AccountNumber, r.BankCode, excludeID).Scan(&exists)
+	return exists, err
+}
+
+// WalletOwnedByUser reports whether a live wallet belongs to the user.
+func (s *Store) WalletOwnedByUser(ctx context.Context, userID, walletID string) (bool, error) {
+	if !validUUID(walletID) || !validUUID(userID) {
+		return false, nil
+	}
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM wallets
+			WHERE id = $1::uuid AND user_id = $2::uuid AND deleted_at IS NULL
+		)`, walletID, userID).Scan(&exists)
 	return exists, err
 }
 
@@ -231,6 +252,47 @@ func (s *Store) UpdateRule(ctx context.Context, userID, ruleID string, r SplitRu
 		RETURNING `+ruleColumns,
 		ruleID, userID, r.Name, r.ValueBps, r.AccountName, r.AccountNumber,
 		r.BankCode, r.BankName, r.WalletID, method, r.AmountKobo, r.Priority))
+}
+
+// RuleExecution is one recorded execution of a rule (FR-17).
+type RuleExecution struct {
+	RunID         string    `json:"run_id"`
+	RunCreatedAt  time.Time `json:"run_created_at"`
+	RunStatus     string    `json:"run_status"`
+	Destination   string    `json:"destination"`
+	Name          string    `json:"name"`
+	AmountKobo    int64     `json:"amount_kobo"`
+	RequestedKobo int64     `json:"requested_kobo"`
+	AvailableKobo int64     `json:"available_kobo"`
+	Status        string    `json:"status"`
+	SkipReason    string    `json:"skip_reason,omitempty"`
+	Priority      int       `json:"priority"`
+}
+
+// ListRuleHistory returns recent split executions for one rule of a user.
+func (s *Store) ListRuleHistory(ctx context.Context, userID, ruleID string, limit int) ([]RuleExecution, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT r.id::text, r.created_at, r.status, a.destination, a.name,
+			a.amount_kobo, a.requested_kobo, a.available_kobo, a.status,
+			COALESCE(a.skip_reason, ''), a.priority
+		FROM split_allocations a
+		JOIN split_runs r ON r.id = a.split_run_id
+		WHERE r.user_id = $1::uuid AND a.split_rule_id = $2::uuid
+		ORDER BY r.created_at DESC LIMIT $3`, userID, ruleID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RuleExecution{}
+	for rows.Next() {
+		var e RuleExecution
+		if err := rows.Scan(&e.RunID, &e.RunCreatedAt, &e.RunStatus, &e.Destination, &e.Name,
+			&e.AmountKobo, &e.RequestedKobo, &e.AvailableKobo, &e.Status, &e.SkipReason, &e.Priority); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 // ActiveRuleBpsTotal sums active rule percentages, optionally leaving one rule out.

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -106,6 +107,38 @@ type beneficiaryUpdateRequest struct {
 	Narration *string `json:"narration"`
 }
 
+// attachBeneficiaryRuleState fills the linked rule, active flag and next split
+// date for beneficiaries before the account number is masked.
+func (a *API) attachBeneficiaryRuleState(ctx context.Context, userID string, list []store.Beneficiary) {
+	rules, err := a.db.ListRulesFiltered(ctx, userID, "")
+	if err != nil {
+		return
+	}
+	var nextSplit *string
+	if dash, err := a.db.DashboardForUser(ctx, userID); err == nil {
+		nextSplit = dash.NextSplitDate
+	}
+	for i := range list {
+		for _, rule := range rules {
+			if rule.Destination == "save" {
+				continue
+			}
+			if rule.AccountNumber == list[i].AccountNumber && rule.BankCode == list[i].BankCode {
+				linked := rule
+				if linked.AccountNumber != "" {
+					linked.AccountNumber = maskAccount(linked.AccountNumber)
+				}
+				list[i].LinkedRule = &linked
+				list[i].HasActiveRule = rule.Status == store.RuleStatusActive
+				if list[i].HasActiveRule {
+					list[i].NextSplitDate = nextSplit
+				}
+				break
+			}
+		}
+	}
+}
+
 func (a *API) listBeneficiaries(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r)
 	list, err := a.db.ListBeneficiaries(r.Context(), userID)
@@ -113,24 +146,7 @@ func (a *API) listBeneficiaries(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "list beneficiaries", err)
 		return
 	}
-	if rules, rerr := a.db.ListRulesFiltered(r.Context(), userID, store.RuleStatusActive); rerr == nil && len(rules) > 0 {
-		var nextSplit *string
-		if dash, derr := a.db.DashboardForUser(r.Context(), userID); derr == nil {
-			nextSplit = dash.NextSplitDate
-		}
-		for i := range list {
-			for _, rule := range rules {
-				if rule.Destination == "save" {
-					continue
-				}
-				if rule.AccountNumber == list[i].AccountNumber && rule.BankCode == list[i].BankCode {
-					list[i].HasActiveRule = true
-					list[i].NextSplitDate = nextSplit
-					break
-				}
-			}
-		}
-	}
+	a.attachBeneficiaryRuleState(r.Context(), userID, list)
 	writeJSON(w, http.StatusOK, map[string]any{"beneficiaries": maskBeneficiaries(list)})
 }
 
@@ -144,11 +160,16 @@ func (a *API) getBeneficiary(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "get beneficiary", err)
 		return
 	}
-	masked := maskBeneficiaries([]store.Beneficiary{b})
+	list := []store.Beneficiary{b}
+	a.attachBeneficiaryRuleState(r.Context(), userIDFrom(r), list)
+	masked := maskBeneficiaries(list)
 	writeJSON(w, http.StatusOK, map[string]any{"beneficiary": masked[0]})
 }
 
 func (a *API) createBeneficiary(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
 	var req beneficiaryRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -212,11 +233,15 @@ func (a *API) createBeneficiary(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "save beneficiary", err)
 		return
 	}
+	a.audit(r, "beneficiary.create", "beneficiary", saved.ID, map[string]any{"category": saved.Category})
 	masked := maskBeneficiaries([]store.Beneficiary{saved})
 	writeJSON(w, http.StatusCreated, map[string]any{"beneficiary": masked[0]})
 }
 
 func (a *API) updateBeneficiary(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
 	var req beneficiaryUpdateRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -250,11 +275,15 @@ func (a *API) updateBeneficiary(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "update beneficiary", err)
 		return
 	}
+	a.audit(r, "beneficiary.update", "beneficiary", saved.ID, nil)
 	masked := maskBeneficiaries([]store.Beneficiary{saved})
 	writeJSON(w, http.StatusOK, map[string]any{"beneficiary": masked[0]})
 }
 
 func (a *API) deleteBeneficiary(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
 	err := a.db.DeleteBeneficiary(r.Context(), userIDFrom(r), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "Beneficiary not found.")
@@ -264,6 +293,7 @@ func (a *API) deleteBeneficiary(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "delete beneficiary", err)
 		return
 	}
+	a.audit(r, "beneficiary.delete", "beneficiary", r.PathValue("id"), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -418,6 +448,9 @@ func (a *API) runNow(w http.ResponseWriter, r *http.Request) {
 
 	// The worker sends every pending payout. Nothing is dispatched inline here,
 	// so a transfer can never be sent twice.
+	a.audit(r, "split.run_now", "split_run", result.RunID, map[string]any{
+		"amount_kobo": result.TotalKobo, "status": result.Status,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"run": result})
 }
 

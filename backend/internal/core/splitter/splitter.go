@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 )
 
 // BasisPoints is 100% in basis points.
@@ -35,6 +36,7 @@ type Rule struct {
 	AccountName      string
 	AccountNumber    string
 	BankCode         string
+	CreatedAt        time.Time
 }
 
 // Allocation is one planned payment.
@@ -78,9 +80,14 @@ func Build(salaryKobo int64, rules []Rule, save Name) (Plan, error) {
 
 	ordered := make([]Rule, len(rules))
 	copy(ordered, rules)
+	// FR-15: priority 1 runs first. Equal priorities run in creation order.
+	// Rules without a creation time fall back to their ID for stable tests.
 	sort.SliceStable(ordered, func(i, j int) bool {
 		if ordered[i].Priority != ordered[j].Priority {
 			return ordered[i].Priority < ordered[j].Priority
+		}
+		if !ordered[i].CreatedAt.Equal(ordered[j].CreatedAt) {
+			return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
 		}
 		return ordered[i].ID < ordered[j].ID
 	})

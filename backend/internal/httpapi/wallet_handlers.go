@@ -38,6 +38,9 @@ func (a *API) listWallets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) createWallet(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
 	var req walletCreateRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -52,8 +55,9 @@ func (a *API) createWallet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "name is required.")
 		return
 	}
-	if req.Category == "" {
-		writeError(w, http.StatusBadRequest, "bad_request", "category is required.")
+	category, err := store.NormalizeWalletCategory(req.Category)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_category", "Choose a wallet category: Savings, Emergency, Rent, Bills, Education, Travel, Investment, or Other.")
 		return
 	}
 	if req.TargetAmountKobo < 0 {
@@ -64,7 +68,7 @@ func (a *API) createWallet(w http.ResponseWriter, r *http.Request) {
 	wallet, err := a.db.CreateWallet(r.Context(), store.Wallet{
 		UserID:           userIDFrom(r),
 		Name:             req.Name,
-		Category:         req.Category,
+		Category:         category,
 		TargetAmountKobo: req.TargetAmountKobo,
 		Description:      req.Description,
 	})
@@ -76,6 +80,7 @@ func (a *API) createWallet(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "create wallet", err)
 		return
 	}
+	a.audit(r, "wallet.create", "wallet", wallet.ID, map[string]any{"category": wallet.Category})
 	writeJSON(w, http.StatusCreated, map[string]any{"wallet": wallet})
 }
 
@@ -93,6 +98,9 @@ func (a *API) getWallet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateWallet(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
 	var req walletPatchRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -101,6 +109,14 @@ func (a *API) updateWallet(w http.ResponseWriter, r *http.Request) {
 	if req.TargetAmountKobo != nil && *req.TargetAmountKobo < 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "target_amount_kobo cannot be negative.")
 		return
+	}
+	if req.Category != nil {
+		category, err := store.NormalizeWalletCategory(*req.Category)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_category", "Choose a wallet category: Savings, Emergency, Rent, Bills, Education, Travel, Investment, or Other.")
+			return
+		}
+		req.Category = &category
 	}
 
 	wallet, err := a.db.UpdateWallet(r.Context(), userIDFrom(r), r.PathValue("id"), store.WalletPatch{
@@ -121,10 +137,14 @@ func (a *API) updateWallet(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "update wallet", err)
 		return
 	}
+	a.audit(r, "wallet.update", "wallet", wallet.ID, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"wallet": wallet})
 }
 
 func (a *API) deleteWallet(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireEmailVerified(w, r); !ok {
+		return
+	}
 	err := a.db.DeleteWallet(r.Context(), userIDFrom(r), r.PathValue("id"))
 	switch {
 	case errors.Is(err, store.ErrWalletNotFound):
@@ -138,6 +158,7 @@ func (a *API) deleteWallet(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "delete wallet", err)
 		return
 	}
+	a.audit(r, "wallet.delete", "wallet", r.PathValue("id"), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -211,6 +232,11 @@ func (a *API) handleWalletMovement(w http.ResponseWriter, r *http.Request, toSal
 		a.fail(w, "wallet movement", err)
 		return
 	}
+	action := "wallet.move_to_salary"
+	if !toSalary {
+		action = "wallet.allocate"
+	}
+	a.audit(r, action, "wallet", walletID, map[string]any{"amount_kobo": req.AmountKobo})
 
 	writeJSON(w, http.StatusOK, map[string]any{"movement": result})
 }
@@ -244,7 +270,12 @@ func (a *API) getRule(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "get rule", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rule": rule})
+	history, err := a.db.ListRuleHistory(r.Context(), userIDFrom(r), rule.ID, 50)
+	if err != nil {
+		a.fail(w, "rule history", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rule": rule, "history": history})
 }
 
 func (a *API) updateRule(w http.ResponseWriter, r *http.Request) {
@@ -346,6 +377,45 @@ func (a *API) updateRule(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.WalletID != nil {
 		patch.WalletID = strings.TrimSpace(*req.WalletID)
+		if patch.WalletID != "" {
+			owned, err := a.db.WalletOwnedByUser(r.Context(), userIDFrom(r), patch.WalletID)
+			if err != nil {
+				a.fail(w, "check wallet", err)
+				return
+			}
+			if !owned {
+				writeError(w, http.StatusBadRequest, "invalid_rules", "That wallet does not exist.")
+				return
+			}
+		}
+	}
+
+	// A change of destination must not create a second rule for the same
+	// wallet or payout account (FR-14, FR-17).
+	destinationChanged := (req.WalletID != nil && patch.WalletID != "") ||
+		(req.AccountNumber != nil && patch.AccountNumber != "") ||
+		(req.BankCode != nil && patch.BankCode != "")
+	if destinationChanged {
+		candidate := current
+		if req.WalletID != nil && patch.WalletID != "" {
+			candidate.WalletID = patch.WalletID
+		}
+		if req.AccountNumber != nil && patch.AccountNumber != "" {
+			candidate.AccountNumber = patch.AccountNumber
+		}
+		if req.BankCode != nil && patch.BankCode != "" {
+			candidate.BankCode = patch.BankCode
+		}
+		duplicate, err := a.db.RuleDestinationExistsExcept(r.Context(), userIDFrom(r), candidate, current.ID)
+		if err != nil {
+			a.fail(w, "check rule destination", err)
+			return
+		}
+		if duplicate {
+			writeError(w, http.StatusConflict, "RULE_EXISTS_FOR_DESTINATION",
+				"A rule for this destination already exists. Edit or delete it first.")
+			return
+		}
 	}
 
 	rule, err := a.db.UpdateRule(r.Context(), userIDFrom(r), r.PathValue("id"), patch)

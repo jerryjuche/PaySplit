@@ -84,9 +84,12 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 		SELECT COALESCE(SUM(amount_kobo), 0) FROM salary_payments WHERE user_id = $1::uuid`, userID).Scan(&d.TotalSalaryReceivedKobo); err != nil {
 		return Dashboard{}, err
 	}
+	// FR-21: only successful allocations count as allocated. Pending, failed
+	// and skipped rows must not be shown as money that moved.
 	if err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(amount_kobo), 0) FROM split_allocations a
-		JOIN split_runs r ON r.id = a.split_run_id WHERE r.user_id = $1::uuid`, userID).Scan(&d.TotalAllocatedKobo); err != nil {
+		SELECT COALESCE(SUM(a.amount_kobo), 0) FROM split_allocations a
+		JOIN split_runs r ON r.id = a.split_run_id
+		WHERE r.user_id = $1::uuid AND a.status = 'success'`, userID).Scan(&d.TotalAllocatedKobo); err != nil {
 		return Dashboard{}, err
 	}
 
@@ -186,7 +189,7 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 			COALESCE(SUM(CASE WHEN a.destination IN ('transfer', 'bills') THEN a.amount_kobo ELSE 0 END), 0),
 			COALESCE(SUM(a.amount_kobo), 0)
 		FROM split_allocations a JOIN split_runs r ON r.id = a.split_run_id
-		WHERE r.user_id = $1::uuid AND a.status NOT IN ('failed', 'skipped') AND a.amount_kobo > 0
+		WHERE r.user_id = $1::uuid AND a.status = 'success' AND a.amount_kobo > 0
 		GROUP BY 1 ORDER BY 1 DESC LIMIT 6`, userID)
 	if err != nil {
 		return Dashboard{}, err

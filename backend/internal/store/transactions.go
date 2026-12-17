@@ -12,7 +12,10 @@ type Transaction struct {
 	Type          string    `json:"type"`
 	Status        string    `json:"status"`
 	AmountKobo    int64     `json:"amount_kobo"`
+	FeeKobo       int64     `json:"fee_kobo"`
 	Reference     string    `json:"reference"`
+	ProviderRef   string    `json:"provider_ref,omitempty"`
+	FailureReason string    `json:"failure_reason,omitempty"`
 	Memo          string    `json:"memo"`
 	WalletID      string    `json:"wallet_id,omitempty"`
 	BeneficiaryID string    `json:"beneficiary_id,omitempty"`
@@ -33,12 +36,12 @@ type TransactionFilter struct {
 	Offset        int
 }
 
-const transactionColumns = `id::text, type, status, amount_kobo, reference, memo,
+const transactionColumns = `id::text, type, status, amount_kobo, fee_kobo, reference, provider_ref, failure_reason, memo,
 	COALESCE(wallet_id::text, ''), COALESCE(beneficiary_id::text, ''), COALESCE(split_run_id::text, ''), created_at`
 
 func scanTransaction(row rowScanner) (Transaction, error) {
 	var t Transaction
-	err := row.Scan(&t.ID, &t.Type, &t.Status, &t.AmountKobo, &t.Reference, &t.Memo,
+	err := row.Scan(&t.ID, &t.Type, &t.Status, &t.AmountKobo, &t.FeeKobo, &t.Reference, &t.ProviderRef, &t.FailureReason, &t.Memo,
 		&t.WalletID, &t.BeneficiaryID, &t.SplitRunID, &t.CreatedAt)
 	if isNotFound(err) {
 		return Transaction{}, ErrNotFound

@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"html"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -217,6 +218,81 @@ func (s *Store) queueEmailTx(ctx context.Context, tx pgx.Tx, userID, prefColumn,
 		INSERT INTO email_outbox (to_email, subject, html)
 		VALUES ($1, $2, $3)`, email, subject, body)
 	return err
+}
+
+// SendMonthlySplitSummaries queues one split summary email per eligible user
+// for the previous calendar month (FR-24). It returns the number of emails
+// queued. A user never receives the same month's summary twice.
+func (s *Store) SendMonthlySplitSummaries(ctx context.Context, now time.Time) (int, error) {
+	now = now.UTC()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
+	monthEnd := monthStart.AddDate(0, 1, 0)
+	subject := "Your PaySplit monthly split summary – " + monthStart.Format("January 2006")
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.email::text, u.full_name,
+			COUNT(r.id),
+			COALESCE(SUM(r.total_kobo), 0),
+			COALESCE(SUM(r.allocated_kobo), 0),
+			COALESCE(SUM(r.remainder_kobo), 0),
+			COALESCE(SUM(COALESCE(a.wallet_kobo, 0)), 0),
+			COALESCE(SUM(COALESCE(a.transfers_kobo, 0)), 0)
+		FROM users u
+		JOIN split_runs r ON r.user_id = u.id AND r.created_at >= $1 AND r.created_at < $2
+		LEFT JOIN LATERAL (
+			SELECT
+				SUM(amount_kobo) FILTER (WHERE destination = 'save' AND status = 'success' AND kind = 'rule') AS wallet_kobo,
+				SUM(amount_kobo) FILTER (WHERE destination IN ('transfer', 'bills') AND status = 'success') AS transfers_kobo
+			FROM split_allocations WHERE split_run_id = r.id
+		) a ON true
+		WHERE u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL AND u.notify_splits = true
+		  AND NOT EXISTS (
+			SELECT 1 FROM email_outbox e
+			WHERE e.to_email = u.email::text AND e.subject = $3
+		  )
+		GROUP BY u.email, u.full_name
+		LIMIT 500`, monthStart, monthEnd, subject)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	type summary struct {
+		email, name                             string
+		runs                                    int64
+		totalKobo, allocatedKobo, remainderKobo int64
+		walletKobo, transfersKobo               int64
+	}
+	pending := []summary{}
+	for rows.Next() {
+		var m summary
+		if err := rows.Scan(&m.email, &m.name, &m.runs, &m.totalKobo, &m.allocatedKobo,
+			&m.remainderKobo, &m.walletKobo, &m.transfersKobo); err != nil {
+			return 0, err
+		}
+		pending = append(pending, m)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	money := func(kobo int64) string { return fmt.Sprintf("NGN %d.%02d", kobo/100, kobo%100) }
+	queued := 0
+	for _, m := range pending {
+		body := "<p>Hi " + html.EscapeString(m.name) + ",</p>"
+		body += fmt.Sprintf("<p>Here is your split summary for %s:</p><ul>", monthStart.Format("January 2006"))
+		body += fmt.Sprintf("<li>Split executions: %d</li>", m.runs)
+		body += fmt.Sprintf("<li>Salary received: %s</li>", money(m.totalKobo))
+		body += fmt.Sprintf("<li>Allocated to Wallets: %s</li>", money(m.walletKobo))
+		body += fmt.Sprintf("<li>Transferred to Beneficiaries: %s</li>", money(m.transfersKobo))
+		body += fmt.Sprintf("<li>Left in salary account: %s</li>", money(m.remainderKobo))
+		body += "</ul>"
+		if err := s.EnqueueEmail(ctx, m.email, subject, body); err != nil {
+			return queued, err
+		}
+		queued++
+	}
+	return queued, nil
 }
 
 // MarkEmailFailed schedules a retry or gives up after five attempts.

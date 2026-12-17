@@ -64,21 +64,20 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "weak_password", "The password must have at least 8 characters.")
 		return
 	}
-	if req.ConfirmPassword != "" && req.ConfirmPassword != req.Password {
+	if req.ConfirmPassword == "" {
+		writeError(w, http.StatusBadRequest, "confirm_password_required", "Confirm your password.")
+		return
+	}
+	if req.ConfirmPassword != req.Password {
 		writeError(w, http.StatusBadRequest, "password_mismatch", "The passwords do not match.")
 		return
 	}
-	if req.FirstName != "" || req.LastName != "" {
-		if req.FirstName == "" || req.LastName == "" {
-			writeError(w, http.StatusBadRequest, "bad_name", "Enter both your first name and last name.")
-			return
-		}
-		req.FullName = strings.TrimSpace(req.FirstName + " " + req.LastName)
-	}
-	if req.FullName == "" {
-		writeError(w, http.StatusBadRequest, "bad_name", "Enter your name.")
+	// FR-01: first name, last name, email, password and confirm password are required.
+	if req.FirstName == "" || req.LastName == "" {
+		writeError(w, http.StatusBadRequest, "bad_name", "Enter both your first name and last name.")
 		return
 	}
+	req.FullName = strings.TrimSpace(req.FirstName + " " + req.LastName)
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), 12)
 	if err != nil {
@@ -140,6 +139,11 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is wrong.")
+		return
+	}
+
+	if !user.EmailVerified {
+		writeError(w, http.StatusForbidden, "EMAIL_NOT_VERIFIED", "Verify your email before signing in.")
 		return
 	}
 
