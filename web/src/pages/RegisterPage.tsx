@@ -51,7 +51,7 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthFrame backTo="/login">
+    <AuthFrame backTo="/login" topRight={<>Already have an account? <Link to="/login" className="p-link">Login</Link></>}>
       <AuthBlock className="p-heading">
         <div className="auth-logo">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -62,7 +62,7 @@ export function RegisterPage() {
           </svg>
         </div>
         <h1 className="p-title">Create an account</h1>
-        <p className="p-sub">Enter your email to create account</p>
+        <p className="p-sub">Enter your details, to create your account</p>
       </AuthBlock>
 
       {error ? (
@@ -85,7 +85,7 @@ export function RegisterPage() {
               value={form.first_name}
               onChange={(e) => change('first_name', e.target.value)}
               autoComplete="given-name"
-              placeholder="Enter first name"
+              placeholder="e.g John"
               required
             />
           </AuthBlock>
@@ -100,7 +100,7 @@ export function RegisterPage() {
               value={form.last_name}
               onChange={(e) => change('last_name', e.target.value)}
               autoComplete="family-name"
-              placeholder="Enter last name"
+              placeholder="e.g John"
               required
             />
           </AuthBlock>
@@ -108,7 +108,7 @@ export function RegisterPage() {
 
         <AuthBlock className="p-field">
           <label className="p-label" htmlFor="register-email">
-            Email or phone number
+            Email Address
           </label>
           <input
             id="register-email"
@@ -117,7 +117,7 @@ export function RegisterPage() {
             value={form.email}
             onChange={(e) => change('email', e.target.value)}
             autoComplete="email"
-            placeholder="Enter your email/phone number"
+            placeholder="e.g John@gmail.com"
             required
           />
         </AuthBlock>
@@ -150,18 +150,10 @@ export function RegisterPage() {
 
         <AuthBlock className="p-submit">
           <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
-            {busy ? 'Creating account…' : 'Confirm'}
+            {busy ? 'Creating account…' : 'Sign Up'}
           </m.button>
         </AuthBlock>
       </form>
-      <AuthBlock className="p-bottom">
-        <p className="p-bottom-text">
-          Already have an account?{' '}
-          <Link to="/login" className="p-link">
-            Sign in
-          </Link>
-        </p>
-      </AuthBlock>
     </AuthFrame>
   )
 }

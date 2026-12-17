@@ -1,0 +1,84 @@
+1
+00:00:00,200 --> 00:00:07,799
+PaySplit - Salary automation for everyone
+
+2
+00:00:08,199 --> 00:00:15,800
+Sign in - Secure login with email and password
+
+3
+00:00:16,199 --> 00:00:23,800
+Dashboard - Unallocated balance, savings vaults, cash flow
+
+4
+00:00:24,199 --> 00:00:31,800
+Setup checklist - Get ready to receive salary
+
+5
+00:00:32,200 --> 00:00:39,799
+Wallets - Create wallets with targets and progress
+
+6
+00:00:40,200 --> 00:00:47,799
+Create wallet - Name, target amount, color
+
+7
+00:00:48,200 --> 00:00:55,799
+Beneficiaries - Add people and accounts
+
+8
+00:00:56,200 --> 00:01:03,799
+Split rules - Fixed or percentage, priority order
+
+9
+00:01:04,200 --> 00:01:11,799
+Add rule - Choose destination and amount
+
+10
+00:01:12,200 --> 00:01:19,799
+Activity - Every salary, split and payout tracked
+
+11
+00:01:20,200 --> 00:01:27,799
+Transaction detail - Lines and status
+
+12
+00:01:28,200 --> 00:01:35,799
+Receipt - Download or share
+
+13
+00:01:36,200 --> 00:01:43,799
+KYC - BVN or NIN verification with Dojah
+
+14
+00:01:44,200 --> 00:01:51,799
+KYC steps - Liveness and identity fields
+
+15
+00:01:52,200 --> 00:01:59,799
+KYC modal - Submit and track status
+
+16
+00:02:00,200 --> 00:02:07,799
+Profile and settings - Account, security, notifications
+
+17
+00:02:08,199 --> 00:02:13,800
+Admin - Secure sign in
+
+18
+00:02:14,199 --> 00:02:21,800
+Admin console - Overview and metrics
+
+19
+00:02:22,199 --> 00:02:29,800
+Admin - Manage users and KYC status
+
+20
+00:02:30,199 --> 00:02:37,800
+Admin - Settings and operations
+
+21
+00:02:38,199 --> 00:02:45,800
+Built with Go, React, Paystack, Monnify, Dojah, ZeptoMail
+
