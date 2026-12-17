@@ -39,9 +39,9 @@ export function ForgotPasswordPage() {
       {sent ? (
         <AuthBlock>
           <div className="p-notice">
-            Check your inbox. If an admin account exists for <strong>{email.trim().toLowerCase()}</strong>, we sent a
-            reset token. Open <Link to={`/reset-password?admin=1`} className="p-link">Reset Password</Link> and enter
-            the token with your new password.
+            Check your inbox. If an account exists for <strong>{email.trim().toLowerCase()}</strong>, we sent a reset link.
+            Open the link in the email. If it does not work, open{' '}
+            <Link to="/reset-password" className="p-link">Reset Password</Link> and paste the token from the email.
           </div>
         </AuthBlock>
       ) : null}
@@ -102,8 +102,9 @@ export function ResetLinkRedirect() {
 export function ResetPasswordPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const token = (params.get('token') ?? params.get('reset_token') ?? '').trim()
+  const urlToken = (params.get('token') ?? params.get('reset_token') ?? '').trim()
   const admin = params.get('admin') === '1'
+  const [token, setToken] = useState(urlToken)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
@@ -112,8 +113,9 @@ export function ResetPasswordPage() {
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setError('')
-    if (!token) {
-      setError('This reset link is invalid or expired. Open the link from your email again.')
+    const resetToken = token.trim()
+    if (!resetToken) {
+      setError('Paste the reset token from your email, or open the link in the email.')
       return
     }
     if (password.length < 8) {
@@ -126,8 +128,8 @@ export function ResetPasswordPage() {
     }
     setBusy(true)
     try {
-      if (admin) await api.adminResetPassword(token, password)
-      else await api.resetPassword(token, password)
+      if (admin) await api.adminResetPassword(resetToken, password)
+      else await api.resetPassword(resetToken, password)
       navigate(admin ? '/admin/login' : '/login', {
         replace: true,
         state: { notice: 'Password reset. Sign in with your new password.' },
@@ -147,11 +149,17 @@ export function ResetPasswordPage() {
         <p className="p-sub">Kindly enter your new password</p>
       </AuthBlock>
 
-      {!token ? (
-        <AuthBlock>
-          <div className="p-error" role="alert">
-            This reset link is invalid or expired. Open the link from your email again.
-          </div>
+      {!urlToken ? (
+        <AuthBlock className="p-field">
+          <label className="p-label" htmlFor="reset-token">Reset token</label>
+          <input
+            id="reset-token"
+            className="p-input"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Paste the token from your email"
+            autoComplete="off"
+          />
         </AuthBlock>
       ) : null}
       {error ? (

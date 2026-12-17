@@ -52,7 +52,7 @@ func (a *API) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		case tokenErr != nil:
 			a.log.Error("create password reset token", "user", user.ID, "error", tokenErr)
 		default:
-			if emailErr := a.enqueuePasswordResetEmail(r.Context(), user, token); emailErr != nil {
+			if emailErr := a.enqueuePasswordResetEmail(r.Context(), user, token, false); emailErr != nil {
 				a.log.Error("queue password reset email", "user", user.ID, "error", emailErr)
 			}
 		}
@@ -103,8 +103,11 @@ func (a *API) resetPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "password_reset"})
 }
 
-func (a *API) enqueuePasswordResetEmail(ctx context.Context, user store.User, token string) error {
+func (a *API) enqueuePasswordResetEmail(ctx context.Context, user store.User, token string, admin bool) error {
 	link := strings.TrimRight(a.cfg.AppBaseURL, "/") + "/auth-test?reset_token=" + url.QueryEscape(token)
+	if admin {
+		link += "&admin=1"
+	}
 	if a.cfg.IsProduction() && strings.Contains(link, "localhost") {
 		a.log.Error("password reset link uses localhost; set APP_BASE_URL", "user", user.ID)
 	}

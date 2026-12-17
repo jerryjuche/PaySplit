@@ -123,15 +123,16 @@ func (a *API) adminForgotPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := a.db.UserByEmail(r.Context(), strings.ToLower(strings.TrimSpace(req.Email)))
 	if err == nil && user.Role == "admin" {
-		token, err := a.db.CreatePasswordResetToken(r.Context(), user.ID)
-		if err == nil && a.mail != nil && a.mail.Enabled() {
-			ctx := contextWithoutCancel(r)
-			go func() {
-				_ = a.mail.Send(ctx, user.Email, "Reset your PaySplit admin password",
-					"<p>Use this token to reset your password: "+token+"</p>")
-			}()
+		token, tokenErr := a.db.CreatePasswordResetToken(r.Context(), user.ID)
+		switch {
+		case errors.Is(tokenErr, store.ErrResetThrottled):
+		case tokenErr != nil:
+			a.log.Error("create admin password reset token", "user", user.ID, "error", tokenErr)
+		default:
+			if emailErr := a.enqueuePasswordResetEmail(r.Context(), user, token, true); emailErr != nil {
+				a.log.Error("queue admin password reset email", "user", user.ID, "error", emailErr)
+			}
 		}
-		_ = token
 	}
 	// Always 200 to avoid account enumeration.
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
