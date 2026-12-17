@@ -5,16 +5,40 @@ dedicated collection account, then splits it by user-defined rules into
 Wallets, Beneficiary transfers, bills and savings. Users and administrators
 can track every movement, balance and outcome.
 
-The repository contains both parts of the product:
+This repository holds both parts of the product:
 
-- `backend/` — Go 1.22 API, PostgreSQL store, workers and migrations.
+- `backend/` — Go 1.22 API, PostgreSQL store, background workers and migrations.
 - `web/` — React 19 + TypeScript + Vite web console.
 
-Live deployment: API on Render, web at `https://paysplit.koder.sbs`.
+Built as a full-stack assessment project for an internship role.
 
-## Product scope (v1)
+## Live demo
 
-Included:
+- Web app: https://paysplit.koder.sbs
+- API: https://paysplit-api-final-v2.onrender.com
+- API health: https://paysplit-api-final-v2.onrender.com/healthz
+- Interactive API docs: https://paysplit-api-final-v2.onrender.com/docs
+
+## Tech stack
+
+Backend:
+
+- Go 1.22, `net/http` with Go 1.22 method and path patterns (no router lib).
+- PostgreSQL via `pgx/v5` and `pgxpool`.
+- Embedded SQL migrations, applied at start under a Postgres advisory lock.
+- JWT HS256 access tokens (15 min) plus hashed refresh tokens (30 days).
+- bcrypt cost 12 for passwords.
+
+Frontend:
+
+- React 19, TypeScript, Vite 6.
+- React Router 7 for routing.
+- Motion for animation.
+- Deployed to Vercel. `/api/*` is proxied to the Render API.
+
+## What the app does
+
+Included in v1:
 
 - Registration and email verification.
 - Onboarding: country, phone number, Nigeria KYC with BVN or NIN, liveness,
@@ -35,30 +59,6 @@ Included:
   destinations, split rules, runs, reconciliation and dead-job review.
 - Admin-initiated test salary pay-ins for verified users.
 
-Excluded from v1:
-
-- Linking personal bank accounts as salary funding.
-- Manual Wallet funding from outside PaySplit.
-- Direct Wallet withdrawals unless separately approved.
-- Sender-specific or minimum-amount split conditions.
-- Weekly, fortnightly or arbitrary split schedules.
-- Automatic allocation of the remaining salary.
-- Investment, lending or credit products.
-
-## Core business rules
-
-- Amounts are `int64` kobo. No floats.
-- Percentage rules use the original confirmed salary as their base.
-- Rules run in priority order. Equal priority uses creation order.
-- A rule is skipped, not partially paid, when funds are insufficient.
-- Remaining salary stays in the collection account.
-- Each Wallet or Beneficiary has at most one rule.
-- Every money move is a balanced double-entry ledger transaction.
-- `ledger_entries` rejects UPDATE and DELETE.
-- A database trigger rejects an unbalanced transaction and an overdraft.
-- Salary payments are unique by provider reference, so retries do not split
-  twice.
-- Pending transfers are reconciled before retry or reuse.
 
 ## Architecture
 
@@ -73,12 +73,73 @@ web/
   src/pages        route screens
 ```
 
-Providers:
+Key backend packages:
 
+- `internal/config` — reads and checks environment variables.
+- `internal/core` — pure ledger and splitter logic. No database, no HTTP.
+- `internal/httpapi` — routes, handlers, middleware.
+- `internal/store` — PostgreSQL access and ledger writes.
+- `internal/adapters` — Paystack client.
+- `internal/providers` — Dojah and ZeptoMail clients.
+- `internal/worker` — payout queue with retry and backoff.
+
+The web app is a single-page app. Routes are split into customer routes (under
+`CustomerShell`) and admin routes (under `AdminShell`). Auth state lives in
+`AuthProvider`. Live updates use server-sent events.
+
+## Money flow (end to end)
+
+1. A salary arrives as a webhook from Monnify into the user's
+   dedicated collection account.
+2. The backend records the salary payment, keyed by provider reference. A
+   retry of the same webhook cannot split the same salary twice.
+3. The splitter builds a plan: rules run in priority order (ties broken by
+   creation time, then ID). Each percentage rule uses the original salary as its base. A rule that no longer fits is skipped, never paid in part.
+4. The remainder goes to savings.
+5. The worker pays out each allocation through Paystack, with retry and
+   backoff on provider errors.
+6. Every money move is a balanced double-entry ledger transaction. Balance is
+   a sum of entries, never a mutable column.
+7. Pending transfers are reconciled before retry or reuse.
+
+## Providers and their roles
+
+- Dojah: KYC and liveness. Used for BVN and NIN checks. Runs in sandbox for
+  this project. Test values: BVN `22222222222`, NIN `70123456789`.
+- Monnify: creates the salary collection account (DVA). Optional provider.
+  Paystack stays the provider for payouts, bank lookups and admin checkout.
 - Paystack: payouts, bank lookup, admin pay-in checkout.
-- Monnify: salary collection accounts (DVA), optional provider.
-- Dojah: KYC and liveness.
-- ZeptoMail: transactional email over HTTPS.
+- ZeptoMail: transactional email over HTTPS. Chosen because Render blocks
+  SMTP ports 465 and 587, so email goes over HTTPS.
+- Render: hosts the Go API on a free tier, Docker build from `backend/`.
+- Vercel: hosts the React web app.
+- GitHub Actions: runs CI on push and pull request.
+
+## Key design rules
+
+- Amounts are `int64` kobo. No floats anywhere.
+- Percentage rules use the original confirmed salary as their base.
+- Rules run in priority order. Equal priority uses creation order.
+- A rule is skipped, not partially paid, when funds are insufficient.
+- Remaining salary stays in the collection account.
+- Each Wallet or Beneficiary has at most one rule.
+- Every money move is a balanced double-entry ledger transaction.
+- `ledger_entries` rejects UPDATE and DELETE.
+- A database trigger rejects an unbalanced transaction and an overdraft.
+- Salary payments are unique by provider reference, so retries do not split
+  twice.
+- Pending transfers are reconciled before retry or reuse.
+
+## Project structure
+
+```text
+paysplit/
+  backend/      Go API
+  web/          React app
+  figma/        design references
+  PRD.txt       product requirements, version 1.2
+  README.md     this file
+```
 
 ## Run locally
 
@@ -113,7 +174,10 @@ go vet ./...
 go test -race ./...
 ```
 
-Core tests need no database. Set `TEST_DATABASE_URL` for integration tests.
+Core tests need no database. They cover the split engine (priority order,
+tie-break, percent of the original salary, floor rounding, skip-not-partial,
+remainder to savings) and the ledger (balanced only, append-only, refund sign).
+Set `TEST_DATABASE_URL` for integration tests.
 
 Web:
 
@@ -128,7 +192,7 @@ npm run build
 - Interactive docs: `/docs`
 - OpenAPI spec: `/openapi.yaml` (also `backend/docs/openapi.yaml`)
 
-Route groups: auth/profile, KYC, account and beneficiaries, wallets, rules,
+Route groups: auth and profile, KYC, account and beneficiaries, wallets, rules,
 money and statements, dashboard and transactions, admin, webhooks.
 
 ## Environment
@@ -146,6 +210,10 @@ groups:
 
 Set secrets in the Render dashboard. Do not commit `.env`.
 
+KYC provider note: `KYC_PROVIDER=dojah` uses the Dojah sandbox. `KYC_PROVIDER=fake`
+approves any 11 digit number. Use `fake` only on a local machine, never on
+Render.
+
 ## Deploy
 
 Render uses `render.yaml` for the API:
@@ -155,8 +223,11 @@ Render uses `render.yaml` for the API:
 - Auto deploy from `main`.
 - Secrets marked `sync: false` are set in the dashboard.
 
-The web app is built with `npm run build` and published to your frontend host.
-The API must allow that host in `CORS_ORIGINS`.
+The web app is built with `npm run build` and published to Vercel. The API
+must allow the frontend host in `CORS_ORIGINS`.
+
+GitHub Actions runs `gofmt`, `go vet` and `go test -race` on push to `main`
+and `development`, and on pull requests.
 
 ## Security and reliability
 
@@ -176,3 +247,7 @@ are covered: registration and onboarding, KYC and eligibility, salary account,
 wallets and beneficiaries, split rules and execution, dashboard and history,
 settings and notifications, admin console, ledger and reliability. See
 `PRD.txt` for the full acceptance criteria.
+
+## License
+
+This project is provided as-is for assessment and portfolio purposes.
