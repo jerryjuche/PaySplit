@@ -12583,3 +12583,142 @@ a.adm-stat-card:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Customer mobile profile */
+.c-profile-mobile {
+  display: none;
+}
+
+.c-profile-desktop {
+  display: block;
+}
+
+@media (max-width: 768px) {
+  .c-profile-mobile {
+    display: block;
+  }
+
+  .c-profile-desktop {
+    display: none;
+  }
+
+  .cpm-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px 10px;
+  }
+
+  .cpm-header h1 {
+    font-size: 1.1rem;
+    font-weight: 700;
+  }
+
+  .cpm-card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 16px;
+    margin: 0 16px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    box-shadow: var(--shadow);
+    position: relative;
+  }
+
+  .cpm-avatar-wrap {
+    flex: 0 0 auto;
+  }
+
+  .cpm-user {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .cpm-user strong {
+    font-size: 0.95rem;
+  }
+
+  .cpm-user span {
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  .cpm-account {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+
+  .cpm-chevron {
+    position: absolute;
+    right: 16px;
+    top: 16px;
+    color: var(--muted);
+    font-size: 1.2rem;
+  }
+
+  .cpm-section {
+    padding: 0 16px 12px;
+  }
+
+  .cpm-section h2 {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--ink-2);
+    margin-bottom: 8px;
+  }
+
+  .cpm-menu {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+
+  .cpm-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-decoration: none;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+  }
+
+  .cpm-row:last-child {
+    border-bottom: 0;
+  }
+
+  .cpm-row span {
+    flex: 1;
+  }
+
+  .cpm-row svg {
+    color: var(--accent-strong);
+  }
+
+  .cpm-row.danger {
+    color: #d92d20;
+  }
+
+  .cpm-row.danger svg {
+    color: #d92d20;
+  }
+}

@@ -203,6 +203,7 @@ export function ProfilePage() {
   const [notifSaving, setNotifSaving] = useState(false)
 
   const [copiedAccount, setCopiedAccount] = useState(false)
+  const [biometrics, setBiometrics] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -351,8 +352,96 @@ export function ProfilePage() {
   const totalWalletKobo = wallets.reduce((sum, w) => sum + w.balance_kobo, 0)
 
   return (
-    <div className="c-page c-profile-page">
-      <div className="c-page-head">
+    <>
+      <div className="c-profile-mobile">
+        <header className="cpm-header">
+          <button type="button" className="circle-back" aria-label="Go back" onClick={() => navigate('/dashboard')}>
+            <BackIcon />
+          </button>
+          <h1>Profile</h1>
+          <span className="circle-back-spacer" />
+        </header>
+
+        <div className="cpm-card">
+          <div className="cpm-avatar-wrap">
+            <Avatar user={current} size={56} />
+          </div>
+          <div className="cpm-user">
+            <strong>{current?.full_name || 'Your profile'}</strong>
+            <span>@{handle}</span>
+          </div>
+          <div className="cpm-account">
+            <span>Account ID: {account}</span>
+            <button type="button" className="c-copy-btn" aria-label="Copy account id" onClick={() => navigator.clipboard.writeText(account).catch(() => undefined)}>
+              <CopyIcon size={14} />
+            </button>
+          </div>
+          <span className="cpm-chevron">›</span>
+        </div>
+
+        <div className="cpm-section">
+          <h2>Main</h2>
+          <div className="cpm-menu">
+            <Link to="/profile/account-details" className="cpm-row">
+              <BankIcon size={20} />
+              <span>Account Details</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+            <Link to="/profile/notifications" className="cpm-row">
+              <BellIcon size={20} />
+              <span>Notification Preference</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+          </div>
+        </div>
+
+        <div className="cpm-section">
+          <h2>Security</h2>
+          <div className="cpm-menu">
+            <Link to="/profile/password" className="cpm-row">
+              <LockIcon size={20} />
+              <span>Change Password</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+            <div className="cpm-row">
+              <ShieldIcon size={20} />
+              <span>2 Factor Authentication</span>
+              <ChevronRightIcon size={16} />
+            </div>
+            <Link to="/profile/devices" className="cpm-row">
+              <PhoneIcon size={20} />
+              <span>Device Management</span>
+              <ChevronRightIcon size={16} />
+            </Link>
+            <div className="cpm-row">
+              <BiometricsIcon size={20} />
+              <span>Biometrics</span>
+              <label className="pf-switch">
+                <input type="checkbox" checked={biometrics} onChange={() => setBiometrics((v) => !v)} aria-label="Biometrics" />
+                <span />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div className="cpm-section">
+          <h2>Actions</h2>
+          <div className="cpm-menu">
+            <button type="button" className="cpm-row danger" onClick={() => void handleLogout()}>
+              <LogoutIcon size={20} />
+              <span>Logout</span>
+            </button>
+            <button type="button" className="cpm-row danger" onClick={() => void handleDelete()} disabled={deleting}>
+              <TrashIcon size={20} />
+              <span>Delete Account</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="c-profile-desktop">
+        <div className="c-page c-profile-page">
+          <div className="c-page-head">
         <div>
           <h1>Profile &amp; Setting</h1>
           <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Profile & Setting' }]} />
@@ -596,6 +685,8 @@ export function ProfilePage() {
         </section>
       </div>
     </div>
+      </div>
+    </>
   )
 }
 
