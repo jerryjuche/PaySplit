@@ -101,6 +101,7 @@ export default function App() {
             <Route path="/activity" element={<ActivityPage />} />
             <Route path="/wallets" element={<WalletsPage />} />
             <Route path="/beneficiaries" element={<BeneficiariesPage />} />
+            <Route path="/rules" element={<RulesPage />} />
           </Route>
           <Route
             path="/profile"
@@ -171,14 +172,6 @@ export default function App() {
             element={
               <RequireAuth>
                 <SalaryPartitionsPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/rules"
-            element={
-              <RequireAuth>
-                <RulesPage />
               </RequireAuth>
             }
           />

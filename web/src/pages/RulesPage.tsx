@@ -3,8 +3,21 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { useLiveEvent } from '../live'
 import type { Bank, SplitPreview, SplitRule, Wallet } from '../types'
-import { MobileShell } from '../components/MobileShell'
-import { Alert, StatusBadge, formatDate, koboToNaira, nairaToKobo, titleCase } from '../ui'
+import { koboToNaira, nairaToKobo, titleCase } from '../ui'
+import {
+  AdminBreadcrumb,
+  FilterTabs,
+  Pagination,
+  Pill,
+  SearchBox,
+  dateTimeRows,
+  txStatusLabel,
+} from '../components/adminUi'
+import {
+  IconClose,
+  IconPencil,
+  IconTrash,
+} from '../components/AdminIcons'
 
 type Draft = {
   name: string
@@ -54,6 +67,9 @@ export function RulesPage() {
   const [editing, setEditing] = useState<SplitRule | 'new' | null>(null)
   const [draft, setDraft] = useState<Draft>(draftFromRule())
   const [resolving, setResolving] = useState(false)
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [page, setPage] = useState(1)
 
   async function load() {
     try {
@@ -246,11 +262,7 @@ export function RulesPage() {
     try {
       const res = await api.runNow(crypto.randomUUID())
       const amount = koboToNaira(res.run.allocated_kobo)
-      setNotice(
-        `Split complete: ${amount} allocated${
-          res.run.skipped ? `, ${res.run.skipped} rule(s) skipped` : ''
-        }.`,
-      )
+      setNotice(`Split complete: ${amount} allocated${res.run.skipped ? `, ${res.run.skipped} rule(s) skipped` : ''}.`)
       await loadPreview()
       await load()
     } catch (err) {
@@ -260,48 +272,56 @@ export function RulesPage() {
     }
   }
 
+  const filtered = rules
+    .slice()
+    .sort((a, b) => a.priority - b.priority)
+    .filter((rule) => {
+      const q = search.trim().toLowerCase()
+      if (filter === 'active' && !rule.active) return false
+      if (filter === 'paused' && rule.status !== 'paused') return false
+      if (!q) return true
+      return [rule.name, rule.destination, rule.bank_name, rule.account_name].join(' ').toLowerCase().includes(q)
+    })
+
+  const PAGE = 10
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE))
+  const safePage = Math.min(page, pageCount)
+  const visible = filtered.slice((safePage - 1) * PAGE, safePage * PAGE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, filter])
+
   const sheetNode = editing ? (
-    <div className="m-sheet-backdrop" role="presentation" onMouseDown={closeEditor}>
+    <div className="adm-modal-backdrop" role="presentation" onMouseDown={closeEditor}>
       <div
-        className="m-sheet"
+        className="adm-modal c-rule-modal"
         role="dialog"
         aria-modal="true"
         aria-label={editing === 'new' ? 'Add a split rule' : 'Edit split rule'}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="m-sheet-head">
-          <h2>{editing === 'new' ? 'Add a Split Rule' : 'Edit Split Rule'}</h2>
-          <button type="button" className="m-sheet-close" aria-label="Close" onClick={closeEditor}>
-            ×
+        <div className="adm-modal-head">
+          <h2>{editing === 'new' ? 'Create Split Rule' : 'Edit Split Rule'}</h2>
+          <button type="button" className="adm-icon-btn" aria-label="Close" onClick={closeEditor}>
+            <IconClose size={16} />
           </button>
         </div>
-        {notice ? <Alert tone="success">{notice}</Alert> : null}
-        {error ? <Alert tone="danger">{error}</Alert> : null}
-        <form className="pf-form" onSubmit={save}>
-          <label className="pf-field">
-            <span>Rule Name</span>
+        {notice ? <div className="adm-alert success">{notice}</div> : null}
+        {error ? <div className="adm-alert danger">{error}</div> : null}
+        <form className="adm-form-stack" onSubmit={save}>
+          <label className="adm-field">
+            <span>Rule Name *</span>
             <input
               value={draft.name}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-              placeholder="e.g. Rent savings"
+              placeholder="e.g Payment for gbese"
               required
             />
           </label>
-          <div className="mn-field-row">
-            <label className="pf-field">
-              <span>Destination</span>
-              <select
-                value={draft.destination}
-                onChange={(e) => setDraft((d) => ({ ...d, destination: e.target.value as Draft['destination'] }))}
-                disabled={editing !== 'new'}
-              >
-                <option value="save">Save to wallet</option>
-                <option value="transfer">Transfer to account</option>
-                <option value="bills">Pay a bill</option>
-              </select>
-            </label>
-            <label className="pf-field">
-              <span>Priority (1 runs first)</span>
+          <div className="adm-field-grid two">
+            <label className="adm-field">
+              <span>Priority</span>
               <input
                 type="number"
                 min={1}
@@ -310,11 +330,23 @@ export function RulesPage() {
                 onChange={(e) => setDraft((d) => ({ ...d, priority: e.target.value }))}
               />
             </label>
+            <label className="adm-field">
+              <span>Destination Type *</span>
+              <select
+                value={draft.destination}
+                onChange={(e) => setDraft((d) => ({ ...d, destination: e.target.value as Draft['destination'] }))}
+                disabled={editing !== 'new'}
+              >
+                <option value="save">Move to Wallet</option>
+                <option value="transfer">Send to Beneficiary</option>
+                <option value="bills">Pay a bill</option>
+              </select>
+            </label>
           </div>
 
           {draft.destination === 'save' ? (
-            <label className="pf-field">
-              <span>Wallet</span>
+            <label className="adm-field">
+              <span>Select Wallet *</span>
               <select
                 value={draft.wallet_id}
                 onChange={(e) => setDraft((d) => ({ ...d, wallet_id: e.target.value }))}
@@ -322,14 +354,14 @@ export function RulesPage() {
                 <option value="">Default savings wallet</option>
                 {wallets.map((wallet) => (
                   <option key={wallet.id} value={wallet.id}>
-                    {wallet.name}
+                    {wallet.name} (current bal: {koboToNaira(wallet.balance_kobo)})
                   </option>
                 ))}
               </select>
             </label>
           ) : (
             <>
-              <label className="pf-field">
+              <label className="adm-field">
                 <span>Bank</span>
                 <select
                   value={draft.bank_code}
@@ -348,9 +380,9 @@ export function RulesPage() {
                 </select>
               </label>
               {testMode ? (
-                <p className="m-hint">Test mode: choose Zenith Bank (057) with account 1000000001 for sandbox payouts.</p>
+                <p className="adm-muted">Test mode: choose Zenith Bank (057) with account 1000000001 for sandbox payouts.</p>
               ) : null}
-              <label className="pf-field">
+              <label className="adm-field">
                 <span>Account Number</span>
                 <input
                   inputMode="numeric"
@@ -361,10 +393,10 @@ export function RulesPage() {
                   required
                 />
               </label>
-              <button type="button" className="m-resolve-btn" onClick={resolveAccount} disabled={resolving}>
+              <button type="button" className="adm-btn ghost sm" onClick={resolveAccount} disabled={resolving}>
                 {resolving ? 'Resolving…' : draft.account_name ? `Verified: ${draft.account_name}` : 'Resolve account'}
               </button>
-              <label className="pf-field">
+              <label className="adm-field">
                 <span>Account Name</span>
                 <input
                   value={draft.account_name}
@@ -376,8 +408,8 @@ export function RulesPage() {
             </>
           )}
 
-          <div className="mn-field-row">
-            <label className="pf-field">
+          <div className="adm-field-grid two">
+            <label className="adm-field">
               <span>Allocation Method</span>
               <select
                 value={draft.allocation_method}
@@ -385,35 +417,35 @@ export function RulesPage() {
                   setDraft((d) => ({ ...d, allocation_method: e.target.value as Draft['allocation_method'] }))
                 }
               >
-                <option value="percentage">Percentage</option>
-                <option value="fixed">Fixed amount</option>
+                <option value="percentage">Percentage (%)</option>
+                <option value="fixed">Fixed Amount (₦)</option>
               </select>
             </label>
             {draft.allocation_method === 'percentage' ? (
-              <label className="pf-field">
-                <span>Percent of Salary</span>
+              <label className="adm-field">
+                <span>Value *</span>
                 <input
                   inputMode="decimal"
                   value={draft.percent}
                   onChange={(e) => setDraft((d) => ({ ...d, percent: e.target.value }))}
-                  placeholder="10"
+                  placeholder="e.g. 10"
                   required
                 />
               </label>
             ) : (
-              <label className="pf-field">
-                <span>Amount (₦)</span>
+              <label className="adm-field">
+                <span>Value *</span>
                 <input
                   inputMode="decimal"
                   value={draft.amount}
                   onChange={(e) => setDraft((d) => ({ ...d, amount: e.target.value }))}
-                  placeholder="50,000"
+                  placeholder="e.g. ₦30,000"
                   required
                 />
               </label>
             )}
           </div>
-          <p className="m-soft-note mn-field-hint">{activePercent.toFixed(2)}% active by percentage right now.</p>
+          <p className="adm-muted">{activePercent.toFixed(2)}% active by percentage right now.</p>
 
           <label className="mn-toggle-row">
             <span>
@@ -431,12 +463,12 @@ export function RulesPage() {
             </span>
           </label>
 
-          <div className="m-sheet-actions">
-            <button type="button" className="m-btn-ghost" onClick={closeEditor} disabled={busy}>
+          <div className="adm-modal-actions">
+            <button type="button" className="adm-btn ghost" onClick={closeEditor} disabled={busy}>
               Cancel
             </button>
-            <button type="submit" className="m-btn-primary" disabled={busy}>
-              {busy ? 'Saving…' : editing === 'new' ? 'Add Rule' : 'Save Changes'}
+            <button type="submit" className="adm-btn primary" disabled={busy}>
+              {busy ? 'Saving…' : editing === 'new' ? 'Save Rule' : 'Save Changes'}
             </button>
           </div>
         </form>
@@ -446,187 +478,257 @@ export function RulesPage() {
 
   if (loading) {
     return (
-      <MobileShell title="Split Rules" tabbar>
-        <div className="pf-empty">Loading split rules…</div>
-      </MobileShell>
+      <div className="c-page">
+        <div className="adm-loading inline">
+          <span className="adm-spinner" /> Loading split rules…
+        </div>
+      </div>
     )
   }
 
   return (
-    <MobileShell
-      title="Split Rules"
-      tabbar
-      right={
-        <button type="button" className="m-top-action" onClick={openNew}>
-          Add
+    <div className="c-page">
+      <div className="c-page-head">
+        <div>
+          <h1>Split Rules</h1>
+          <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Split Rules' }]} />
+        </div>
+        <button type="button" className="adm-btn primary" onClick={openNew}>
+          + Create Split Rule
         </button>
-      }
-      overlay={sheetNode}
-    >
-      {notice && !editing ? <Alert tone="success">{notice}</Alert> : null}
-      {error && !editing ? <Alert tone="danger">{error}</Alert> : null}
-      {user?.kyc_status !== 'approved' ? (
-        <Alert tone="warning">Identity verification is required before a rule can be active.</Alert>
-      ) : null}
-      {!user?.email_verified ? <Alert tone="warning">Verify your email to edit rules.</Alert> : null}
+      </div>
 
-      <div className="mn-stats">
-        <div className="pf-card mn-stat">
-          <span>Active percentage</span>
-          <strong className={activePercent > 100 ? 'mn-danger' : ''}>{activePercent.toFixed(2)}%</strong>
-          <em>{activePercent > 100 ? 'Over 100% — pause a rule' : 'of salary by percentage'}</em>
+      {notice && !editing ? <div className="adm-alert success">{notice}</div> : null}
+      {error && !editing ? <div className="adm-alert danger">{error}</div> : null}
+      {user?.kyc_status !== 'approved' ? (
+        <div className="adm-alert warning">Identity verification is required before a rule can be active.</div>
+      ) : null}
+      {!user?.email_verified ? (
+        <div className="adm-alert warning">Verify your email to edit rules.</div>
+      ) : null}
+
+      <section className="c-card c-rules-banner">
+        <div className="c-rules-banner-left">
+          <h2>
+            You have {activeCount} active split rule{activeCount === 1 ? '' : 's'}
+          </h2>
+          <p>
+            Total allocated: {activePercent.toFixed(2)}% of monthly salary ·{' '}
+            {activePercent > 100 ? 'Over 100% — pause a rule' : 'Within limit'}
+          </p>
         </div>
-        <div className="pf-card mn-stat">
-          <span>Active rules</span>
-          <strong>
-            {activeCount}
-            <small> / {rules.length}</small>
-          </strong>
-          <em>of total rules</em>
+        <div className="c-rules-banner-actions">
+          <button type="button" className="adm-btn primary" onClick={() => void runNow()} disabled={running || activeCount === 0}>
+            {running ? 'Splitting…' : 'Split Now'}
+          </button>
+          <button type="button" className="adm-btn ghost" onClick={openNew}>
+            + Create Split Rule
+          </button>
         </div>
-        <div className="pf-card mn-stat">
-          <span>Available salary</span>
-          <strong>{koboToNaira(preview?.salary_available_kobo ?? 0)}</strong>
-          <em>{preview ? `${preview.items.length} planned allocations` : 'No preview'}</em>
+      </section>
+
+      <div className="c-stat-grid four">
+        <div className="c-stat-card">
+          <div className="c-stat-head">
+            <span>Active percentage</span>
+          </div>
+          <strong className={`c-stat-value ${activePercent > 100 ? 'danger' : ''}`}>{activePercent.toFixed(2)}%</strong>
+          <div className="c-stat-note">
+            <span>{activePercent > 100 ? 'Over 100%' : 'of salary by percentage'}</span>
+          </div>
         </div>
-        <div className="pf-card mn-stat">
-          <span>Priority order</span>
-          <strong>1 → 10</strong>
-          <em>Lower runs first</em>
+        <div className="c-stat-card">
+          <div className="c-stat-head">
+            <span>Active rules</span>
+          </div>
+          <strong className="c-stat-value">{activeCount}</strong>
+          <div className="c-stat-note">
+            <span>of {rules.length} total rules</span>
+          </div>
+        </div>
+        <div className="c-stat-card">
+          <div className="c-stat-head">
+            <span>Salary available</span>
+          </div>
+          <strong className="c-stat-value small">{koboToNaira(preview?.salary_available_kobo ?? 0)}</strong>
+          <div className="c-stat-note">
+            <span>{preview ? `${preview.items.length} planned allocations` : 'No preview'}</span>
+          </div>
+        </div>
+        <div className="c-stat-card">
+          <div className="c-stat-head">
+            <span>Priority order</span>
+          </div>
+          <strong className="c-stat-value">1 → 10</strong>
+          <div className="c-stat-note">
+            <span>Lower runs first</span>
+          </div>
         </div>
       </div>
 
-      {rules.length === 0 ? (
-        <div className="pf-empty">
-          <p>No rules yet. Add a rule for savings, a transfer, or a bill. Fixed and percentage amounts are supported.</p>
-          <button type="button" className="p-btn pf-empty-btn" onClick={openNew}>
-            Create Your First Rule
-          </button>
-        </div>
-      ) : (
-        <>
-          <h2 className="pf-section-title">Your rules</h2>
-          <div className="sp-rule-list">
-            {rules
-              .slice()
-              .sort((a, b) => a.priority - b.priority)
-              .map((rule) => (
-                <article className={`sp-rule-card mn-rule-card ${rule.active ? 'active' : ''}`} key={rule.id}>
-                  <div className="sp-rule-top">
-                    <div className="mn-rule-head">
-                      <span className="priority-badge">{rule.priority}</span>
-                      <div className="sp-rule-name">
-                        <strong>{rule.name}</strong>
-                        <span>
-                          {titleCase(rule.destination)} ·{' '}
-                          {rule.allocation_method === 'fixed'
-                            ? koboToNaira(rule.amount_kobo ?? 0)
-                            : `${(rule.value_bps / 100).toFixed(2)}%`}
-                        </span>
-                      </div>
-                    </div>
-                    <StatusBadge status={rule.status} />
-                  </div>
-                  <div className="mn-rule-meta">
-                    {rule.wallet_id ? <span>Wallet rule</span> : null}
-                    {rule.bank_name ? <span>{rule.bank_name}</span> : null}
-                    {rule.account_number ? <span className="mono">{rule.account_number}</span> : null}
-                    {rule.account_name ? <span>{rule.account_name}</span> : null}
-                    {rule.created_at ? <span>Created {formatDate(rule.created_at)}</span> : null}
-                  </div>
-                  <div className="mn-rule-actions">
-                    <button type="button" className="mn-mini-btn" onClick={() => openEdit(rule)} disabled={busy}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className={`mn-mini-btn ${rule.active ? '' : 'primary'}`}
-                      onClick={() => void toggle(rule)}
-                      disabled={busy}
-                    >
-                      {rule.active ? 'Pause' : rule.status === 'paused' ? 'Resume' : 'Activate'}
-                    </button>
-                    <button
-                      type="button"
-                      className="mn-mini-btn danger"
-                      onClick={() => void remove(rule)}
-                      disabled={busy}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </article>
-              ))}
+      <section className="c-panel">
+        <div className="c-panel-head">
+          <h2>All Salary Rules</h2>
+          <div className="c-panel-tools">
+            <SearchBox value={search} onChange={setSearch} placeholder="Search" />
+            <FilterTabs
+              tabs={[
+                { key: 'all', label: 'All' },
+                { key: 'active', label: 'Active' },
+                { key: 'paused', label: 'Paused' },
+              ]}
+              value={filter}
+              onChange={setFilter}
+            />
           </div>
-        </>
-      )}
+        </div>
+        {visible.length === 0 ? (
+          <div className="adm-empty">
+            {rules.length === 0 ? 'No rules yet. Create your first split rule.' : 'No rules match the filter.'}
+          </div>
+        ) : (
+          <div className="c-table-wrap">
+            <table className="c-table">
+              <thead>
+                <tr>
+                  <th>Rule Name</th>
+                  <th>Destination Type</th>
+                  <th>Priority</th>
+                  <th>Method</th>
+                  <th>Value</th>
+                  <th>Status</th>
+                  <th className="right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((rule) => {
+                  const status = txStatusLabel(rule.status)
+                  return (
+                    <tr key={rule.id}>
+                      <td>
+                        <strong>{rule.name}</strong>
+                        {rule.wallet_id || rule.bank_name ? (
+                          <div className="adm-muted small">
+                            {rule.wallet_id ? 'Wallet rule' : rule.bank_name}
+                            {rule.account_name ? ` · ${rule.account_name}` : ''}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td>
+                        <span className="adm-cat-pill">
+                          {rule.destination === 'save' ? 'Move to Wallet' : rule.destination === 'transfer' ? 'Send to Beneficiary' : 'Pay a bill'}
+                        </span>
+                      </td>
+                      <td>{rule.priority}</td>
+                      <td>{titleCase(rule.allocation_method)}</td>
+                      <td className="adm-strong">
+                        {rule.allocation_method === 'fixed' ? koboToNaira(rule.amount_kobo ?? 0) : `${(rule.value_bps / 100).toFixed(2)}%`}
+                      </td>
+                      <td>
+                        <Pill tone={status.tone}>{status.label}</Pill>
+                      </td>
+                      <td className="right">
+                        <div className="adm-row-actions">
+                          <button type="button" className="adm-eye" aria-label={`Edit ${rule.name}`} onClick={() => openEdit(rule)}>
+                            <IconPencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-eye"
+                            aria-label={rule.active ? `Pause ${rule.name}` : `Activate ${rule.name}`}
+                            onClick={() => void toggle(rule)}
+                            disabled={busy}
+                          >
+                            <span className="adm-mini-glyph">{rule.active ? '⏸' : '▶'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-eye danger"
+                            aria-label={`Delete ${rule.name}`}
+                            onClick={() => void remove(rule)}
+                            disabled={busy}
+                          >
+                            <IconTrash size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="c-panel-foot">
+          <span>Showing {visible.length} of {filtered.length} rules</span>
+          <Pagination page={safePage} pageCount={pageCount} onChange={setPage} />
+        </div>
+      </section>
 
-      <section className="pf-card mn-preview-card">
-        <div className="mn-card-head">
+      <section className="c-card">
+        <div className="c-card-head">
           <h2>Run Preview</h2>
-          <button type="button" className="mn-mini-btn" onClick={() => void loadPreview()} disabled={previewing}>
+          <button type="button" className="adm-btn ghost sm" onClick={() => void loadPreview()} disabled={previewing}>
             {previewing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
         {!preview || preview.items.length === 0 ? (
-          <p className="wl-empty">The preview appears when you have active rules and salary available.</p>
+          <div className="adm-empty">The preview appears when you have active rules and salary available.</div>
         ) : (
-          <div className="mn-preview-body">
-            <div className="preview-total">
+          <div className="c-preview-body">
+            <div className="c-preview-total">
               <span>Salary available</span>
               <strong>{koboToNaira(preview.salary_available_kobo)}</strong>
             </div>
-            <div className="preview-list">
+            <div className="c-preview-list">
               {preview.items.map((item, index) => (
-                <div className="preview-row" key={`${item.rule_id ?? item.name}-${index}`}>
-                  <span className={`dot ${item.status === 'skipped' ? 'dot-danger' : 'dot-success'}`} />
-                  <div className="grow">
+                <div className="c-preview-row" key={`${item.rule_id ?? item.name}-${index}`}>
+                  <span className={`c-preview-dot ${item.status === 'skipped' ? 'danger' : 'success'}`} />
+                  <div className="c-preview-grow">
                     <strong>{item.name}</strong>
-                    <span className="muted small">
-                      {item.allocation_method === 'fixed'
-                        ? 'Fixed amount'
-                        : `${(item.value_bps / 100).toFixed(2)}%`}
+                    <span className="adm-muted small">
+                      {item.allocation_method === 'fixed' ? 'Fixed amount' : `${(item.value_bps / 100).toFixed(2)}%`}
                       {item.status === 'skipped' ? ` · ${titleCase(item.skip_reason ?? 'skipped')}` : ''}
                     </span>
                   </div>
-                  <span className="strong">{koboToNaira(item.amount_kobo)}</span>
+                  <span className="adm-strong">{koboToNaira(item.amount_kobo)}</span>
                 </div>
               ))}
             </div>
-            <div className="preview-summary">
+            <div className="c-preview-summary">
               <div>
-                <span className="muted">Allocated</span>
+                <span className="adm-muted">Allocated</span>
                 <strong>{koboToNaira(preview.allocated_kobo)}</strong>
               </div>
               <div>
-                <span className="muted">Left in salary</span>
+                <span className="adm-muted">Left in salary</span>
                 <strong>{koboToNaira(preview.remainder_kobo)}</strong>
               </div>
             </div>
             <button
               type="button"
-              className="p-btn mn-split-now"
+              className="adm-btn primary"
               onClick={() => void runNow()}
               disabled={running || activeCount === 0 || preview.salary_available_kobo <= 0}
             >
               {running ? 'Splitting…' : 'Split Now'}
             </button>
-            <p className="m-soft-note">
-              Run now uses an idempotency key; a repeated tap cannot send a transfer twice.
-            </p>
+            <p className="adm-muted small">Run now uses an idempotency key; a repeated tap cannot send a transfer twice.</p>
           </div>
         )}
       </section>
 
-      <section className="pf-card mn-how-card">
+      <section className="c-card">
         <h2>How it works</h2>
-        <ol className="steps-list">
+        <ol className="c-steps-list">
           <li>Percentage rules are calculated from the salary amount.</li>
           <li>Fixed rules take their exact amount when enough remains.</li>
           <li>When money runs out, remaining rules are skipped and shown in history.</li>
           <li>Active percentages must not exceed 100%.</li>
         </ol>
       </section>
-    </MobileShell>
+
+      {sheetNode}
+    </div>
   )
 }
