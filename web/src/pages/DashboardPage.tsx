@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api'
+import { CompleteSetupModal } from '../components/CompleteSetupModal'
 import { useAuth } from '../auth'
 import { useLiveEvent } from '../live'
 import type { CashflowMonth, Dashboard, SplitRunSummary, Transaction, Wallet } from '../types'
@@ -284,12 +286,14 @@ function buildActivityRows(data: Dashboard): ActivityRow[] {
 }
 
 export function DashboardPage() {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const [data, setData] = useState<Dashboard | null>(null)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [noticeIndex, setNoticeIndex] = useState(0)
   const [range, setRange] = useState<'3' | '6'>('6')
+  const [setupOpen, setSetupOpen] = useState(false)
   const [activitySearch, setActivitySearch] = useState('')
   const [activityFilter, setActivityFilter] = useState('all')
   const location = useLocation()
@@ -432,7 +436,7 @@ export function DashboardPage() {
         </div>
 
         {step ? (
-          <Link to={step.to} className="cm-onboarding-banner">
+          <button type="button" className="cm-onboarding-banner" onClick={() => setSetupOpen(true)}>
             <span className="cm-onboarding-icon">
               <IconTrend size={16} />
             </span>
@@ -441,7 +445,7 @@ export function DashboardPage() {
               <span>{step.body}</span>
             </div>
             <IconChevronRight size={16} />
-          </Link>
+          </button>
         ) : null}
 
         <section className="cm-card cm-partition">
@@ -830,6 +834,16 @@ export function DashboardPage() {
       </div>
     </div>
     </div>
+      {setupOpen && step ? (
+        <CompleteSetupModal
+          progress={50}
+          onClose={() => setSetupOpen(false)}
+          onContinue={() => {
+            setSetupOpen(false)
+            navigate(step.to)
+          }}
+        />
+      ) : null}
   </>
   )
 }

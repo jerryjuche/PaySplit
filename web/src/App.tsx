@@ -13,6 +13,7 @@ import { AdminUserDetailPage } from './pages/AdminUserDetailPage'
 import { AdminUsersPage } from './pages/AdminUsersPage'
 import { BeneficiariesPage } from './pages/BeneficiariesPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { NotificationsListPage } from './pages/NotificationsPage'
 import { KYCPage } from './pages/KYCPage'
 import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
@@ -100,6 +101,7 @@ export default function App() {
             }
           >
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/notifications" element={<NotificationsListPage />} />
             <Route path="/activity" element={<ActivityPage />} />
             <Route path="/wallets" element={<WalletsPage />} />
             <Route path="/beneficiaries" element={<BeneficiariesPage />} />

@@ -12884,3 +12884,242 @@ a.adm-stat-card:hover {
   color: var(--muted);
   line-height: 1.35;
 }
+
+/* Notifications page (mobile) */
+.c-notif-page {
+  padding: 16px 16px 90px;
+}
+
+.c-notif-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.c-notif-header h1 {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.c-notif-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.c-notif-tabs button {
+  border: 0;
+  background: #eef2f7;
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.c-notif-tabs button.active {
+  background: var(--ink);
+  color: #fff;
+}
+
+.c-notif-group {
+  margin-bottom: 16px;
+}
+
+.c-notif-group h2 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+  color: var(--ink-2);
+}
+
+.c-notif-card {
+  display: flex;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow);
+}
+
+.c-notif-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.c-notif-card strong {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 2px;
+}
+
+.c-notif-card p {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+/* Complete setup overlay */
+.c-setup-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: grid;
+  place-items: center;
+  z-index: 60;
+  padding: 20px;
+}
+
+.c-setup-card {
+  width: 100%;
+  max-width: 360px;
+  background: #fff;
+  border-radius: 20px;
+  padding: 20px 18px 18px;
+  box-shadow: 0 20px 40px -20px rgba(15, 23, 42, 0.5);
+  position: relative;
+  text-align: center;
+}
+
+.c-setup-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  background: #f0f3f8;
+  color: var(--ink-2);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.c-setup-progress {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 12px;
+}
+
+.c-setup-ring {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.c-setup-ring .track {
+  fill: none;
+  stroke: #e6e9ef;
+  stroke-width: 8;
+}
+
+.c-setup-ring .fill {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s ease;
+}
+
+.c-setup-percent {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 750;
+  font-size: 1.1rem;
+}
+
+.c-setup-card h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.c-setup-card p {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0 0 2px;
+}
+
+.c-setup-steps {
+  margin: 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.c-setup-step {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  text-align: left;
+}
+
+.c-setup-badges {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.c-setup-step-badge {
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.c-setup-step-badge.grey {
+  background: #9aa4b2;
+}
+
+.c-setup-done-badge {
+  background: #22c55e;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.c-setup-step strong {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 2px;
+}
+
+.c-setup-step span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.c-setup-connector {
+  width: 2px;
+  height: 10px;
+  background: var(--accent);
+  margin: 0 auto;
+  opacity: 0.4;
+}
+
+.c-setup-cta {
+  width: 100%;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
