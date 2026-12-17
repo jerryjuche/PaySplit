@@ -487,10 +487,118 @@ export function RulesPage() {
   }
 
   return (
-    <div className="c-page">
-      <div className="c-page-head">
-        <div>
-          <h1>Split Rules</h1>
+    <>
+      <div className="c-rules-mobile">
+        <h1 className="crm-title">Split Rules</h1>
+
+        <section className="crm-progress-card">
+          <div className="crm-progress-head">
+            <span>Allocation Progress</span>
+            <strong>{activePercent.toFixed(0)}% of Salary</strong>
+          </div>
+          <div className="crm-progress-bar">
+            {rules
+              .filter((r) => r.active)
+              .map((rule, i) => {
+                const width = rule.allocation_method === 'percentage' ? rule.value_bps / 100 : 0
+                if (width <= 0) return null
+                return (
+                  <span
+                    key={rule.id}
+                    className={`crm-seg crm-seg-${i % 4}`}
+                    style={{ width: `${width}%` }}
+                    title={rule.name}
+                  />
+                )
+              })}
+            <span className="crm-seg-remainder" style={{ width: `${Math.max(0, 100 - activePercent)}%` }} />
+          </div>
+          <div className="crm-legend">
+            {rules.filter((r) => r.active).slice(0, 6).map((rule, i) => (
+              <span key={rule.id}>
+                <i className={`crm-dot crm-seg-${i % 4}`} /> {rule.name}
+              </span>
+            ))}
+            <span>
+              <i className="crm-dot crm-dot-remainder" /> Spend Balance
+            </span>
+          </div>
+        </section>
+
+        <div className="crm-metrics">
+          <div className="crm-metric">
+            <span>Monthly Salary Baseline</span>
+            <strong>{koboToNaira(preview?.salary_available_kobo ?? 0)}</strong>
+          </div>
+          <div className="crm-metric">
+            <span>Spend Account Remainder</span>
+            <strong className="green">{koboToNaira(preview?.remainder_kobo ?? 0)}</strong>
+          </div>
+          <div className="crm-metric">
+            <span>Total Allocated</span>
+            <strong>{koboToNaira(preview?.allocated_kobo ?? 0)}</strong>
+          </div>
+          <div className="crm-metric">
+            <span>Total Unallocated</span>
+            <strong>{koboToNaira(preview?.remainder_kobo ?? 0)}</strong>
+          </div>
+        </div>
+
+        <div className="crm-rules-head">
+          <h2>Salary Rules</h2>
+          <div className="crm-filters">
+            {[
+              { key: 'all', label: 'All' },
+              { key: 'active', label: 'Active' },
+              { key: 'paused', label: 'Paused' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={filter === tab.key ? 'active' : ''}
+                onClick={() => setFilter(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="crm-add" onClick={openNew}>
+            + Add New Rule
+          </button>
+        </div>
+
+        <div className="crm-rule-list">
+          {visible.length === 0 ? (
+            <div className="adm-empty">{rules.length === 0 ? 'No rules yet. Create your first split rule.' : 'No rules match the filter.'}</div>
+          ) : (
+            visible.map((rule) => {
+              const status = txStatusLabel(rule.status)
+              return (
+                <div key={rule.id} className="crm-rule-card">
+                  <div className="crm-rule-left">
+                    <strong>{rule.name}</strong>
+                    <em>
+                      {rule.destination === 'save' ? 'Wallet' : rule.destination === 'transfer' ? 'Beneficiary Account' : 'Bills'}
+                    </em>
+                  </div>
+                  <div className="crm-rule-right">
+                    <span className="crm-badge">{rule.allocation_method === 'fixed' ? 'Fixed Amount' : 'Percentage'}</span>
+                    <button type="button" className="crm-chevron" onClick={() => openEdit(rule)} aria-label={`Edit ${rule.name}`}>
+                      ›
+                    </button>
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      <div className="c-rules-desktop">
+        <div className="c-page">
+          <div className="c-page-head">
+            <div>
+              <h1>Split Rules</h1>
           <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Split Rules' }]} />
         </div>
         <button type="button" className="adm-btn primary" onClick={openNew}>
@@ -730,5 +838,7 @@ export function RulesPage() {
 
       {sheetNode}
     </div>
+      </div>
+    </>
   )
 }
