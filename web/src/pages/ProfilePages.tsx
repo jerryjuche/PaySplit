@@ -280,7 +280,7 @@ export function ProfilePage() {
     }
     setSaving(true)
     try {
-      const monthlySalaryKobo = Math.round(Number(monthlySalary.replace(/[^\\d.]/g, '') || '0') * 100)
+      const monthlySalaryKobo = Math.round(Number(monthlySalary.replace(/[^\d.]/g, '') || '0') * 100)
       const res = await api.updateMe({
         first_name: parts[0],
         last_name: parts.slice(1).join(' '),
@@ -600,7 +600,7 @@ export function ProfilePage() {
                   <span>Monthly Salary Amount</span>
                   <input
                     value={monthlySalary}
-                    onChange={(e) => setMonthlySalary(e.target.value.replace(/[^\\d,.]/g, ''))}
+                    onChange={(e) => setMonthlySalary(e.target.value.replace(/[^\d,.]/g, ''))}
                     inputMode="decimal"
                     placeholder="850,000"
                   />

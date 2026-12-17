@@ -255,7 +255,7 @@ export function BeneficiariesPage() {
                 <span>Account Number (10 Digits)</span>
                 <input
                   value={form.account_number}
-                  onChange={(e) => setForm((f) => ({ ...f, account_number: e.target.value.replace(/\\D/g, '').slice(0, 10) }))}
+                  onChange={(e) => setForm((f) => ({ ...f, account_number: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
                   inputMode="numeric"
                   placeholder="e.g. 1234567890"
                   maxLength={10}

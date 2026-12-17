@@ -260,7 +260,7 @@ export function WalletsPage() {
             <span>Target Amount (optional)</span>
             <input
               value={form.target}
-              onChange={(e) => setForm((f) => ({ ...f, target: e.target.value.replace(/[^\\d,.]/g, '') }))}
+              onChange={(e) => setForm((f) => ({ ...f, target: e.target.value.replace(/[^\d,.]/g, '') }))}
               inputMode="decimal"
               placeholder="e.g. 500,000"
             />
@@ -365,7 +365,7 @@ export function WalletsPage() {
               <span>Amount (₦)</span>
               <input
                 value={amount}
-                onChange={(e) => setAmount(e.target.value.replace(/[^\\d,.]/g, ''))}
+                onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))}
                 inputMode="decimal"
                 placeholder="10,000"
               />
