@@ -57,7 +57,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthFrame>
+    <AuthFrame topRight={<>Don&apos;t have an account? <Link to="/register" className="p-link">Sign Up</Link></>}>
       <AuthBlock className="p-heading">
         <div className="auth-logo">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -69,7 +69,7 @@ export function LoginPage() {
         </div>
         {admin ? <span className="p-mode-pill">Admin sign in</span> : null}
         <h1 className="p-title">Welcome back!</h1>
-        <p className="p-sub">Please enter your details, to log in to your account</p>
+        <p className="p-sub">Enter your details, to log in to your account</p>
       </AuthBlock>
 
       {notice ? (
@@ -135,21 +135,18 @@ export function LoginPage() {
 
         <AuthBlock>
           <m.button type="submit" className="p-btn" whileTap={{ scale: 0.98 }} disabled={busy}>
-            {busy ? 'Logging in…' : 'Confirm'}
+            {busy ? 'Logging in…' : 'Login'}
           </m.button>
         </AuthBlock>
       </form>
 
       <AuthBlock className="p-bottom">
         <p className="p-bottom-text">
-          Don&apos;t have an account?{' '}
-          <Link to="/register" className="p-link">
-            Create One
-          </Link>
+          Not Progress?{' '}
+          <button type="button" className="p-link p-link-button" onClick={switchAccount}>
+            Switch Account
+          </button>
         </p>
-        <Link to="/admin/login" className="p-admin-link">
-          Admin sign in
-        </Link>
       </AuthBlock>
     </AuthFrame>
   )
