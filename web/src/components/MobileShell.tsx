@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BackIcon } from './ProfileIcons'
+import { MobileTabBar } from './MobileTabBar'
 
 export function MobileShell({
   title,
@@ -10,6 +11,7 @@ export function MobileShell({
   children,
   overlay,
   className = '',
+  tabbar = false,
 }: {
   title?: string
   backTo?: string
@@ -18,6 +20,7 @@ export function MobileShell({
   children: ReactNode
   overlay?: ReactNode
   className?: string
+  tabbar?: boolean
 }) {
   const navigate = useNavigate()
 
@@ -28,7 +31,7 @@ export function MobileShell({
 
   return (
     <div className="m-stage">
-      <div className={`m-frame ${className}`}>
+      <div className={`m-frame ${tabbar ? 'has-tabbar' : ''} ${className}`}>
         <div className={`m-top ${title ? '' : 'no-title'}`}>
           <button type="button" className="circle-back" aria-label="Go back" onClick={goBack}>
             <BackIcon />
@@ -37,6 +40,7 @@ export function MobileShell({
           {right ? <div className="m-top-right">{right}</div> : <span className="circle-back-spacer" />}
         </div>
         <div className="m-body">{children}</div>
+        {tabbar ? <MobileTabBar /> : null}
         {overlay}
       </div>
     </div>

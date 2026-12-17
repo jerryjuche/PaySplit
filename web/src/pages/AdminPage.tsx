@@ -347,20 +347,20 @@ function AdminConsole() {
                   <tbody>
                     {filtered.map((item) => (
                       <tr key={item.user.id} className="clickable" onClick={() => openUser(item)}>
-                        <td>
+                        <td data-label="Customer">
                           <strong>{item.user.full_name || 'Unnamed'}</strong>
                           <div className="muted small">{item.user.email}</div>
                         </td>
-                        <td><StatusBadge status={item.user.kyc_status} /></td>
-                        <td><StatusBadge status={item.va_status || 'none'} /></td>
-                        <td>
+                        <td data-label="KYC"><StatusBadge status={item.user.kyc_status} /></td>
+                        <td data-label="Salary account"><StatusBadge status={item.va_status || 'none'} /></td>
+                        <td data-label="Pay-in">
                           {item.payin_eligible ? (
                             <Badge tone="success">Eligible</Badge>
                           ) : (
                             <span className="muted small">{titleCase(item.ineligible_reason || 'No')}</span>
                           )}
                         </td>
-                        <td className="right muted">{formatDate(item.user.created_at)}</td>
+                        <td data-label="Created" className="right muted">{formatDate(item.user.created_at)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -391,15 +391,15 @@ function AdminConsole() {
                       const checkoutUrl = payin.checkout_url || ''
                       return (
                         <tr key={payin.id}>
-                          <td className="mono small">{payin.reference || payin.id.slice(0, 8)}</td>
-                          <td>
+                          <td data-label="Reference" className="mono small">{payin.reference || payin.id.slice(0, 8)}</td>
+                          <td data-label="Customer">
                             <div>{user?.full_name || payin.user_id.slice(0, 8)}</div>
                             <div className="muted tiny">{user?.email}</div>
                           </td>
-                          <td><StatusBadge status={payin.status} /></td>
-                          <td className="right strong">{koboToNaira(payin.amount_kobo)}</td>
-                          <td className="right muted">{formatDate(payin.created_at)}</td>
-                          <td className="right">
+                          <td data-label="Status"><StatusBadge status={payin.status} /></td>
+                          <td data-label="Amount" className="right strong">{koboToNaira(payin.amount_kobo)}</td>
+                          <td data-label="Created" className="right muted">{formatDate(payin.created_at)}</td>
+                          <td data-label="Actions" className="right">
                             {payin.status !== 'paid' ? (
                               <div className="row gap end">
                                 {checkoutUrl ? (

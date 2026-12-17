@@ -173,16 +173,44 @@ export default function App() {
             }
           />
           <Route
+            path="/wallets"
+            element={
+              <RequireAuth>
+                <WalletsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/rules"
+            element={
+              <RequireAuth>
+                <RulesPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/activity"
+            element={
+              <RequireAuth>
+                <ActivityPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <RequireAuth>
+                <SettingsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
             element={
               <RequireAuth>
                 <Layout />
               </RequireAuth>
             }
           >
-            <Route path="/wallets" element={<WalletsPage />} />
-            <Route path="/rules" element={<RulesPage />} />
-            <Route path="/activity" element={<ActivityPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
             <Route
               path="/admin"
               element={

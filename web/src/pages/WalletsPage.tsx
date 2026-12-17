@@ -2,47 +2,37 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type { Transaction, Wallet } from '../types'
-import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Field,
-  Input,
-  Loading,
-  PageHeader,
-  Select,
-  StatusBadge,
-  formatDate,
-  koboToNaira,
-  nairaToKobo,
-  titleCase,
-} from '../ui'
+import { MobileShell } from '../components/MobileShell'
+import { ChevronRightIcon } from '../components/ProfileIcons'
+import { Alert, StatusBadge, formatDate, koboToNaira, nairaToKobo, titleCase } from '../ui'
 
 const categories = ['Savings', 'Rent', 'Utilities', 'Education', 'Emergency', 'Family', 'Personal', 'Other']
 
+const emptyForm = { name: '', category: 'Savings', target: '', description: '' }
+
 export function WalletsPage() {
   const [wallets, setWallets] = useState<Wallet[]>([])
-  const [selected, setSelected] = useState<Wallet | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [activity, setActivity] = useState<Transaction[]>([])
-  const [composer, setComposer] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [form, setForm] = useState({ name: '', category: 'Savings', target: '', description: '' })
+  const [sheet, setSheet] = useState<'add' | 'edit' | null>(null)
+  const [form, setForm] = useState(emptyForm)
   const [amount, setAmount] = useState('')
-  const [editing, setEditing] = useState(false)
-  const [editForm, setEditForm] = useState({ name: '', category: 'Savings', target: '', description: '' })
+
+  const selected = wallets.find((wallet) => wallet.id === selectedId) ?? null
 
   async function load() {
     try {
       const res = await api.wallets()
       setWallets(res.wallets)
-      setSelected((current) => {
-        if (!current) return res.wallets[0] ?? null
-        return res.wallets.find((wallet) => wallet.id === current.id) ?? res.wallets[0] ?? null
+      setSelectedId((current) => {
+        if (!current) return null
+        return res.wallets.some((wallet) => wallet.id === current) ? current : null
       })
+      setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load wallets.')
     } finally {
@@ -54,56 +44,92 @@ export function WalletsPage() {
     void load()
   }, [])
 
+  useEffect(() => {
+    if (!selectedId) {
+      setActivity([])
+      return
+    }
+    let active = true
+    api
+      .walletActivity(selectedId)
+      .then((res) => {
+        if (active) setActivity(res.transactions)
+      })
+      .catch(() => {
+        if (active) setActivity([])
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedId])
+
   useLiveEvent(() => {
     void load()
-    if (selected) {
+    if (selectedId) {
       void api
-        .walletActivity(selected.id)
+        .walletActivity(selectedId)
         .then((res) => setActivity(res.transactions))
         .catch(() => undefined)
     }
   }, 'money.updated')
 
-  useEffect(() => {
-    if (!selected) {
-      setActivity([])
-      return
-    }
-    setEditForm({
-      name: selected.name,
-      category: selected.category,
-      target: selected.target_amount_kobo ? String(selected.target_amount_kobo / 100) : '',
-      description: selected.description ?? '',
-    })
-    let active = true
-    api
-      .walletActivity(selected.id)
-      .then((res) => active && setActivity(res.transactions))
-      .catch(() => active && setActivity([]))
-    return () => {
-      active = false
-    }
-  }, [selected])
+  function openAdd() {
+    setForm(emptyForm)
+    setError('')
+    setNotice('')
+    setSheet('add')
+  }
 
-  async function create(event: React.FormEvent) {
+  function openEdit(wallet: Wallet) {
+    setForm({
+      name: wallet.name,
+      category: wallet.category,
+      target: wallet.target_amount_kobo ? String(wallet.target_amount_kobo / 100) : '',
+      description: wallet.description ?? '',
+    })
+    setError('')
+    setNotice('')
+    setSheet('edit')
+  }
+
+  function closeSheet() {
+    setSheet(null)
+    setForm(emptyForm)
+    setError('')
+  }
+
+  async function submit(event: React.FormEvent) {
     event.preventDefault()
     setError('')
     setNotice('')
+    if (!form.name.trim()) {
+      setError('Enter a wallet name.')
+      return
+    }
     setBusy(true)
     try {
-      const res = await api.createWallet({
-        name: form.name.trim(),
-        category: form.category,
-        target_amount_kobo: nairaToKobo(form.target),
-        description: form.description.trim(),
-      })
-      setNotice('Wallet created.')
-      setComposer(false)
-      setForm({ name: '', category: 'Savings', target: '', description: '' })
+      if (sheet === 'edit' && selected) {
+        await api.updateWallet(selected.id, {
+          name: form.name.trim(),
+          category: form.category,
+          target_amount_kobo: nairaToKobo(form.target),
+          description: form.description.trim(),
+        })
+        setNotice('Wallet updated.')
+      } else {
+        const res = await api.createWallet({
+          name: form.name.trim(),
+          category: form.category,
+          target_amount_kobo: nairaToKobo(form.target),
+          description: form.description.trim(),
+        })
+        setNotice('Wallet created.')
+        setSelectedId(res.wallet.id)
+      }
+      closeSheet()
       await load()
-      setSelected(res.wallet)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the wallet.')
+      setError(err instanceof Error ? err.message : 'Could not save the wallet.')
     } finally {
       setBusy(false)
     }
@@ -123,7 +149,7 @@ export function WalletsPage() {
     try {
       if (kind === 'fund') await api.fundWallet(selected.id, amountKobo, key)
       else await api.moveWalletToSalary(selected.id, amountKobo, key)
-      setNotice(kind === 'fund' ? 'Salary moved into wallet.' : 'Wallet money moved back to salary.')
+      setNotice(kind === 'fund' ? 'Salary moved into wallet.' : 'Money moved back to your salary account.')
       setAmount('')
       await load()
     } catch (err) {
@@ -133,38 +159,15 @@ export function WalletsPage() {
     }
   }
 
-  async function saveEdit(event: React.FormEvent) {
-    event.preventDefault()
-    if (!selected) return
-    setError('')
-    setNotice('')
-    setBusy(true)
-    try {
-      await api.updateWallet(selected.id, {
-        name: editForm.name.trim(),
-        category: editForm.category,
-        target_amount_kobo: nairaToKobo(editForm.target),
-        description: editForm.description.trim(),
-      })
-      setNotice('Wallet updated.')
-      setEditing(false)
-      await load()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the wallet.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function remove() {
     if (!selected) return
-    if (!window.confirm(`Delete "${selected.name}"? Money in the wallet must be moved out first.`)) return
+    if (!window.confirm(`Delete "${selected.name}"? Move any money out first.`)) return
     setError('')
     setNotice('')
     setBusy(true)
     try {
       await api.deleteWallet(selected.id)
-      setSelected(null)
+      setSelectedId(null)
       setNotice('Wallet deleted.')
       await load()
     } catch (err) {
@@ -174,237 +177,273 @@ export function WalletsPage() {
     }
   }
 
-  if (loading) return <Loading label="Loading wallets…" />
+  const sheetNode = sheet ? (
+    <div className="m-sheet-backdrop" role="presentation" onMouseDown={() => !busy && closeSheet()}>
+      <div
+        className="m-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={sheet === 'add' ? 'Create wallet' : 'Edit wallet'}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="m-sheet-head">
+          <h2>{sheet === 'add' ? 'Create Wallet' : 'Edit Wallet'}</h2>
+          <button type="button" className="m-sheet-close" aria-label="Close" onClick={closeSheet}>
+            ×
+          </button>
+        </div>
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        <form className="pf-form" onSubmit={submit}>
+          <label className="pf-field">
+            <span>Wallet Name</span>
+            <input
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Rent 2027"
+              required
+            />
+          </label>
+          <label className="pf-field">
+            <span>Category</span>
+            <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
+              {categories.map((category) => (
+                <option key={category}>{category}</option>
+              ))}
+            </select>
+          </label>
+          <label className="pf-field">
+            <span>Target Amount (optional)</span>
+            <input
+              value={form.target}
+              onChange={(e) => setForm((f) => ({ ...f, target: e.target.value.replace(/[^\d,.]/g, '') }))}
+              inputMode="decimal"
+              placeholder="e.g. 500,000"
+            />
+          </label>
+          <label className="pf-field">
+            <span>Note (optional)</span>
+            <input
+              value={form.description}
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+              placeholder="Why this matters"
+            />
+          </label>
+          <div className="m-sheet-actions">
+            <button type="button" className="m-btn-ghost" onClick={closeSheet} disabled={busy}>
+              Cancel
+            </button>
+            <button type="submit" className="m-btn-primary" disabled={busy}>
+              {busy ? 'Saving…' : sheet === 'add' ? 'Create Wallet' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  ) : undefined
 
-  const progress = selected && selected.target_amount_kobo > 0
-    ? Math.min(100, Math.round((selected.balance_kobo / selected.target_amount_kobo) * 100))
-    : null
+  if (loading) {
+    return (
+      <MobileShell title="Wallets" tabbar>
+        <div className="pf-empty">Loading wallets…</div>
+      </MobileShell>
+    )
+  }
+
+  if (selected) {
+    const progress =
+      selected.target_amount_kobo > 0
+        ? Math.min(100, Math.round((selected.balance_kobo / selected.target_amount_kobo) * 100))
+        : null
+    return (
+      <MobileShell
+        title={selected.name}
+        tabbar
+        onBack={() => {
+          setSelectedId(null)
+          setError('')
+          setNotice('')
+        }}
+        right={
+          <button type="button" className="m-top-action" onClick={() => openEdit(selected)}>
+            Edit
+          </button>
+        }
+        overlay={sheetNode}
+      >
+        {notice ? <Alert tone="success">{notice}</Alert> : null}
+        {error && !sheet ? <Alert tone="danger">{error}</Alert> : null}
+
+        <section className="pf-card wl-detail">
+          <div className="wl-detail-top">
+            <span className="wl-icon">{selected.name.slice(0, 1).toUpperCase()}</span>
+            <span className="badge badge-neutral">{titleCase(selected.category)}</span>
+            <StatusBadge status={selected.linked_split_rule_id ? 'active' : 'draft'} />
+          </div>
+          <span className="wl-detail-label">Available balance</span>
+          <strong className="wl-detail-balance">{koboToNaira(selected.balance_kobo)}</strong>
+          {selected.description ? <p className="wl-detail-note">{selected.description}</p> : null}
+          {progress !== null ? (
+            <div className="wl-progress-wrap">
+              <div className="progress large">
+                <span style={{ width: `${progress}%` }} />
+              </div>
+              <span className="wl-progress-text">
+                {progress}% of {koboToNaira(selected.target_amount_kobo)}
+              </span>
+            </div>
+          ) : (
+            <span className="wl-progress-text">No target set</span>
+          )}
+          {selected.linked_split_rule_name ? (
+            <div className="wl-linked-rule">
+              Linked rule <strong>{selected.linked_split_rule_name}</strong>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="pf-card wl-move-card">
+          <h2 className="wl-card-title">Move money</h2>
+          <label className="pf-field">
+            <span>Amount (₦)</span>
+            <input
+              value={amount}
+              onChange={(e) => setAmount(e.target.value.replace(/[^\d,.]/g, ''))}
+              inputMode="decimal"
+              placeholder="10,000"
+            />
+          </label>
+          <div className="wl-move-actions">
+            <button
+              type="button"
+              className="m-btn-primary"
+              onClick={() => void move('fund')}
+              disabled={busy || !amount}
+            >
+              Add from salary
+            </button>
+            <button
+              type="button"
+              className="m-btn-ghost"
+              onClick={() => void move('withdraw')}
+              disabled={busy || !amount}
+            >
+              Move to salary
+            </button>
+          </div>
+        </section>
+
+        <section className="pf-card wl-activity-card">
+          <h2 className="wl-card-title">Wallet activity</h2>
+          {activity.length === 0 ? (
+            <p className="wl-empty">Money movements for this wallet will show here.</p>
+          ) : (
+            <div className="wl-activity-list">
+              {activity.map((tx) => (
+                <div className="wl-activity-row" key={tx.id}>
+                  <div className="wl-activity-main">
+                    <strong>{titleCase(tx.type)}</strong>
+                    <span>{tx.memo || tx.reference || '—'}</span>
+                    <em>{formatDate(tx.created_at)}</em>
+                  </div>
+                  <div className="wl-activity-side">
+                    <strong>{koboToNaira(tx.amount_kobo)}</strong>
+                    <StatusBadge status={tx.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <button type="button" className="m-btn-danger wl-delete" onClick={() => void remove()} disabled={busy}>
+          Delete Wallet
+        </button>
+      </MobileShell>
+    )
+  }
+
+  const totalKobo = wallets.reduce((sum, wallet) => sum + wallet.balance_kobo, 0)
 
   return (
-    <>
-      <PageHeader
-        eyebrow="Money"
-        title="Wallets"
-        description="Set aside money for goals. Move it in and out of your salary balance anytime."
-        action={<Button onClick={() => setComposer((v) => !v)}>{composer ? 'Close' : 'New wallet'}</Button>}
-      />
+    <MobileShell
+      title="Wallets"
+      tabbar
+      right={
+        <button type="button" className="m-top-action" onClick={openAdd}>
+          Add
+        </button>
+      }
+      overlay={sheetNode}
+    >
       {notice ? <Alert tone="success">{notice}</Alert> : null}
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-
-      {composer ? (
-        <Card title="Create a wallet" className="composer">
-          <form onSubmit={create} className="form-grid four">
-            <Field label="Wallet name">
-              <Input
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Rent 2027"
-                required
-              />
-            </Field>
-            <Field label="Category">
-              <Select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
-                {categories.map((category) => (
-                  <option key={category}>{category}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Target (₦)" hint="Optional">
-              <Input
-                inputMode="decimal"
-                value={form.target}
-                onChange={(e) => setForm((f) => ({ ...f, target: e.target.value }))}
-                placeholder="500,000"
-              />
-            </Field>
-            <Field label="Note" hint="Optional">
-              <Input
-                value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                placeholder="Why this matters"
-              />
-            </Field>
-            <div className="form-actions span-all">
-              <Button type="submit" loading={busy}>
-                Create wallet
-              </Button>
-            </div>
-          </form>
-        </Card>
-      ) : null}
+      {error && !sheet ? <Alert tone="danger">{error}</Alert> : null}
 
       {wallets.length === 0 ? (
-        <Card>
-          <Empty
-            title="No wallets yet"
-            message="Create a wallet to give part of your salary a purpose."
-            action={<Button onClick={() => setComposer(true)}>Create your first wallet</Button>}
-          />
-        </Card>
+        <div className="pf-empty">
+          <p>No wallets yet. Create a wallet to give part of your salary a purpose.</p>
+          <button type="button" className="p-btn pf-empty-btn" onClick={openAdd}>
+            Create Wallet
+          </button>
+        </div>
       ) : (
-        <div className="grid wallets-layout">
-          <div className="wallet-cards">
+        <>
+          <section className="pf-card wl-summary">
+            <span>Total in wallets</span>
+            <strong>{koboToNaira(totalKobo)}</strong>
+            <em>
+              {wallets.length} wallet{wallets.length === 1 ? '' : 's'}
+            </em>
+          </section>
+
+          <div className="wl-list">
             {wallets.map((wallet) => {
-              const pct = wallet.target_amount_kobo > 0
-                ? Math.min(100, Math.round((wallet.balance_kobo / wallet.target_amount_kobo) * 100))
-                : null
+              const pct =
+                wallet.target_amount_kobo > 0
+                  ? Math.min(100, Math.round((wallet.balance_kobo / wallet.target_amount_kobo) * 100))
+                  : null
               return (
                 <button
                   type="button"
+                  className="wl-row"
                   key={wallet.id}
-                  className={`wallet-card ${selected?.id === wallet.id ? 'selected' : ''}`}
-                  onClick={() => setSelected(wallet)}
+                  onClick={() => {
+                    setSelectedId(wallet.id)
+                    setError('')
+                    setNotice('')
+                  }}
                 >
-                  <div className="wallet-card-top">
-                    <div className="wallet-icon">{wallet.name.slice(0, 1).toUpperCase()}</div>
-                    <span className="badge badge-neutral">{titleCase(wallet.category)}</span>
-                  </div>
-                  <strong>{wallet.name}</strong>
-                  <div className="wallet-balance">{koboToNaira(wallet.balance_kobo)}</div>
-                  {pct !== null ? (
-                    <>
-                      <div className="progress">
-                        <span style={{ width: `${pct}%` }} />
-                      </div>
-                      <div className="muted small">
-                        {pct}% of {koboToNaira(wallet.target_amount_kobo)}
-                      </div>
-                    </>
-                  ) : (
-                    <div className="muted small">No target set</div>
-                  )}
+                  <span className="wl-icon">{wallet.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="wl-row-main">
+                    <strong>{wallet.name}</strong>
+                    <span>
+                      {titleCase(wallet.category)}
+                      {wallet.linked_split_rule_id ? ' · In a split' : ' · No rule'}
+                    </span>
+                    {pct !== null ? (
+                      <span className="wl-row-progress">
+                        <span className="progress">
+                          <span style={{ width: `${pct}%` }} />
+                        </span>
+                        <em>
+                          {pct}% of {koboToNaira(wallet.target_amount_kobo)}
+                        </em>
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="wl-row-side">
+                    <strong>{koboToNaira(wallet.balance_kobo)}</strong>
+                    <ChevronRightIcon size={16} />
+                  </span>
                 </button>
               )
             })}
           </div>
 
-          {selected ? (
-            <div className="stack gap">
-              <Card
-                title={selected.name}
-                action={<StatusBadge status={selected.linked_split_rule_id ? 'active' : 'draft'} />}
-              >
-                <div className="wallet-detail-balance">{koboToNaira(selected.balance_kobo)}</div>
-                <p className="muted">{selected.description || 'No note added.'}</p>
-                {progress !== null ? (
-                  <div className="stack">
-                    <div className="progress large">
-                      <span style={{ width: `${progress}%` }} />
-                    </div>
-                    <div className="muted small">
-                      {progress}% of {koboToNaira(selected.target_amount_kobo)}
-                    </div>
-                  </div>
-                ) : null}
-                {selected.linked_split_rule_name ? (
-                  <div className="info-line">
-                    Linked rule <strong>{selected.linked_split_rule_name}</strong>
-                  </div>
-                ) : null}
-
-                <div className="stack">
-                  <Field label="Amount (₦)">
-                    <Input
-                      inputMode="decimal"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      placeholder="10,000"
-                    />
-                  </Field>
-                  <div className="row gap">
-                    <Button onClick={() => move('fund')} loading={busy} disabled={!amount}>
-                      Add from salary
-                    </Button>
-                    <Button variant="secondary" onClick={() => move('withdraw')} loading={busy} disabled={!amount}>
-                      Move to salary
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="row gap space">
-                  <Button variant="ghost" onClick={() => setEditing((v) => !v)}>
-                    {editing ? 'Close edit' : 'Edit wallet'}
-                  </Button>
-                  <Button variant="danger" onClick={remove} disabled={busy}>
-                    Delete
-                  </Button>
-                </div>
-
-                {editing ? (
-                  <form onSubmit={saveEdit} className="stack edit-box">
-                    <Field label="Name">
-                      <Input
-                        value={editForm.name}
-                        onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-                        required
-                      />
-                    </Field>
-                    <div className="form-grid two">
-                      <Field label="Category">
-                        <Select
-                          value={editForm.category}
-                          onChange={(e) => setEditForm((f) => ({ ...f, category: e.target.value }))}
-                        >
-                          {categories.map((category) => (
-                            <option key={category}>{category}</option>
-                          ))}
-                        </Select>
-                      </Field>
-                      <Field label="Target (₦)">
-                        <Input
-                          inputMode="decimal"
-                          value={editForm.target}
-                          onChange={(e) => setEditForm((f) => ({ ...f, target: e.target.value }))}
-                        />
-                      </Field>
-                    </div>
-                    <Field label="Note">
-                      <Input
-                        value={editForm.description}
-                        onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
-                      />
-                    </Field>
-                    <Button type="submit" loading={busy}>
-                      Save changes
-                    </Button>
-                  </form>
-                ) : null}
-              </Card>
-
-              <Card title="Wallet activity">
-                {activity.length === 0 ? (
-                  <Empty title="No activity" message="Money movements for this wallet will show here." />
-                ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Type</th>
-                          <th>Memo</th>
-                          <th>Status</th>
-                          <th className="right">Amount</th>
-                          <th className="right">Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activity.map((tx) => (
-                          <tr key={tx.id}>
-                            <td>{titleCase(tx.type)}</td>
-                            <td className="muted">{tx.memo || tx.reference || '—'}</td>
-                            <td><StatusBadge status={tx.status} /></td>
-                            <td className="right strong">{koboToNaira(tx.amount_kobo)}</td>
-                            <td className="right muted">{formatDate(tx.created_at)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </Card>
-            </div>
-          ) : null}
-        </div>
+          <button type="button" className="sp-add-link" onClick={openAdd}>
+            + Create another wallet
+          </button>
+        </>
       )}
-    </>
+    </MobileShell>
   )
 }

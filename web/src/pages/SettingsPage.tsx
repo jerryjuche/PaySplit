@@ -1,23 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, type NotificationPrefs } from '../api'
 import { useAuth } from '../auth'
+import { MobileShell } from '../components/MobileShell'
 import type { User } from '../types'
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Field,
-  Input,
-  Loading,
-  PageHeader,
-  StatusBadge,
-  formatDate,
-} from '../ui'
+import { Badge, StatusBadge, formatDate } from '../ui'
 
 export function SettingsPage() {
   const { user, setUser, logout } = useAuth()
+  const navigate = useNavigate()
   const [current, setCurrent] = useState<User | null>(user)
   const [form, setForm] = useState({
     first_name: user?.first_name ?? '',
@@ -114,174 +105,213 @@ export function SettingsPage() {
     setNotice('')
     try {
       await api.deleteAccount()
-      logout()
-      setNotice('Your account has been deleted.')
-      setDeletingAccount(false)
+      await logout()
+      navigate('/login')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete your account.')
       setDeletingAccount(false)
     }
   }
 
-  if (loading) return <Loading label="Loading settings…" />
+  if (loading) {
+    return (
+      <MobileShell title="Settings" backTo="/profile">
+        <div className="pf-empty">Loading settings…</div>
+      </MobileShell>
+    )
+  }
 
   return (
-    <>
-      <PageHeader
-        eyebrow="Account"
-        title="Settings"
-        description="Your profile, notifications and account security."
-      />
-      {notice ? <Alert tone="success">{notice}</Alert> : null}
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+    <MobileShell title="Settings" backTo="/profile">
+      {notice ? <div className="pf-banner">{notice}</div> : null}
+      {error ? <div className="pf-banner error">{error}</div> : null}
 
-      <div className="grid two">
-        <Card title="Profile">
-          <form onSubmit={saveProfile} className="stack">
-            <div className="form-grid two">
-              <Field label="First name">
-                <Input
-                  value={form.first_name}
-                  onChange={(e) => setForm((f) => ({ ...f, first_name: e.target.value }))}
-                  required
-                />
-              </Field>
-              <Field label="Last name">
-                <Input
-                  value={form.last_name}
-                  onChange={(e) => setForm((f) => ({ ...f, last_name: e.target.value }))}
-                  required
-                />
-              </Field>
-            </div>
-            <Field label="Email address" hint="Contact support to change your email.">
-              <Input value={current?.email ?? ''} readOnly />
-            </Field>
-            <div className="form-grid two">
-              <Field label="Phone number">
-                <Input
-                  value={form.phone}
-                  onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                />
-              </Field>
-              <Field label="Country">
-                <Input
-                  value={form.country}
-                  onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))}
-                  maxLength={2}
-                />
-              </Field>
-            </div>
-            <Field label="Expected salary day" hint="Used for dashboard reminders.">
-              <Input
-                type="number"
-                min={1}
-                max={31}
-                value={form.expected_salary_day}
-                onChange={(e) => setForm((f) => ({ ...f, expected_salary_day: e.target.value }))}
+      <h2 className="pf-section-title">Profile</h2>
+      <section className="pf-card pf-form pf-card-pad">
+        <form onSubmit={saveProfile} className="pf-form">
+          <div className="mn-field-row">
+            <label className="pf-field">
+              <span>First Name</span>
+              <input
+                value={form.first_name}
+                onChange={(e) => setForm((f) => ({ ...f, first_name: e.target.value }))}
+                required
               />
-            </Field>
-            <Button type="submit" loading={savingProfile}>
-              Save profile
-            </Button>
-          </form>
-        </Card>
+            </label>
+            <label className="pf-field">
+              <span>Last Name</span>
+              <input
+                value={form.last_name}
+                onChange={(e) => setForm((f) => ({ ...f, last_name: e.target.value }))}
+                required
+              />
+            </label>
+          </div>
+          <label className="pf-field">
+            <span>Email Address</span>
+            <input value={current?.email ?? ''} readOnly />
+          </label>
+          <div className="mn-field-row">
+            <label className="pf-field">
+              <span>Phone Number</span>
+              <input
+                value={form.phone}
+                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                inputMode="tel"
+                placeholder="+2348034567890"
+              />
+            </label>
+            <label className="pf-field">
+              <span>Country</span>
+              <input
+                value={form.country}
+                onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))}
+                maxLength={2}
+                placeholder="NG"
+              />
+            </label>
+          </div>
+          <label className="pf-field">
+            <span>Expected Salary Day</span>
+            <select
+              value={form.expected_salary_day}
+              onChange={(e) => setForm((f) => ({ ...f, expected_salary_day: e.target.value }))}
+            >
+              <option value="">Select day</option>
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+                <option key={day} value={day}>
+                  Day {day}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="m-soft-note">Contact support to change your email. Expected salary day drives dashboard reminders.</p>
+          <button type="submit" className="p-btn pf-submit" disabled={savingProfile}>
+            {savingProfile ? 'Saving…' : 'Save Profile'}
+          </button>
+        </form>
+      </section>
 
-        <div className="stack gap">
-          <Card title="Notifications">
-            <p className="muted small">Choose which emails PaySplit sends you.</p>
-            <div className="toggle-list">
-              <Toggle
-                label="Salary received"
-                description="When a salary lands in your account"
-                checked={prefs.email_salary}
-                onChange={() => togglePref('email_salary')}
-                disabled={savingPrefs || !current?.email_verified}
-              />
-              <Toggle
-                label="Split completed"
-                description="When a split run succeeds or partially completes"
-                checked={prefs.email_splits}
-                onChange={() => togglePref('email_splits')}
-                disabled={savingPrefs || !current?.email_verified}
-              />
-              <Toggle
-                label="Transfers"
-                description="When a beneficiary transfer changes status"
-                checked={prefs.email_transfers}
-                onChange={() => togglePref('email_transfers')}
-                disabled={savingPrefs || !current?.email_verified}
-              />
-              <Toggle
-                label="Receipts"
-                description="Copies of successful payment receipts"
-                checked={prefs.email_receipts}
-                onChange={() => togglePref('email_receipts')}
-                disabled={savingPrefs || !current?.email_verified}
-              />
-            </div>
-            {!current?.email_verified ? <Alert tone="warning">Verify your email to manage notifications.</Alert> : null}
-          </Card>
-
-          <Card title="Account">
-            <div className="detail-list">
-              <div>
-                <span className="muted">Email</span>
-                <StatusBadge status={current?.email_verified ? 'verified' : 'pending'} />
-              </div>
-              <div>
-                <span className="muted">KYC</span>
-                <StatusBadge status={current?.kyc_status ?? 'not_started'} />
-              </div>
-              <div>
-                <span className="muted">Member since</span>
-                <span>{formatDate(current?.created_at)}</span>
-              </div>
-              <div>
-                <span className="muted">Role</span>
-                <Badge>{current?.role ?? 'customer'}</Badge>
-              </div>
-            </div>
-            <div className="row gap">
-              {!current?.email_verified ? <Link className="btn btn-secondary" to="/verify">Verify email</Link> : null}
-              <Button
-                variant="danger"
-                onClick={() => handleDeleteAccount()}
-                disabled={deletingAccount}
-              >
-                {deletingAccount ? 'Deleting…' : 'Delete account'}
-              </Button>
-              <Button variant="ghost" onClick={() => logout()}>
-                Sign out
-              </Button>
-            </div>
-          </Card>
+      <h2 className="pf-section-title">Notifications</h2>
+      <div className="pf-toggle-cards">
+        <div className="pf-card pf-toggle-card mn-toggle-text">
+          <span>
+            <strong>Salary received</strong>
+            <small>When a salary lands in your account</small>
+          </span>
+          <Toggle
+            label="Salary received"
+            checked={prefs.email_salary}
+            onChange={() => togglePref('email_salary')}
+            disabled={savingPrefs || !current?.email_verified}
+          />
+        </div>
+        <div className="pf-card pf-toggle-card mn-toggle-text">
+          <span>
+            <strong>Split completed</strong>
+            <small>When a split run succeeds or partially completes</small>
+          </span>
+          <Toggle
+            label="Split completed"
+            checked={prefs.email_splits}
+            onChange={() => togglePref('email_splits')}
+            disabled={savingPrefs || !current?.email_verified}
+          />
+        </div>
+        <div className="pf-card pf-toggle-card mn-toggle-text">
+          <span>
+            <strong>Transfers</strong>
+            <small>When a beneficiary transfer changes status</small>
+          </span>
+          <Toggle
+            label="Transfers"
+            checked={prefs.email_transfers}
+            onChange={() => togglePref('email_transfers')}
+            disabled={savingPrefs || !current?.email_verified}
+          />
+        </div>
+        <div className="pf-card pf-toggle-card mn-toggle-text">
+          <span>
+            <strong>Receipts</strong>
+            <small>Copies of successful payment receipts</small>
+          </span>
+          <Toggle
+            label="Receipts"
+            checked={prefs.email_receipts}
+            onChange={() => togglePref('email_receipts')}
+            disabled={savingPrefs || !current?.email_verified}
+          />
         </div>
       </div>
-    </>
+      {!current?.email_verified ? (
+        <div className="pf-banner error">
+          Verify your email to manage notifications. <Link to="/verify">Verify email</Link>
+        </div>
+      ) : null}
+
+      <h2 className="pf-section-title">Account</h2>
+      <section className="pf-card pf-card-pad mn-account-rows">
+        <div className="mn-account-row">
+          <span>Email</span>
+          <StatusBadge status={current?.email_verified ? 'verified' : 'pending'} />
+        </div>
+        <div className="mn-account-row">
+          <span>KYC</span>
+          <StatusBadge status={current?.kyc_status ?? 'not_started'} />
+        </div>
+        <div className="mn-account-row">
+          <span>Member since</span>
+          <strong>{formatDate(current?.created_at)}</strong>
+        </div>
+        <div className="mn-account-row">
+          <span>Role</span>
+          <Badge>{current?.role ?? 'customer'}</Badge>
+        </div>
+      </section>
+
+      <div className="mn-settings-actions">
+        {!current?.email_verified ? (
+          <Link to="/verify" className="p-btn p-btn-ghost">
+            Verify Email
+          </Link>
+        ) : null}
+        <button
+          type="button"
+          className="m-btn-ghost"
+          onClick={() => {
+            void logout().then(() => navigate('/login'))
+          }}
+        >
+          Sign Out
+        </button>
+        <button
+          type="button"
+          className="m-btn-danger"
+          onClick={() => void handleDeleteAccount()}
+          disabled={deletingAccount}
+        >
+          {deletingAccount ? 'Deleting…' : 'Delete Account'}
+        </button>
+      </div>
+    </MobileShell>
   )
 }
 
 function Toggle({
   label,
-  description,
   checked,
   onChange,
   disabled,
 }: {
   label: string
-  description: string
   checked: boolean
   onChange: () => void
   disabled?: boolean
 }) {
   return (
-    <label className={`toggle-row ${disabled ? 'disabled' : ''}`}>
-      <span>
-        <strong>{label}</strong>
-        <small>{description}</small>
-      </span>
-      <input type="checkbox" checked={checked} onChange={onChange} disabled={disabled} />
+    <label className={`pf-switch ${disabled ? 'disabled' : ''}`}>
+      <input type="checkbox" checked={checked} onChange={onChange} disabled={disabled} aria-label={label} />
+      <span />
     </label>
   )
 }

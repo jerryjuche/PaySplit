@@ -14,6 +14,7 @@ import {
   LockIcon,
   LogoutIcon,
   PhoneIcon,
+  SettingsIcon,
   ShieldIcon,
   TrashIcon,
 } from '../components/ProfileIcons'
@@ -268,6 +269,7 @@ export function ProfilePage() {
       <section className="pf-card pf-menu-card">
         <MenuRow icon={<BankIcon />} label="Account Details" to="/profile/account-details" />
         <MenuRow icon={<BellIcon />} label="Notification Preference" to="/profile/notifications" />
+        <MenuRow icon={<SettingsIcon />} label="Settings" to="/settings" />
       </section>
 
       <h2 className="pf-section-title">Security</h2>

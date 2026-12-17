@@ -3,20 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type { SplitRun, SplitRunSummary, Transaction } from '../types'
-import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Loading,
-  PageHeader,
-  Select,
-  StatusBadge,
-  formatDate,
-  formatDateTime,
-  koboToNaira,
-  titleCase,
-} from '../ui'
+import { MobileShell } from '../components/MobileShell'
+import { StatusBadge, formatDate, formatDateTime, koboToNaira, titleCase } from '../ui'
 
 type Tab = 'transactions' | 'runs'
 type DownloadKey = 'csv' | 'pdf' | 'receipt' | null
@@ -51,6 +39,7 @@ export function ActivityPage() {
       const [txRes, runsRes] = await Promise.all([api.transactions({ limit: 100 }), api.splitHistory()])
       setTransactions(txRes.transactions)
       setRuns(runsRes.runs)
+      setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load activity.')
     } finally {
@@ -87,6 +76,7 @@ export function ActivityPage() {
   }, [params])
 
   async function openRun(run: SplitRunSummary) {
+    setActionError('')
     try {
       const res = await api.splitRun(run.id)
       setSelectedRun(res.run)
@@ -131,44 +121,157 @@ export function ActivityPage() {
     }
   }
 
-  if (loading) return <Loading label="Loading activity…" />
-
   const filteredTx = transactions.filter(
     (tx) => (!type || tx.type === type) && (!status || tx.status === status),
   )
   const txTypes = [...new Set(transactions.map((tx) => tx.type))].sort()
 
-  return (
-    <>
-      <PageHeader
-        eyebrow="Records"
-        title="Activity"
-        description="Every salary credit, allocation, transfer and wallet movement."
-        action={
-          <>
-            <Button
-              variant="secondary"
-              loading={downloading === 'csv'}
-              disabled={downloading !== null && downloading !== 'csv'}
-              onClick={() => exportStatement('csv')}
-            >
-              Statement CSV
-            </Button>
-            <Button
-              variant="secondary"
-              loading={downloading === 'pdf'}
-              disabled={downloading !== null && downloading !== 'pdf'}
-              onClick={() => exportStatement('pdf')}
-            >
-              Statement PDF
-            </Button>
-          </>
-        }
-      />
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-      {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
+  const sheetNode = selectedRun ? (
+    <div className="m-sheet-backdrop" role="presentation" onMouseDown={closeRun}>
+      <div className="m-sheet" role="dialog" aria-modal="true" aria-label="Split run details" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="m-sheet-head">
+          <div>
+            <div className="eyebrow">Split run</div>
+            <h2>{formatDateTime(selectedRun.created_at)}</h2>
+          </div>
+          <button type="button" className="m-sheet-close" aria-label="Close" onClick={closeRun}>
+            ×
+          </button>
+        </div>
+        <div className="mn-detail-grid">
+          <div>
+            <span>Status</span>
+            <StatusBadge status={selectedRun.status} />
+          </div>
+          <div>
+            <span>Salary</span>
+            <strong>{koboToNaira(selectedRun.total_kobo)}</strong>
+          </div>
+          <div>
+            <span>Allocated</span>
+            <strong>{koboToNaira(selectedRun.allocated_kobo)}</strong>
+          </div>
+          <div>
+            <span>Remainder</span>
+            <strong>{koboToNaira(selectedRun.remainder_kobo)}</strong>
+          </div>
+        </div>
+        <h3 className="mn-sheet-sub">Allocations</h3>
+        {selectedRun.allocations.length === 0 ? (
+          <p className="wl-empty">No allocations in this run.</p>
+        ) : (
+          <div className="mn-allocation-list">
+            {selectedRun.allocations.map((allocation) => (
+              <div className="mn-allocation-row" key={allocation.id}>
+                <div className="mn-allocation-main">
+                  <strong>{allocation.name || '—'}</strong>
+                  <span>
+                    {titleCase(allocation.destination)}
+                    {allocation.skip_reason ? ` · ${titleCase(allocation.skip_reason)}` : ''}
+                  </span>
+                </div>
+                <div className="mn-allocation-side">
+                  <strong>{koboToNaira(allocation.amount_kobo)}</strong>
+                  <span>of {koboToNaira(allocation.requested_kobo)}</span>
+                  <StatusBadge status={allocation.status} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="m-sheet-actions">
+          <button type="button" className="m-btn-ghost" onClick={closeRun}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : selectedTx ? (
+    <div className="m-sheet-backdrop" role="presentation" onMouseDown={() => setSelectedTx(null)}>
+      <div className="m-sheet" role="dialog" aria-modal="true" aria-label="Transaction details" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="m-sheet-head">
+          <div>
+            <div className="eyebrow">Transaction</div>
+            <h2>{titleCase(selectedTx.type)}</h2>
+          </div>
+          <button type="button" className="m-sheet-close" aria-label="Close" onClick={() => setSelectedTx(null)}>
+            ×
+          </button>
+        </div>
+        {actionError ? <div className="pf-banner error">{actionError}</div> : null}
+        <div className="mn-detail-grid">
+          <div>
+            <span>Amount</span>
+            <strong>{koboToNaira(selectedTx.amount_kobo)}</strong>
+          </div>
+          <div>
+            <span>Status</span>
+            <StatusBadge status={selectedTx.status} />
+          </div>
+          <div>
+            <span>Date</span>
+            <span>{formatDateTime(selectedTx.created_at)}</span>
+          </div>
+          <div>
+            <span>Reference</span>
+            <span className="mono break">{selectedTx.reference || '—'}</span>
+          </div>
+        </div>
+        <p className="m-soft-note mn-tx-memo">{selectedTx.memo || 'No memo provided.'}</p>
+        <div className="m-sheet-actions">
+          <button
+            type="button"
+            className="m-btn-primary"
+            onClick={() => void downloadReceipt(selectedTx)}
+            disabled={selectedTx.status !== 'success' || (downloading !== null && downloading !== 'receipt')}
+          >
+            {downloading === 'receipt'
+              ? 'Preparing…'
+              : selectedTx.status === 'success'
+                ? 'Download Receipt'
+                : 'Receipt Unavailable'}
+          </button>
+          <button type="button" className="m-btn-ghost" onClick={() => setSelectedTx(null)}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : undefined
 
-      <div className="tabs">
+  if (loading) {
+    return (
+      <MobileShell title="Activity" tabbar>
+        <div className="pf-empty">Loading activity…</div>
+      </MobileShell>
+    )
+  }
+
+  return (
+    <MobileShell title="Activity" tabbar overlay={sheetNode}>
+      {error ? <div className="pf-banner error">{error}</div> : null}
+      {actionError && !selectedTx ? <div className="pf-banner error">{actionError}</div> : null}
+
+      <div className="mn-export-row">
+        <button
+          type="button"
+          className="mn-ghost-btn"
+          onClick={() => void exportStatement('csv')}
+          disabled={downloading !== null && downloading !== 'csv'}
+        >
+          {downloading === 'csv' ? 'Exporting…' : 'Statement CSV'}
+        </button>
+        <button
+          type="button"
+          className="mn-ghost-btn"
+          onClick={() => void exportStatement('pdf')}
+          disabled={downloading !== null && downloading !== 'pdf'}
+        >
+          {downloading === 'pdf' ? 'Exporting…' : 'Statement PDF'}
+        </button>
+      </div>
+
+      <div className="tabs mn-tabs">
         <button className={tab === 'transactions' ? 'active' : ''} onClick={() => setTab('transactions')}>
           Transactions
         </button>
@@ -178,205 +281,84 @@ export function ActivityPage() {
       </div>
 
       {tab === 'transactions' ? (
-        <Card
-          title="Transactions"
-          action={
-            <div className="filter-row">
-              <Select value={type} onChange={(e) => setType(e.target.value)}>
+        <>
+          <div className="mn-filter-row">
+            <label className="pf-field">
+              <span>Type</span>
+              <select value={type} onChange={(e) => setType(e.target.value)}>
                 <option value="">All types</option>
                 {txTypes.map((item) => (
                   <option key={item} value={item}>
                     {titleCase(item)}
                   </option>
                 ))}
-              </Select>
-              <Select value={status} onChange={(e) => setStatus(e.target.value)}>
+              </select>
+            </label>
+            <label className="pf-field">
+              <span>Status</span>
+              <select value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">All statuses</option>
                 <option value="success">Success</option>
                 <option value="pending">Pending</option>
                 <option value="failed">Failed</option>
                 <option value="skipped">Skipped</option>
-              </Select>
-            </div>
-          }
-        >
+              </select>
+            </label>
+          </div>
+
           {filteredTx.length === 0 ? (
-            <Empty title="No matching transactions" message="Try a different filter or wait for your first payday." />
+            <div className="pf-empty">
+              <p>No matching transactions. Try a different filter or wait for your first payday.</p>
+            </div>
           ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Type</th>
-                    <th>Details</th>
-                    <th>Status</th>
-                    <th className="right">Amount</th>
-                    <th className="right">Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredTx.map((tx) => (
-                    <tr key={tx.id} className="clickable" onClick={() => setSelectedTx(tx)}>
-                      <td>{titleCase(tx.type)}</td>
-                      <td>
-                        <div>{tx.memo || tx.reference || '—'}</div>
-                        <div className="muted tiny mono">{tx.reference}</div>
-                      </td>
-                      <td><StatusBadge status={tx.status} /></td>
-                      <td className="right strong">{koboToNaira(tx.amount_kobo)}</td>
-                      <td className="right muted">{formatDate(tx.created_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="mn-list">
+              {filteredTx.map((tx) => (
+                <button
+                  type="button"
+                  className="mn-row"
+                  key={tx.id}
+                  onClick={() => {
+                    setActionError('')
+                    setSelectedTx(tx)
+                  }}
+                >
+                  <span className="mn-row-main">
+                    <strong>{titleCase(tx.type)}</strong>
+                    <span>{tx.memo || tx.reference || '—'}</span>
+                    <em>{formatDate(tx.created_at)}</em>
+                  </span>
+                  <span className="mn-row-side">
+                    <strong>{koboToNaira(tx.amount_kobo)}</strong>
+                    <StatusBadge status={tx.status} />
+                  </span>
+                </button>
+              ))}
             </div>
           )}
-        </Card>
+        </>
+      ) : runs.length === 0 ? (
+        <div className="pf-empty">
+          <p>No split runs yet. Run a split manually or wait for automatic salary processing.</p>
+        </div>
       ) : (
-        <Card title="Split runs">
-          {runs.length === 0 ? (
-            <Empty title="No split runs yet" message="Run a split manually or wait for automatic salary processing." />
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Run</th>
-                    <th>Status</th>
-                    <th className="right">Salary</th>
-                    <th className="right">Allocated</th>
-                    <th className="right">Remainder</th>
-                    <th className="right">Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.map((run) => (
-                    <tr key={run.id} className="clickable" onClick={() => openRun(run)}>
-                      <td className="mono">{run.id.slice(0, 8)}</td>
-                      <td><StatusBadge status={run.status} /></td>
-                      <td className="right">{koboToNaira(run.total_kobo)}</td>
-                      <td className="right strong">{koboToNaira(run.allocated_kobo)}</td>
-                      <td className="right muted">{koboToNaira(run.remainder_kobo)}</td>
-                      <td className="right muted">{formatDate(run.created_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+        <div className="mn-list">
+          {runs.map((run) => (
+            <button type="button" className="mn-row" key={run.id} onClick={() => void openRun(run)}>
+              <span className="mn-row-main">
+                <strong>Run {run.id.slice(0, 8)}</strong>
+                <span>{formatDate(run.created_at)}</span>
+                <em>
+                  Salary {koboToNaira(run.total_kobo)} · Left {koboToNaira(run.remainder_kobo)}
+                </em>
+              </span>
+              <span className="mn-row-side">
+                <strong>{koboToNaira(run.allocated_kobo)}</strong>
+                <StatusBadge status={run.status} />
+              </span>
+            </button>
+          ))}
+        </div>
       )}
-
-      {selectedRun ? (
-        <div className="modal-backdrop" onMouseDown={closeRun}>
-          <div className="modal wide" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <div className="eyebrow">Split run</div>
-                <h2>{formatDateTime(selectedRun.created_at)}</h2>
-              </div>
-              <button className="icon-btn" onClick={closeRun} aria-label="Close">
-                ×
-              </button>
-            </div>
-            <div className="detail-grid">
-              <div>
-                <span className="muted">Status</span>
-                <StatusBadge status={selectedRun.status} />
-              </div>
-              <div>
-                <span className="muted">Salary</span>
-                <strong>{koboToNaira(selectedRun.total_kobo)}</strong>
-              </div>
-              <div>
-                <span className="muted">Allocated</span>
-                <strong>{koboToNaira(selectedRun.allocated_kobo)}</strong>
-              </div>
-              <div>
-                <span className="muted">Remainder</span>
-                <strong>{koboToNaira(selectedRun.remainder_kobo)}</strong>
-              </div>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Rule</th>
-                    <th>Destination</th>
-                    <th>Status</th>
-                    <th className="right">Requested</th>
-                    <th className="right">Allocated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedRun.allocations.map((allocation) => (
-                    <tr key={allocation.id}>
-                      <td>{allocation.name || '—'}</td>
-                      <td>{titleCase(allocation.destination)}</td>
-                      <td>
-                        <StatusBadge status={allocation.status} />
-                        {allocation.skip_reason ? (
-                          <div className="muted tiny">{titleCase(allocation.skip_reason)}</div>
-                        ) : null}
-                      </td>
-                      <td className="right muted">{koboToNaira(allocation.requested_kobo)}</td>
-                      <td className="right strong">{koboToNaira(allocation.amount_kobo)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {selectedTx ? (
-        <div className="modal-backdrop" onMouseDown={() => setSelectedTx(null)}>
-          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <div className="eyebrow">Transaction</div>
-                <h2>{titleCase(selectedTx.type)}</h2>
-              </div>
-              <button className="icon-btn" onClick={() => setSelectedTx(null)} aria-label="Close">
-                ×
-              </button>
-            </div>
-            <div className="detail-grid">
-              <div>
-                <span className="muted">Amount</span>
-                <strong>{koboToNaira(selectedTx.amount_kobo)}</strong>
-              </div>
-              <div>
-                <span className="muted">Status</span>
-                <StatusBadge status={selectedTx.status} />
-              </div>
-              <div>
-                <span className="muted">Date</span>
-                <span>{formatDateTime(selectedTx.created_at)}</span>
-              </div>
-              <div>
-                <span className="muted">Reference</span>
-                <span className="mono break">{selectedTx.reference || '—'}</span>
-              </div>
-            </div>
-            <p className="muted">{selectedTx.memo || 'No memo provided.'}</p>
-            <div className="modal-actions">
-              <Button
-                variant="secondary"
-                loading={downloading === 'receipt'}
-                disabled={selectedTx.status !== 'success' || (downloading !== null && downloading !== 'receipt')}
-                onClick={() => downloadReceipt(selectedTx)}
-              >
-                {selectedTx.status === 'success' ? 'Download receipt' : 'Receipt unavailable'}
-              </Button>
-              <Button variant="ghost" onClick={() => setSelectedTx(null)}>
-                Close
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-    </>
+    </MobileShell>
   )
 }
