@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './auth'
 import { LiveUpdatesProvider } from './live'
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/Protected'
 import { AdminShell } from './components/AdminShell'
+import { CustomerShell } from './components/CustomerShell'
 import { ActivityPage } from './pages/ActivityPage'
 import { AdminLoginPage } from './pages/AdminLoginPage'
 import { AdminOperationsPage } from './pages/AdminOperationsPage'
@@ -90,13 +91,14 @@ export default function App() {
             }
           />
           <Route
-            path="/dashboard"
             element={
               <RequireAuth>
-                <DashboardPage />
+                <CustomerShell />
               </RequireAuth>
             }
-          />
+          >
+            <Route path="/dashboard" element={<DashboardPage />} />
+          </Route>
           <Route
             path="/profile"
             element={
