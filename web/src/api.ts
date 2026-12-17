@@ -452,6 +452,9 @@ export const api = {
   adminDeleteBeneficiary(userId: string, beneficiaryId: string) {
     return request<void>(`/admin/users/${userId}/beneficiaries/${beneficiaryId}`, { method: 'DELETE' })
   },
+  adminDeleteUser(id: string) {
+    return request<void>(`/admin/users/${id}`, { method: 'DELETE' })
+  },
   adminPayins() {
     return request<{ payins: PayinIntent[] }>('/admin/pay-ins')
   },

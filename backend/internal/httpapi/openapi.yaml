@@ -1196,6 +1196,18 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         "200": {description: User}
+    delete:
+      tags: [Admin]
+      summary: Soft-delete a customer account and its mutable records.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Deleted}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
 
   /v1/admin/users/{id}/kyc/approve:
     post:

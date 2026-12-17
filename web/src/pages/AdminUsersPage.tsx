@@ -17,7 +17,7 @@ import {
   maskNumber,
   ordinal,
 } from '../components/adminUi'
-import { IconEye } from '../components/AdminIcons'
+import { IconEye, IconTrash } from '../components/AdminIcons'
 
 const PAGE_SIZE = 10
 
@@ -53,6 +53,7 @@ export function AdminUsersPage() {
   const [page, setPage] = useState(1)
   const [payUser, setPayUser] = useState<AdminUserListItem | null>(null)
   const [notice, setNotice] = useState('')
+  const [deletingId, setDeletingId] = useState('')
 
   async function load(q: string) {
     try {
@@ -91,6 +92,28 @@ export function AdminUsersPage() {
   useLiveEvent(() => {
     void load(query)
   }, 'admin.updated')
+
+  async function deleteUser(item: AdminUserListItem) {
+    if (
+      !window.confirm(
+        `Delete user ${item.user.full_name || item.user.email}? Their account, wallets, rules and beneficiaries will be removed. Financial history is retained.`,
+      )
+    ) {
+      return
+    }
+    setError('')
+    setNotice('')
+    setDeletingId(item.user.id)
+    try {
+      await api.adminDeleteUser(item.user.id)
+      setNotice('User deleted.')
+      await load(query)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete the user.')
+    } finally {
+      setDeletingId('')
+    }
+  }
 
   const filtered = useMemo(() => {
     if (filter === 'verified') return users.filter((item) => item.user.kyc_status === 'approved')
@@ -241,6 +264,16 @@ export function AdminUsersPage() {
                           >
                             <IconEye size={18} />
                           </Link>
+                          <button
+                            type="button"
+                            className="adm-eye danger"
+                            aria-label={`Delete ${item.user.full_name || item.user.email}`}
+                            title="Delete user"
+                            disabled={deletingId === item.user.id}
+                            onClick={() => void deleteUser(item)}
+                          >
+                            <IconTrash size={17} />
+                          </button>
                         </div>
                       </td>
                     </tr>

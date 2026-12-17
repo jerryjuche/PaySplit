@@ -293,6 +293,46 @@ func (a *API) adminUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"users": list, "total": total})
 }
 
+// adminDeleteUser soft-deletes a customer account and its mutable records,
+// while retaining financial history for audit and reconciliation.
+func (a *API) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "User id is required.")
+		return
+	}
+	if id == userIDFrom(r) {
+		writeError(w, http.StatusForbidden, "cannot_delete_self", "You cannot delete your own account.")
+		return
+	}
+	user, err := a.db.UserByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "User not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "load user", err)
+		return
+	}
+	if user.Role == "admin" {
+		writeError(w, http.StatusForbidden, "cannot_delete_admin", "Administrator accounts cannot be deleted.")
+		return
+	}
+	if err := a.db.DeleteUser(r.Context(), id); errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "User not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "admin delete user", err)
+		return
+	}
+	a.audit(r, "admin.user.delete", "user", id, map[string]any{"email": user.Email})
+	a.publish(r.Context(), id, "admin", "admin.updated", map[string]any{
+		"reason": "user_deleted", "user_id": id,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 	detail, err := a.db.AdminUserDetail(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {

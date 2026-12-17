@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type {
@@ -737,6 +737,8 @@ export function AdminUserDetailPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
   const [deletingId, setDeletingId] = useState('')
+  const [deletingUser, setDeletingUser] = useState(false)
+  const navigate = useNavigate()
 
   async function load() {
     try {
@@ -778,6 +780,22 @@ export function AdminUserDetailPage() {
       setError(err instanceof Error ? err.message : 'Could not approve KYC.')
     } finally {
       setBusy('')
+    }
+  }
+
+  async function deleteUser() {
+    if (!detail) return
+    if (!window.confirm(`Delete user ${detail.user.full_name || detail.user.email}? Their account, wallets, rules and beneficiaries will be removed. Financial history is retained.`)) return
+    setError('')
+    setNotice('')
+    setDeletingUser(true)
+    try {
+      await api.adminDeleteUser(detail.user.id)
+      navigate('/admin/users')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete the user.')
+    } finally {
+      setDeletingUser(false)
     }
   }
 
@@ -850,15 +868,25 @@ export function AdminUserDetailPage() {
 
   return (
     <div className="adm-page">
-      <div className="adm-page-title">
-        <h1>Users</h1>
-        <AdminBreadcrumb
-          items={[
-            { label: 'Dashboard', to: '/admin' },
-            { label: 'Manage Users', to: '/admin/users' },
-            { label: name },
-          ]}
-        />
+      <div className="adm-page-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div>
+          <h1>Users</h1>
+          <AdminBreadcrumb
+            items={[
+              { label: 'Dashboard', to: '/admin' },
+              { label: 'Manage Users', to: '/admin/users' },
+              { label: name },
+            ]}
+          />
+        </div>
+        <button
+          type="button"
+          className="adm-btn danger sm"
+          disabled={deletingUser}
+          onClick={() => void deleteUser()}
+        >
+          {deletingUser ? 'Deleting…' : 'Delete user'}
+        </button>
       </div>
 
       {notice ? <div className="adm-alert success">{notice}</div> : null}
