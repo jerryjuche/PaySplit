@@ -10930,6 +10930,43 @@ a.adm-stat-card:hover {
   }
 }
 
+/* Dashboard hero revenue */
+.c-hero-revenue {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.c-hero-revenue-label {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.c-hero-revenue-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-hero-revenue-meta {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.c-hero-revenue-link {
+  color: #5cc8ff;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.c-hero-revenue-link:hover {
+  text-decoration: underline;
+}
+
 /* Desktop auth layout */
 .auth-stage {
   min-height: 100vh;

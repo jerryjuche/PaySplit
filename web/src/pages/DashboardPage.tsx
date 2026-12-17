@@ -408,6 +408,18 @@ export function DashboardPage() {
                 {greetingFor(new Date())}, {firstName}!
               </h1>
               <p>{LongDate(new Date())}</p>
+              {data ? (
+                <div className="c-hero-revenue">
+                  <span className="c-hero-revenue-label">Total Revenue</span>
+                  <strong className="c-hero-revenue-value">{koboToNaira(data.total_salary_received_kobo)}</strong>
+                  <span className="c-hero-revenue-meta">
+                    Direct deposit via {data.virtual_account?.bank_name || 'your bank'}{' '}
+                    <Link to="/profile" className="c-hero-revenue-link">
+                      Configure
+                    </Link>
+                  </span>
+                </div>
+              ) : null}
             </div>
             <div className="c-hero-actions">
               <button type="button" className="c-export-btn" onClick={() => void exportStatement()} disabled={exporting}>
