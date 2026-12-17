@@ -98,6 +98,7 @@ export default function App() {
             }
           >
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/activity" element={<ActivityPage />} />
           </Route>
           <Route
             path="/profile"
@@ -195,14 +196,7 @@ export default function App() {
               </RequireAuth>
             }
           />
-          <Route
-            path="/activity"
-            element={
-              <RequireAuth>
-                <ActivityPage />
-              </RequireAuth>
-            }
-          />
+
           <Route
             path="/settings"
             element={
