@@ -11552,7 +11552,7 @@ input, textarea, select {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 20px 8px;
+    padding: 16px 28px 8px;
   }
 
   .cm-user {
@@ -11584,9 +11584,9 @@ input, textarea, select {
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    border: 1px solid var(--line);
-    background: #fff;
-    color: var(--ink-2);
+    border: 1px solid #cfe7fb;
+    background: #f0f7ff;
+    color: var(--accent-strong);
     display: grid;
     place-items: center;
   }
@@ -11613,7 +11613,7 @@ input, textarea, select {
     border: 1px solid #e6e9ef;
     border-radius: 20px;
     padding: 18px;
-    margin: 0 16px 14px;
+    margin: 0 28px 16px;
     box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.16);
   }
 
@@ -11689,8 +11689,8 @@ input, textarea, select {
   }
 
   .cm-donut-wrap .c-donut {
-    width: 210px;
-    height: 210px;
+    width: 160px;
+    height: 160px;
   }
 
   .cm-plus {
@@ -12737,8 +12737,36 @@ input, textarea, select {
   margin-top: 2px;
 }
 
+.cm-action-rows {
+  margin: 0 28px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cm-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  border: 1px solid #e6e9ef;
+  border-radius: 16px;
+  padding: 16px 18px;
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 0.95rem;
+  text-decoration: none;
+  box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.16);
+}
+
+.cm-cashflow-from {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .cm-notif-banner {
-  margin: 0 16px 14px;
+  margin: 0 28px 16px;
   background: rgba(11, 18, 32, 0.92);
   color: #fff;
   border-radius: 18px;
@@ -12856,7 +12884,7 @@ input, textarea, select {
   border: 1px solid #cfe7fb;
   border-radius: 16px;
   padding: 14px 16px;
-  margin: 0 16px 14px;
+  margin: 0 28px 16px;
   text-decoration: none;
   color: var(--ink);
   box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.16);
