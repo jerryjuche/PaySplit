@@ -10214,3 +10214,271 @@ a.adm-stat-card:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Wallets page */
+.c-page-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.c-wallet-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.c-wallet-summary strong {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-wallet-summary span {
+  font-size: 13px;
+  color: #667085;
+}
+
+.c-wallet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.c-wallet-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid #dfeefb;
+  background: linear-gradient(120deg, #eaf4ff 0%, #f5faff 100%);
+  text-align: left;
+  cursor: pointer;
+  color: #0d1726;
+}
+
+.c-wallet-card.tone-green {
+  background: linear-gradient(120deg, #e7f7ef 0%, #f3fbf7 100%);
+  border-color: #d5f0e2;
+}
+
+.c-wallet-card.tone-orange {
+  background: linear-gradient(120deg, #fff1e8 0%, #fff8f3 100%);
+  border-color: #fbe3d2;
+}
+
+.c-wallet-card.tone-violet {
+  background: linear-gradient(120deg, #f1ecff 0%, #f8f5ff 100%);
+  border-color: #e4dcfa;
+}
+
+.c-wallet-card:hover {
+  filter: brightness(0.985);
+}
+
+.c-wallet-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.c-wallet-card-text strong {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.c-wallet-card-text em {
+  font-style: normal;
+  font-size: 12px;
+  color: #667085;
+}
+
+.c-wallet-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.c-wallet-progress small {
+  font-size: 11px;
+  color: #667085;
+}
+
+.c-wallet-rule {
+  font-size: 11px;
+  color: #98a2b3;
+}
+
+.c-wallet-card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.c-wallet-card-side strong {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-wallet-card-side svg {
+  color: #98a2b3;
+}
+
+.c-wallet-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.c-wallet-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.c-wallet-detail-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.c-wallet-detail-top > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.c-wallet-detail-top strong {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.c-wallet-balance-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  background: #f7f9fc;
+  border: 1px solid #eef1f5;
+  border-radius: 14px;
+}
+
+.c-wallet-balance-block span {
+  font-size: 12px;
+  color: #667085;
+}
+
+.c-wallet-balance-block strong {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-wallet-note {
+  margin: 0;
+  font-size: 13px;
+  color: #475467;
+}
+
+.c-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.c-progress-wrap span {
+  font-size: 12px;
+  color: #667085;
+}
+
+.c-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: #eef1f5;
+  overflow: hidden;
+}
+
+.c-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22a6f2 0%, #158fd8 100%);
+}
+
+.c-progress.small {
+  height: 6px;
+}
+
+.c-linked-rule {
+  font-size: 13px;
+  color: #475467;
+}
+
+.c-linked-rule strong {
+  color: #0d1726;
+}
+
+.c-move-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0 8px;
+}
+
+.c-danger-link {
+  margin-top: 8px;
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #e5484d;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.c-danger-link:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.c-card-sub {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+@media (max-width: 1180px) {
+  .c-wallet-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .c-wallet-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .c-wallet-grid {
+    grid-template-columns: 1fr;
+  }
+}

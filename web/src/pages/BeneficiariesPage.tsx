@@ -2,19 +2,23 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type { Bank, Beneficiary } from '../types'
-import { MobileShell } from '../components/MobileShell'
-import { ChevronRightIcon } from '../components/ProfileIcons'
-import { Alert } from '../ui'
+import { koboToNaira, titleCase } from '../ui'
+import {
+  AdminBreadcrumb,
+  FilterTabs,
+  Pagination,
+  SearchBox,
+  dateTimeRows,
+} from '../components/adminUi'
+import {
+  IconChevronRight,
+  IconClose,
+  IconEye,
+  IconPencil,
+  IconTrash,
+} from '../components/AdminIcons'
 
 const categories = ['Family', 'Personal', 'Rent', 'Utilities', 'Education', 'Bills', 'Other']
-
-function shortDate(value?: string) {
-  if (!value) return '—'
-  const date = new Date(value.length === 10 ? `${value}T00:00:00` : value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-}
-
 const emptyForm = {
   name: '',
   category: 'Family',
@@ -37,6 +41,11 @@ export function BeneficiariesPage() {
   const [form, setForm] = useState(emptyForm)
   const [resolving, setResolving] = useState(false)
   const [resolvedName, setResolvedName] = useState('')
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [page, setPage] = useState(1)
+  const [viewing, setViewing] = useState<Beneficiary | null>(null)
+  const [deletingId, setDeletingId] = useState('')
 
   async function load() {
     try {
@@ -155,36 +164,57 @@ export function BeneficiariesPage() {
     }
   }
 
-  async function remove() {
-    if (!editId) return
-    if (!window.confirm('Delete this beneficiary?')) return
-    setBusy(true)
+  async function remove(id: string) {
+    if (!window.confirm('Delete this beneficiary? Any linked split rules will be paused.')) return
+    setDeletingId(id)
     setError('')
+    setNotice('')
     try {
-      await api.deleteBeneficiary(editId)
+      await api.deleteBeneficiary(id)
       setNotice('Beneficiary deleted.')
-      closeSheet()
+      if (viewing?.id === id) setViewing(null)
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete the beneficiary.')
     } finally {
-      setBusy(false)
+      setDeletingId('')
     }
   }
 
+  const filtered = items.filter((b) => {
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return [b.name, b.bank_name, b.category, b.account_number].join(' ').toLowerCase().includes(q)
+  })
+
+  const PAGE = 10
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE))
+  const safePage = Math.min(page, pageCount)
+  const visible = filtered.slice((safePage - 1) * PAGE, safePage * PAGE)
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, filter])
+
   const sheetNode = sheet ? (
-    <div className="m-sheet-backdrop" role="presentation" onMouseDown={() => !busy && closeSheet()}>
-      <div className="m-sheet" role="dialog" aria-modal="true" aria-label={sheet === 'add' ? 'Add beneficiary' : 'Edit beneficiary'} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="m-sheet-head">
+    <div className="adm-modal-backdrop" role="presentation" onMouseDown={() => !busy && closeSheet()}>
+      <div
+        className="adm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={sheet === 'add' ? 'Add beneficiary' : 'Edit beneficiary'}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="adm-modal-head">
           <h2>{sheet === 'add' ? 'Add Beneficiary' : 'Edit Beneficiary'}</h2>
-          <button type="button" className="m-sheet-close" aria-label="Close" onClick={closeSheet}>
-            ×
+          <button type="button" className="adm-icon-btn" aria-label="Close" onClick={closeSheet}>
+            <IconClose size={16} />
           </button>
         </div>
-        {notice ? <Alert tone="success">{notice}</Alert> : null}
-        {error ? <Alert tone="danger">{error}</Alert> : null}
-        <form className="pf-form" onSubmit={submit}>
-          <label className="pf-field">
+        {notice ? <div className="adm-alert success">{notice}</div> : null}
+        {error ? <div className="adm-alert danger">{error}</div> : null}
+        <form className="adm-form-stack" onSubmit={submit}>
+          <label className="adm-field">
             <span>Display Name</span>
             <input
               value={form.name}
@@ -193,7 +223,7 @@ export function BeneficiariesPage() {
               required
             />
           </label>
-          <label className="pf-field">
+          <label className="adm-field">
             <span>Category</span>
             <select value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}>
               {categories.map((category) => (
@@ -201,48 +231,50 @@ export function BeneficiariesPage() {
               ))}
             </select>
           </label>
-          <label className="pf-field">
-            <span>Bank</span>
-            <select
-              value={form.bank_code}
-              onChange={(e) => {
-                const bank = banks.find((item) => item.code === e.target.value)
-                setForm((f) => ({ ...f, bank_code: e.target.value, bank_name: bank?.name ?? '' }))
-                setResolvedName('')
-              }}
-              disabled={sheet === 'edit'}
-              required
-            >
-              <option value="">Choose a bank</option>
-              {banks.map((bank) => (
-                <option key={`${bank.code}-${bank.slug}`} value={bank.code}>
-                  {bank.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="pf-field">
-            <span>Account Number</span>
-            <input
-              inputMode="numeric"
-              maxLength={10}
-              value={form.account_number}
-              onChange={(e) => {
-                setForm((f) => ({ ...f, account_number: e.target.value.replace(/\D/g, '') }))
-              }}
-              placeholder={sheet === 'edit' ? 'Saved account' : '0123456789'}
-              disabled={sheet === 'edit'}
-              required
-            />
-          </label>
           {sheet === 'add' ? (
-            <button type="button" className="m-resolve-btn" onClick={resolve} disabled={resolving}>
-              {resolving ? 'Resolving…' : resolvedName ? `Verified: ${resolvedName}` : 'Resolve account'}
-            </button>
+            <>
+              <label className="adm-field">
+                <span>Bank</span>
+                <select
+                  value={form.bank_code}
+                  onChange={(e) => {
+                    const bank = banks.find((item) => item.code === e.target.value)
+                    setForm((f) => ({ ...f, bank_code: e.target.value, bank_name: bank?.name ?? '' }))
+                  }}
+                >
+                  <option value="">Select a bank</option>
+                  {banks.map((bank) => (
+                    <option key={bank.code} value={bank.code}>
+                      {bank.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="adm-field">
+                <span>Account Number (10 Digits)</span>
+                <input
+                  value={form.account_number}
+                  onChange={(e) => setForm((f) => ({ ...f, account_number: e.target.value.replace(/\\D/g, '').slice(0, 10) }))}
+                  inputMode="numeric"
+                  placeholder="e.g. 1234567890"
+                  maxLength={10}
+                />
+              </label>
+              <div className="adm-form-actions">
+                <button
+                  type="button"
+                  className="adm-btn ghost"
+                  onClick={() => void resolve()}
+                  disabled={resolving || form.account_number.length !== 10 || !form.bank_code}
+                >
+                  {resolving ? 'Resolving…' : resolvedName ? `Verified: ${resolvedName}` : 'Resolve account'}
+                </button>
+              </div>
+            </>
           ) : (
-            <div className="m-verify-note">Verified: {resolvedName || 'Saved account'}</div>
+            <div className="adm-muted">Verified: {resolvedName || 'Saved account'}</div>
           )}
-          <label className="pf-field">
+          <label className="adm-field">
             <span>Note (optional)</span>
             <input
               value={form.narration}
@@ -251,18 +283,23 @@ export function BeneficiariesPage() {
             />
           </label>
           {testMode && sheet === 'add' ? (
-            <p className="m-hint">Test mode: use Zenith Bank (057) with account 1000000001.</p>
+            <p className="adm-muted">Test mode: use Zenith Bank (057) with account 1000000001.</p>
           ) : null}
-          <div className="m-sheet-actions">
-            <button type="button" className="m-btn-ghost" onClick={closeSheet} disabled={busy}>
+          <div className="adm-modal-actions">
+            <button type="button" className="adm-btn ghost" onClick={closeSheet} disabled={busy}>
               Cancel
             </button>
-            <button type="submit" className="m-btn-primary" disabled={busy}>
+            <button type="submit" className="adm-btn primary" disabled={busy}>
               {busy ? 'Saving…' : sheet === 'add' ? 'Save Beneficiary' : 'Save Changes'}
             </button>
           </div>
           {sheet === 'edit' ? (
-            <button type="button" className="m-btn-danger" onClick={remove} disabled={busy}>
+            <button
+              type="button"
+              className="adm-btn danger"
+              onClick={() => editId && void remove(editId)}
+              disabled={busy}
+            >
               Delete Beneficiary
             </button>
           ) : null}
@@ -271,51 +308,187 @@ export function BeneficiariesPage() {
     </div>
   ) : undefined
 
+  if (loading) {
+    return (
+      <div className="c-page">
+        <div className="adm-loading inline">
+          <span className="adm-spinner" /> Loading beneficiaries…
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <MobileShell
-      title="Beneficiaries"
-      backTo="/dashboard"
-      right={
-        <button type="button" className="m-top-action" onClick={openAdd}>
-          Add
+    <div className="c-page">
+      <div className="c-page-head">
+        <div>
+          <h1>Beneficiaries</h1>
+          <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Beneficiaries' }]} />
+        </div>
+        <button type="button" className="adm-btn primary" onClick={openAdd}>
+          + Add Beneficiary
         </button>
-      }
-      overlay={sheetNode}
-    >
-      {notice ? <Alert tone="success">{notice}</Alert> : null}
-      {error && !sheet ? <Alert tone="danger">{error}</Alert> : null}
-      {loading ? (
-        <div className="pf-empty">Loading beneficiaries…</div>
-      ) : items.length === 0 ? (
-        <div className="pf-empty">
+      </div>
+
+      {notice ? <div className="adm-alert success">{notice}</div> : null}
+      {error ? <div className="adm-alert danger">{error}</div> : null}
+
+      {items.length === 0 ? (
+        <div className="adm-empty">
           <p>No beneficiaries yet. Add the accounts you pay often, then include them in your salary split.</p>
-          <button type="button" className="p-btn pf-empty-btn" onClick={openAdd}>
+          <button type="button" className="adm-btn primary" onClick={openAdd}>
             Add Beneficiary
           </button>
         </div>
       ) : (
-        <div className="bene-list">
-          {items.map((beneficiary) => (
-            <button type="button" className="bene-row" key={beneficiary.id} onClick={() => openEdit(beneficiary)}>
-              <span className="bene-main">
-                <strong>{beneficiary.name}</strong>
-                <span>{beneficiary.bank_name}</span>
-              </span>
-              <span className="bene-side">
-                <span className={`bene-next ${beneficiary.has_active_rule ? '' : 'muted'}`}>
-                  {beneficiary.has_active_rule ? 'Next Split' : 'Not in a split'}
-                </span>
-                <span className={`bene-date ${beneficiary.has_active_rule ? '' : 'off'}`}>
-                  {beneficiary.has_active_rule ? shortDate(beneficiary.next_split_date) : 'Add rule'}
-                </span>
-              </span>
-              <span className="bene-arrow">
-                <ChevronRightIcon size={16} />
-              </span>
-            </button>
-          ))}
-        </div>
+        <section className="c-panel">
+          <div className="c-panel-head">
+            <h2>All Beneficiary</h2>
+            <div className="c-panel-tools">
+              <SearchBox value={search} onChange={setSearch} placeholder="Search" />
+              <FilterTabs
+                tabs={[
+                  { key: 'all', label: 'All' },
+                  { key: 'active', label: 'In a split' },
+                  { key: 'inactive', label: 'Not in a split' },
+                ]}
+                value={filter}
+                onChange={setFilter}
+              />
+            </div>
+          </div>
+          <div className="c-table-wrap">
+            <table className="c-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Bank</th>
+                  <th>Account</th>
+                  <th>Category</th>
+                  <th>Next Split</th>
+                  <th className="right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible
+                  .filter((b) => {
+                    if (filter === 'active' && !b.has_active_rule) return false
+                    if (filter === 'inactive' && b.has_active_rule) return false
+                    return true
+                  })
+                  .map((b) => (
+                    <tr key={b.id}>
+                      <td>
+                        <strong>{b.name}</strong>
+                      </td>
+                      <td>{b.bank_name}</td>
+                      <td className="adm-mono">{b.account_number}</td>
+                      <td>
+                        <span className="adm-cat-pill">{titleCase(b.category)}</span>
+                      </td>
+                      <td>
+                        <span className={`bene-next ${b.has_active_rule ? '' : 'muted'}`}>
+                          {b.has_active_rule ? (b.next_split_date ? new Date(b.next_split_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Scheduled') : 'Not in a split'}
+                        </span>
+                      </td>
+                      <td className="right">
+                        <div className="adm-row-actions">
+                          <button
+                            type="button"
+                            className="adm-eye"
+                            aria-label={`View ${b.name}`}
+                            onClick={() => setViewing(b)}
+                          >
+                            <IconEye size={17} />
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-eye"
+                            aria-label={`Edit ${b.name}`}
+                            onClick={() => openEdit(b)}
+                          >
+                            <IconPencil size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="adm-eye danger"
+                            aria-label={`Delete ${b.name}`}
+                            disabled={deletingId === b.id}
+                            onClick={() => void remove(b.id)}
+                          >
+                            <IconTrash size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="c-panel-foot">
+            <span>Showing {visible.length} of {filtered.length} beneficiaries</span>
+            <Pagination page={safePage} pageCount={pageCount} onChange={setPage} />
+          </div>
+        </section>
       )}
-    </MobileShell>
+      {sheetNode}
+
+      {viewing ? (
+        <div className="adm-modal-backdrop" role="presentation" onMouseDown={() => setViewing(null)}>
+          <div className="adm-modal" role="dialog" aria-modal="true" aria-label="Beneficiary details" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="adm-modal-head">
+              <h2>{viewing.name}</h2>
+              <button type="button" className="adm-icon-btn" aria-label="Close" onClick={() => setViewing(null)}>
+                <IconClose size={16} />
+              </button>
+            </div>
+            <div className="c-tx-kv">
+              <div>
+                <span>Bank</span>
+                <strong>{viewing.bank_name}</strong>
+              </div>
+              <div>
+                <span>Account number</span>
+                <strong className="adm-mono">{viewing.account_number}</strong>
+              </div>
+              <div>
+                <span>Account name</span>
+                <strong>{viewing.account_name}</strong>
+              </div>
+              <div>
+                <span>Category</span>
+                <strong>{titleCase(viewing.category)}</strong>
+              </div>
+              <div>
+                <span>Linked rule</span>
+                <strong>{viewing.has_active_rule ? 'Active' : 'Not in a split'}</strong>
+              </div>
+              <div>
+                <span>Next split</span>
+                <strong>
+                  {viewing.has_active_rule && viewing.next_split_date
+                    ? new Date(viewing.next_split_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+                    : '—'}
+                </strong>
+              </div>
+              {viewing.narration ? (
+                <div>
+                  <span>Note</span>
+                  <strong>{viewing.narration}</strong>
+                </div>
+              ) : null}
+            </div>
+            <div className="adm-modal-actions">
+              <button type="button" className="adm-btn ghost" onClick={() => { setViewing(null); openEdit(viewing) }}>
+                Edit
+              </button>
+              <button type="button" className="adm-btn danger" onClick={() => void remove(viewing.id)}>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
   )
 }
