@@ -10981,8 +10981,8 @@ a.adm-stat-card:hover {
   justify-content: center;
   padding: 40px 24px;
   background:
-    linear-gradient(rgba(15, 23, 42, 0.35), rgba(15, 23, 42, 0.35)),
-    url('/landing-bg.jpg') center / cover no-repeat;
+    linear-gradient(rgba(15, 23, 42, 0.28), rgba(15, 23, 42, 0.28)),
+    url('/auth-bg.png') center / cover no-repeat;
 }
 
 .auth-card {
