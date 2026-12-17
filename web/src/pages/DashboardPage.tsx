@@ -16,6 +16,7 @@ import {
   walletTone,
 } from '../components/adminUi'
 import {
+  IconBell,
   IconChevronRight,
   IconDownload,
   IconEye,
@@ -53,6 +54,13 @@ const nextSteps: Record<string, { title: string; body: string; cta: string; to: 
     cta: 'Configure salary',
     to: '/salary-partitions',
   },
+}
+
+function initials(name?: string, email?: string) {
+  const source = (name || email || '?').trim()
+  const parts = source.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return source.slice(0, 2).toUpperCase()
 }
 
 function monthLabel(month: string) {
@@ -372,8 +380,123 @@ export function DashboardPage() {
   const fundTone = nextSplit ? (data.salary_awaited ? 'warning' : 'success') : 'danger'
 
   return (
-    <div className="c-dash">
-      <section className="c-hero">
+    <>
+      <div className="c-dash-mobile">
+        <header className="cm-topbar">
+          <div className="cm-user">
+            <span className="cm-avatar">{initials(user?.full_name, user?.email)}</span>
+            <div>
+              <div className="cm-greeting">Hi, {firstName}!</div>
+            </div>
+          </div>
+          <button type="button" className="cm-bell" aria-label="Notifications" onClick={() => void 0}>
+            <IconBell size={18} />
+          </button>
+        </header>
+
+        <div className="cm-date">
+          <span className="cm-date-dot" />
+          {LongDate(new Date())}
+        </div>
+
+        <section className="cm-card cm-balance">
+          <div className="cm-card-row">
+            <span className="cm-muted">Unallocated Balance</span>
+            <Link to="/salary-partitions" className="cm-link">
+              Configure <IconChevronRight size={14} />
+            </Link>
+          </div>
+          <strong className="cm-amount">{koboToNaira(base)}</strong>
+          <span className="cm-sub">Direct deposit via {bankName}</span>
+        </section>
+
+        <div className="cm-links">
+          <Link to="/rules" className="cm-link-card">
+            <span>Split Allocation</span>
+            <IconChevronRight size={16} />
+          </Link>
+          <Link to="/wallets" className="cm-link-card">
+            <span>Total In Wallet</span>
+            <IconChevronRight size={16} />
+          </Link>
+          <Link to="/rules" className="cm-link-card">
+            <span>Next Split Runs</span>
+            <IconChevronRight size={16} />
+          </Link>
+        </div>
+
+        <section className="cm-card cm-partition">
+          <div className="cm-card-row">
+            <strong>Salary Partition</strong>
+            <Link to="/rules" className="cm-link">
+              See Rules <IconChevronRight size={14} />
+            </Link>
+          </div>
+          <div className="cm-donut-wrap">
+            <PartitionDonut
+              savings={savings}
+              transfers={transfers}
+              total={base}
+              remainder={remainder}
+              percentLeft={percentLeft}
+            />
+            <Link to="/rules" className="cm-plus" aria-label="Edit rules">
+              +
+            </Link>
+          </div>
+          <div className="cm-partition-legend">
+            <Link to="/wallets" className="cm-legend-item">
+              <span className="cm-pill blue" />
+              <span>
+                <strong>{koboToNaira(savings)}</strong>
+                <em>Savings Vaults</em>
+              </span>
+              <IconChevronRight size={15} />
+            </Link>
+            <div className="cm-divider" />
+            <Link to="/rules" className="cm-legend-item">
+              <span className="cm-pill dark" />
+              <span>
+                <strong>{koboToNaira(transfers)}</strong>
+                <em>Transfers & Bills</em>
+              </span>
+              <IconChevronRight size={15} />
+            </Link>
+          </div>
+        </section>
+
+        <section className="cm-card cm-cashflow">
+          <h2>Salary Allocation &amp; Split Cash Flow</h2>
+          <div className="cm-cashflow-head">
+            <strong>{koboToNaira(flowTotal)}</strong>
+            {showChange ? <span className="cm-badge">+{Math.round(change)}%</span> : null}
+            {showChange ? <span className="cm-muted">from last month</span> : null}
+          </div>
+          <div className="cm-legend-row">
+            <span>
+              <i className="blue" /> Savings Vaults
+            </span>
+            <span>
+              <i className="dark" /> Transfers &amp; Bills
+            </span>
+          </div>
+          <button type="button" className="cm-date-filter">
+            Dec 01 - Dec 09 <span>▾</span>
+          </button>
+          {hasFlow ? (
+            <CashflowBars months={visibleFlow} />
+          ) : (
+            <div className="c-flow-empty">
+              <p>No Information Yet</p>
+              <span>Your salary allocation history will show here after your first split.</span>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="c-dash-desktop">
+        <div className="c-dash">
+          <section className="c-hero">
         <div className="c-hero-inner">
           <div className="c-notif-strip">
             <button
@@ -692,5 +815,7 @@ export function DashboardPage() {
         </div>
       </div>
     </div>
+    </div>
+  </>
   )
 }

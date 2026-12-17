@@ -324,6 +324,30 @@ export function CustomerShell() {
       <main className="c-main">
         <Outlet />
       </main>
+
+      <nav className="c-bottom-nav" aria-label="Mobile navigation">
+        {customerNav.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            className={({ isActive }) => (isActive ? 'c-bottom-nav-item active' : 'c-bottom-nav-item')}
+          >
+            <span className="c-bottom-nav-icon" aria-hidden="true">
+              {item.label === 'Dashboard' ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11.5 12 4l9 7.5" /><path d="M5 10v9a1 1 0 0 0 1 1h3v-6h6v6h3a1 1 0 0 0 1-1v-9" /></svg>
+              ) : item.label === 'Transactions' ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+              ) : item.label === 'My Wallet' ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18" /><circle cx="17" cy="15" r="1.2" fill="currentColor" /></svg>
+              ) : (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+              )}
+            </span>
+            <span className="c-bottom-nav-label">{item.label === 'My Wallet' ? 'Wallet' : item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+
       <LiveToasts />
     </div>
   )
