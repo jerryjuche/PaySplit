@@ -822,9 +822,14 @@ export function SalaryPartitionsPage() {
             </p>
           ) : null}
 
-          <button type="button" className="p-btn sp-next-btn" onClick={() => void activate()} disabled={busy}>
-            {busy ? 'Activating…' : 'Activate Salary Partitions'}
-          </button>
+          <div className="sp-footer-btns">
+            <button type="button" className="adm-btn ghost" onClick={() => goTo(4)}>
+              Go Back
+            </button>
+            <button type="button" className="p-btn sp-next-btn" onClick={() => void activate()} disabled={busy}>
+              {busy ? 'Activating…' : 'Complete Setup & Launch Dashboard'}
+            </button>
+          </div>
         </div>
       ) : null}
     </div></div></div>

@@ -11145,7 +11145,13 @@ a.adm-stat-card:hover {
   color: #667085;
 }
 
+.c-setup-body .sp-footer-btns {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
 .c-setup-body .sp-next-btn {
-  width: 100%;
   justify-content: center;
 }
