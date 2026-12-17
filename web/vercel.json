@@ -9,6 +9,10 @@
       "destination": "https://paysplit-api-final-v2.onrender.com/readyz"
     },
     {
+      "source": "/demo.mp4",
+      "destination": "/demo.mp4"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
