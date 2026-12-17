@@ -398,7 +398,7 @@ func (s *Store) ListSalaryPayments(ctx context.Context, userID string, limit int
 	}
 	defer rows.Close()
 
-	var out []SalaryPayment
+	out := []SalaryPayment{}
 	for rows.Next() {
 		var p SalaryPayment
 		if err := rows.Scan(&p.ID, &p.ProviderRef, &p.AmountKobo, &p.SenderName, &p.Status, &p.ReceivedAt); err != nil {

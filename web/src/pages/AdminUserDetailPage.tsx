@@ -24,6 +24,7 @@ import {
   dayOfMonth,
   isIncome,
   ordinal,
+  shortId,
   txStatusLabel,
   walletTone,
 } from '../components/adminUi'
@@ -56,9 +57,11 @@ type TxRow = {
 }
 
 function buildRows(detail: AdminUserDetail): TxRow[] {
-  const walletMap = new Map<string, Wallet>(detail.wallets.map((w) => [w.id, w]))
-  const benMap = new Map<string, Beneficiary>(detail.beneficiaries.map((b) => [b.id, b]))
-  const sender = detail.salary_payments[0]?.sender_name || 'Employer'
+  const wallets = detail.wallets ?? []
+  const beneficiaries = detail.beneficiaries ?? []
+  const walletMap = new Map<string, Wallet>(wallets.map((w) => [w.id, w]))
+  const benMap = new Map<string, Beneficiary>(beneficiaries.map((b) => [b.id, b]))
+  const sender = (detail.salary_payments ?? [])[0]?.sender_name || 'Employer'
   return (detail.transactions ?? []).map((tx) => {
     let destination = tx.memo || titleCase(tx.type)
     let category = titleCase(tx.type)
@@ -229,11 +232,11 @@ function FragmentRow({
             <div className="adm-tx-detail">
               <div>
                 <span>Reference</span>
-                <strong>{row.tx.reference || '—'}</strong>
+                <strong title={row.tx.reference || ''}>{shortId(row.tx.reference, 24)}</strong>
               </div>
               <div>
                 <span>Provider ref</span>
-                <strong>{row.tx.provider_ref || '—'}</strong>
+                <strong title={row.tx.provider_ref || ''}>{shortId(row.tx.provider_ref, 24)}</strong>
               </div>
               <div>
                 <span>Type</span>
@@ -245,12 +248,12 @@ function FragmentRow({
               </div>
               <div>
                 <span>Memo</span>
-                <strong>{row.tx.memo || '—'}</strong>
+                <strong title={row.tx.memo || ''}>{row.tx.memo ? shortId(row.tx.memo, 32) : '—'}</strong>
               </div>
               {row.tx.failure_reason ? (
                 <div>
                   <span>Failure reason</span>
-                  <strong>{row.tx.failure_reason}</strong>
+                  <strong title={row.tx.failure_reason}>{shortId(row.tx.failure_reason, 32)}</strong>
                 </div>
               ) : null}
             </div>
@@ -571,7 +574,7 @@ function BeneficiaryRow({
               </div>
               <div>
                 <span>Narration</span>
-                <strong>{b.narration || '—'}</strong>
+                <strong title={b.narration || ''}>{b.narration ? shortId(b.narration, 32) : '—'}</strong>
               </div>
               <div>
                 <span>Linked rule</span>
@@ -746,7 +749,16 @@ export function AdminUserDetailPage() {
         api.adminUser(id),
         api.systemStatus().catch(() => null),
       ])
-      setDetail(res.user)
+      const normalized = res.user
+      normalized.wallets = normalized.wallets ?? []
+      normalized.beneficiaries = normalized.beneficiaries ?? []
+      normalized.split_rules = normalized.split_rules ?? []
+      normalized.transactions = normalized.transactions ?? []
+      normalized.salary_payments = normalized.salary_payments ?? []
+      normalized.kyc_records = normalized.kyc_records ?? []
+      normalized.split_runs = normalized.split_runs ?? []
+      if (!normalized.rule_allocated_this_month) normalized.rule_allocated_this_month = {}
+      setDetail(normalized)
       setSandbox(Boolean(statusRes?.sandbox_tools_enabled))
       setError('')
     } catch (err) {

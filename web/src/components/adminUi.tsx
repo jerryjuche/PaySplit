@@ -134,6 +134,14 @@ export function maskNumber(value?: string): string {
   return '•'.repeat(Math.min(6, value.length - 4)) + value.slice(-4)
 }
 
+export function shortId(value?: string, max = 12): string {
+  if (!value) return '—'
+  const trimmed = value.trim()
+  if (trimmed.length <= max) return trimmed
+  if (max <= 4) return trimmed.slice(0, max)
+  return `${trimmed.slice(0, Math.max(4, max - 1))}…`
+}
+
 export function initialsOf(name?: string, email?: string): string {
   const source = (name || email || '?').trim()
   const parts = source.split(/\s+/).filter(Boolean)

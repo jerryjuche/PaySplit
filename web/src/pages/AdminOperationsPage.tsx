@@ -16,6 +16,7 @@ import {
   Pill,
   SearchBox,
   dateTimeRows,
+  shortId,
   txStatusLabel,
 } from '../components/adminUi'
 import { IconEye } from '../components/AdminIcons'
@@ -243,7 +244,7 @@ export function AdminOperationsPage() {
                     const rowBusy = busy === payin.id
                     return (
                       <tr key={payin.id}>
-                        <td className="adm-mono">{payin.reference || payin.id.slice(0, 8)}</td>
+                        <td className="adm-mono" title={payin.reference || payin.id}>{shortId(payin.reference || payin.id, 14)}</td>
                         <td>
                           <strong>{payin.user_name || payin.user_id.slice(0, 8)}</strong>
                           <div className="adm-sub">{payin.user_email}</div>
@@ -320,7 +321,7 @@ export function AdminOperationsPage() {
                   return (
                     <tr key={payout.id}>
                       <td>
-                        <span className="adm-mono">{payout.reference}</span>
+                        <span className="adm-mono" title={payout.reference}>{shortId(payout.reference, 16)}</span>
                         <div className="adm-sub">{dateTimeRows(payout.created_at)}</div>
                       </td>
                       <td>
@@ -428,9 +429,9 @@ export function AdminOperationsPage() {
                     <tr key={tx.id}>
                       <td>
                         <strong>{titleCase(tx.type)}</strong>
-                        <div className="adm-sub">{tx.memo || '—'}</div>
-                        <div className="adm-sub adm-mono">{tx.reference}</div>
-                        {tx.provider_ref ? <div className="adm-sub">Provider ref: {tx.provider_ref}</div> : null}
+                        <div className="adm-sub" title={tx.memo || ''}>{tx.memo ? shortId(tx.memo, 32) : '—'}</div>
+                        <div className="adm-sub adm-mono" title={tx.reference}>{shortId(tx.reference, 16)}</div>
+                        {tx.provider_ref ? <div className="adm-sub" title={tx.provider_ref}>Provider ref: {shortId(tx.provider_ref, 16)}</div> : null}
                       </td>
                       <td>
                         <strong>{tx.user_name || '—'}</strong>

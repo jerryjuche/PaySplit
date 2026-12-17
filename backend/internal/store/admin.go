@@ -622,6 +622,30 @@ func (s *Store) AdminUserDetail(ctx context.Context, userID string) (AdminUserDe
 		}
 		allocRows.Close()
 	}
+	if d.SalaryPayments == nil {
+		d.SalaryPayments = []SalaryPayment{}
+	}
+	if d.Transactions == nil {
+		d.Transactions = []Transaction{}
+	}
+	if d.Wallets == nil {
+		d.Wallets = []Wallet{}
+	}
+	if d.Beneficiaries == nil {
+		d.Beneficiaries = []Beneficiary{}
+	}
+	if d.SplitRules == nil {
+		d.SplitRules = []SplitRule{}
+	}
+	if d.SplitRuns == nil {
+		d.SplitRuns = []SplitRunSummary{}
+	}
+	if d.KYCRecords == nil {
+		d.KYCRecords = []map[string]any{}
+	}
+	if d.RuleAllocatedThisMonth == nil {
+		d.RuleAllocatedThisMonth = map[string]int64{}
+	}
 	return d, nil
 }
 

@@ -12,6 +12,7 @@ import {
   SearchBox,
   greetingFor,
   LongDate,
+  shortId,
   txStatusLabel,
 } from '../components/adminUi'
 import { IconChevronRight, IconEye } from '../components/AdminIcons'
@@ -243,7 +244,9 @@ export function AdminPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="adm-mono">{payin.reference || `pay-${payin.id.slice(0, 4)}`}</td>
+                        <td className="adm-mono" title={payin.reference || payin.id}>
+                          {payin.reference ? shortId(payin.reference, 16) : `pay-${payin.id.slice(0, 4)}`}
+                        </td>
                         <td>
                           <Pill tone={status.tone}>{status.label}</Pill>
                         </td>

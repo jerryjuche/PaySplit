@@ -7974,8 +7974,9 @@ a.adm-stat-card:hover {
 
 .adm-tx-detail {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 20px;
+  align-items: start;
 }
 
 .adm-tx-detail div {
@@ -7995,6 +7996,8 @@ a.adm-stat-card:hover {
   font-size: 13px;
   font-weight: 500;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
 /* Pills */
