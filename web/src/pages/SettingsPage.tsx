@@ -31,6 +31,8 @@ export function SettingsPage() {
     email_splits: true,
     email_transfers: true,
     email_receipts: true,
+    notify_push: true,
+    notify_sms: true,
   })
   const [loading, setLoading] = useState(true)
   const [savingProfile, setSavingProfile] = useState(false)

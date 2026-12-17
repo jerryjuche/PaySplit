@@ -20,26 +20,6 @@ import {
 import type { User, VirtualAccount } from '../types'
 
 const AVATAR_KEY = 'paysplit.avatar'
-const BIOMETRICS_KEY = 'paysplit.biometrics'
-const PUSH_KEY = 'paysplit.push_notifications'
-const SMS_KEY = 'paysplit.sms_notifications'
-const EXTRAS_KEY = 'paysplit.profile_extras'
-
-function readBool(key: string, fallback: boolean) {
-  const raw = localStorage.getItem(key)
-  if (raw === null) return fallback
-  return raw === 'true'
-}
-
-function readExtras(): { employer: string; monthly_salary: string } {
-  try {
-    const raw = localStorage.getItem(EXTRAS_KEY)
-    if (!raw) return { employer: '', monthly_salary: '' }
-    return JSON.parse(raw) as { employer: string; monthly_salary: string }
-  } catch {
-    return { employer: '', monthly_salary: '' }
-  }
-}
 
 function accountId(user: User | null) {
   if (!user) return 'USER00000000'
@@ -197,10 +177,10 @@ export function ProfilePage() {
   const { user, setUser, logout } = useAuth()
   const navigate = useNavigate()
   const [current, setCurrent] = useState<User | null>(user)
-  const [biometrics, setBiometrics] = useState(() => readBool(BIOMETRICS_KEY, false))
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const [savingBiometrics, setSavingBiometrics] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -221,6 +201,22 @@ export function ProfilePage() {
     const source = current?.first_name || current?.full_name?.split(' ')[0] || current?.email?.split('@')[0] || 'user'
     return '@' + source.toLowerCase().replace(/[^a-z0-9]/g, '')
   }, [current])
+
+  async function toggleBiometrics() {
+    if (!current || savingBiometrics) return
+    setError('')
+    setNotice('')
+    setSavingBiometrics(true)
+    try {
+      const res = await api.updateMe({ biometrics_enabled: !current.biometrics_enabled })
+      setCurrent(res.user)
+      setUser(res.user)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save biometrics preference.')
+    } finally {
+      setSavingBiometrics(false)
+    }
+  }
 
   async function handleLogout() {
     await logout()
@@ -289,12 +285,9 @@ export function ProfilePage() {
           right={
             <Toggle
               label="Biometrics"
-              checked={biometrics}
-              onChange={() => {
-                const next = !biometrics
-                setBiometrics(next)
-                localStorage.setItem(BIOMETRICS_KEY, String(next))
-              }}
+              checked={Boolean(current?.biometrics_enabled)}
+              onChange={toggleBiometrics}
+              disabled={savingBiometrics}
             />
           }
         />
@@ -324,9 +317,10 @@ export function ProfileDetailsPage() {
     return digits.startsWith('234') ? digits.slice(3) : digits.slice(-10)
   })
   const [expectedDay, setExpectedDay] = useState(user?.expected_salary_day ? String(user.expected_salary_day) : '')
-  const extras = readExtras()
-  const [employer, setEmployer] = useState(extras.employer)
-  const [monthlySalary, setMonthlySalary] = useState(extras.monthly_salary)
+  const [employer, setEmployer] = useState(user?.employer ?? '')
+  const [monthlySalary, setMonthlySalary] = useState(
+    user?.monthly_salary_kobo ? String(user.monthly_salary_kobo / 100) : '',
+  )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -343,6 +337,8 @@ export function ProfileDetailsPage() {
         const digits = (res.user.phone ?? '').replace(/\D/g, '')
         setPhoneDigits(digits.startsWith('234') ? digits.slice(3) : digits.slice(-10))
         setExpectedDay(res.user.expected_salary_day ? String(res.user.expected_salary_day) : '')
+        setEmployer(res.user.employer ?? '')
+        setMonthlySalary(res.user.monthly_salary_kobo ? String(res.user.monthly_salary_kobo / 100) : '')
       })
       .catch(() => undefined)
     return () => {
@@ -365,16 +361,20 @@ export function ProfileDetailsPage() {
     }
     setSaving(true)
     try {
+      const monthlySalaryKobo = Math.round(
+        Number(monthlySalary.replace(/[^\d.]/g, '') || '0') * 100,
+      )
       const res = await api.updateMe({
         first_name: parts[0],
         last_name: parts.slice(1).join(' '),
         phone: `+234${phoneDigits}`,
         country: 'NG',
         expected_salary_day: expectedDay ? Number(expectedDay) : 0,
+        employer: employer.trim(),
+        monthly_salary_kobo: monthlySalaryKobo,
       })
       setCurrent(res.user)
       setUser(res.user)
-      localStorage.setItem(EXTRAS_KEY, JSON.stringify({ employer: employer.trim(), monthly_salary: monthlySalary.trim() }))
       setNotice('Profile saved.')
       window.setTimeout(() => navigate('/profile'), 700)
     } catch (err) {
@@ -577,9 +577,9 @@ export function NotificationsPage() {
     email_splits: true,
     email_transfers: true,
     email_receipts: true,
+    notify_push: true,
+    notify_sms: true,
   })
-  const [push, setPush] = useState(() => readBool(PUSH_KEY, true))
-  const [sms, setSms] = useState(() => readBool(SMS_KEY, true))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -599,12 +599,11 @@ export function NotificationsPage() {
 
   const emailOn = prefs.email_salary && prefs.email_splits && prefs.email_transfers && prefs.email_receipts
 
-  async function toggleEmail() {
+  async function savePrefs(next: NotificationPrefs) {
     if (!user?.email_verified) {
       setError('Verify your email to manage notification preferences.')
       return
     }
-    const next = { email_salary: !emailOn, email_splits: !emailOn, email_transfers: !emailOn, email_receipts: !emailOn }
     const prev = prefs
     setPrefs(next)
     setError('')
@@ -622,6 +621,20 @@ export function NotificationsPage() {
     }
   }
 
+  function toggleEmail() {
+    void savePrefs({
+      ...prefs,
+      email_salary: !emailOn,
+      email_splits: !emailOn,
+      email_transfers: !emailOn,
+      email_receipts: !emailOn,
+    })
+  }
+
+  function toggleChannel(key: 'notify_push' | 'notify_sms') {
+    void savePrefs({ ...prefs, [key]: !prefs[key] })
+  }
+
   return (
     <ProfileShell title="Notification" backTo="/profile">
       {notice ? <div className="pf-banner">{notice}</div> : null}
@@ -631,24 +644,18 @@ export function NotificationsPage() {
           <span>Push Notification</span>
           <Toggle
             label="Push Notification"
-            checked={push}
-            onChange={() => {
-              const next = !push
-              setPush(next)
-              localStorage.setItem(PUSH_KEY, String(next))
-            }}
+            checked={prefs.notify_push}
+            onChange={() => toggleChannel('notify_push')}
+            disabled={saving}
           />
         </div>
         <div className="pf-card pf-toggle-card">
           <span>SMS Notification</span>
           <Toggle
             label="SMS Notification"
-            checked={sms}
-            onChange={() => {
-              const next = !sms
-              setSms(next)
-              localStorage.setItem(SMS_KEY, String(next))
-            }}
+            checked={prefs.notify_sms}
+            onChange={() => toggleChannel('notify_sms')}
+            disabled={saving}
           />
         </div>
         <div className="pf-card pf-toggle-card">

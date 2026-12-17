@@ -473,4 +473,6 @@ export type NotificationPrefs = {
   email_splits: boolean
   email_transfers: boolean
   email_receipts: boolean
+  notify_push: boolean
+  notify_sms: boolean
 }

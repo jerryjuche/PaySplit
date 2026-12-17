@@ -13,6 +13,11 @@ export type User = {
   notify_splits: boolean
   notify_transfers: boolean
   notify_receipts: boolean
+  notify_push?: boolean
+  notify_sms?: boolean
+  employer?: string
+  monthly_salary_kobo?: number
+  biometrics_enabled?: boolean
   role: string
   must_change_password: boolean
   created_at: string

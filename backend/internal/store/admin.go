@@ -26,7 +26,7 @@ func (s *Store) SeedAdmin(ctx context.Context, email, passwordHash string, mustC
 			must_change_password = EXCLUDED.must_change_password,
 			email_verified_at = COALESCE(users.email_verified_at, now()),
 			updated_at = now()
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at`,
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, COALESCE(employer, ''), COALESCE(monthly_salary_kobo, 0), notify_push, notify_sms, biometrics_enabled, role, must_change_password, created_at`,
 		email, passwordHash, mustChange))
 }
 

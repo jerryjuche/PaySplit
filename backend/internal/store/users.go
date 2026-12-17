@@ -21,7 +21,7 @@ const (
 	KYCStatusVerified = KYCStatusApproved
 )
 
-const userColumns = `id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at`
+const userColumns = `id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, COALESCE(employer, ''), COALESCE(monthly_salary_kobo, 0), notify_push, notify_sms, biometrics_enabled, role, must_change_password, created_at`
 
 // User is a PaySplit customer or admin.
 type User struct {
@@ -40,6 +40,11 @@ type User struct {
 	NotifySplits         bool      `json:"notify_splits"`
 	NotifyTransfers      bool      `json:"notify_transfers"`
 	NotifyReceipts       bool      `json:"notify_receipts"`
+	Employer             string    `json:"employer"`
+	MonthlySalaryKobo    int64     `json:"monthly_salary_kobo"`
+	NotifyPush           bool      `json:"notify_push"`
+	NotifySMS            bool      `json:"notify_sms"`
+	BiometricsEnabled    bool      `json:"biometrics_enabled"`
 	Role                 string    `json:"role"`
 	MustChangePassword   bool      `json:"must_change_password"`
 	CreatedAt            time.Time `json:"created_at"`
@@ -73,10 +78,10 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO users (email, password_hash, full_name, phone, virtual_account_number, virtual_bank_name, virtual_currency)
 		VALUES ($1, $2, $3, NULLIF($4, ''), NULL, NULL, NULL)
-		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at,
+		RETURNING id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, COALESCE(employer, ''), COALESCE(monthly_salary_kobo, 0), notify_push, notify_sms, biometrics_enabled, role, must_change_password, created_at,
 			COALESCE(virtual_account_number, ''), COALESCE(virtual_bank_name, ''), COALESCE(virtual_currency, '')`,
 		email, passwordHash, fullName, phone).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Role, &u.MustChangePassword, &u.CreatedAt, &u.VirtualAccountNumber, &u.VirtualBankName, &u.VirtualCurrency)
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Employer, &u.MonthlySalaryKobo, &u.NotifyPush, &u.NotifySMS, &u.BiometricsEnabled, &u.Role, &u.MustChangePassword, &u.CreatedAt, &u.VirtualAccountNumber, &u.VirtualBankName, &u.VirtualCurrency)
 	if isUnique(err) {
 		return User{}, ErrDuplicate
 	}
@@ -87,14 +92,14 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, fullName, p
 // UserByEmail finds a user for login.
 func (s *Store) UserByEmail(ctx context.Context, email string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at
+		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, COALESCE(employer, ''), COALESCE(monthly_salary_kobo, 0), notify_push, notify_sms, biometrics_enabled, role, must_change_password, created_at
 		FROM users WHERE email = $1 AND deleted_at IS NULL`, email))
 }
 
 // UserByID finds a user by id.
 func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 	return s.scanUser(s.pool.QueryRow(ctx, `
-		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, role, must_change_password, created_at
+		SELECT id::text, email::text, password_hash, full_name, COALESCE(phone, ''), kyc_status, email_verified_at IS NOT NULL, COALESCE(country, ''), COALESCE(expected_salary_day, 0), notify_salary, notify_splits, notify_transfers, notify_receipts, COALESCE(employer, ''), COALESCE(monthly_salary_kobo, 0), notify_push, notify_sms, biometrics_enabled, role, must_change_password, created_at
 		FROM users WHERE id = $1::uuid AND deleted_at IS NULL`, id))
 }
 
@@ -126,17 +131,38 @@ func (s *Store) UpdateProfile(ctx context.Context, userID, fullName, phone, coun
 	return nil
 }
 
-// UpdateNotificationPrefs stores the four email switches. Nil values keep the
-// current preference so a settings form can save one switch at a time.
-func (s *Store) UpdateNotificationPrefs(ctx context.Context, userID string, salary, splits, transfers, receipts *bool) error {
+// UpdateProfileSettings stores employer, monthly salary and biometrics.
+// Nil values keep the current value.
+func (s *Store) UpdateProfileSettings(ctx context.Context, userID string, employer *string, monthlySalaryKobo *int64, biometricsEnabled *bool) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE users SET
+			employer = COALESCE($2, employer),
+			monthly_salary_kobo = COALESCE($3, monthly_salary_kobo),
+			biometrics_enabled = COALESCE($4, biometrics_enabled),
+			updated_at = now()
+		WHERE id = $1::uuid`, userID, employer, monthlySalaryKobo, biometricsEnabled)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateNotificationPrefs stores the email, push and SMS switches. Nil values
+// keep the current preference so a settings form can save one switch at a time.
+func (s *Store) UpdateNotificationPrefs(ctx context.Context, userID string, salary, splits, transfers, receipts, push, sms *bool) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE users SET
 			notify_salary = COALESCE($2, notify_salary),
 			notify_splits = COALESCE($3, notify_splits),
 			notify_transfers = COALESCE($4, notify_transfers),
 			notify_receipts = COALESCE($5, notify_receipts),
+			notify_push = COALESCE($6, notify_push),
+			notify_sms = COALESCE($7, notify_sms),
 			updated_at = now()
-		WHERE id = $1::uuid`, userID, salary, splits, transfers, receipts)
+		WHERE id = $1::uuid`, userID, salary, splits, transfers, receipts, push, sms)
 	if err != nil {
 		return err
 	}
@@ -198,7 +224,7 @@ type rowScanner interface {
 
 func (s *Store) scanUser(row rowScanner) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Role, &u.MustChangePassword, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.Phone, &u.KYCStatus, &u.EmailVerified, &u.Country, &u.ExpectedSalaryDay, &u.NotifySalary, &u.NotifySplits, &u.NotifyTransfers, &u.NotifyReceipts, &u.Employer, &u.MonthlySalaryKobo, &u.NotifyPush, &u.NotifySMS, &u.BiometricsEnabled, &u.Role, &u.MustChangePassword, &u.CreatedAt)
 	if isNotFound(err) {
 		return User{}, ErrNotFound
 	}

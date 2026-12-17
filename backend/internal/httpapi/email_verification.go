@@ -170,6 +170,8 @@ func notificationView(user store.User) map[string]bool {
 		"email_splits":    user.NotifySplits,
 		"email_transfers": user.NotifyTransfers,
 		"email_receipts":  user.NotifyReceipts,
+		"notify_push":     user.NotifyPush,
+		"notify_sms":      user.NotifySMS,
 	}
 }
 
@@ -191,12 +193,14 @@ func (a *API) updateNotifications(w http.ResponseWriter, r *http.Request) {
 		Splits    *bool `json:"email_splits"`
 		Transfers *bool `json:"email_transfers"`
 		Receipts  *bool `json:"email_receipts"`
+		Push      *bool `json:"notify_push"`
+		SMS       *bool `json:"notify_sms"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if err := a.db.UpdateNotificationPrefs(r.Context(), userIDFrom(r), req.Salary, req.Splits, req.Transfers, req.Receipts); err != nil {
+	if err := a.db.UpdateNotificationPrefs(r.Context(), userIDFrom(r), req.Salary, req.Splits, req.Transfers, req.Receipts, req.Push, req.SMS); err != nil {
 		a.fail(w, "update notifications", err)
 		return
 	}
@@ -214,12 +218,15 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		FirstName         string `json:"first_name"`
-		LastName          string `json:"last_name"`
-		FullName          string `json:"full_name"`
-		Phone             string `json:"phone"`
-		Country           string `json:"country"`
-		ExpectedSalaryDay *int   `json:"expected_salary_day"`
+		FirstName         string  `json:"first_name"`
+		LastName          string  `json:"last_name"`
+		FullName          string  `json:"full_name"`
+		Phone             string  `json:"phone"`
+		Country           string  `json:"country"`
+		ExpectedSalaryDay *int    `json:"expected_salary_day"`
+		Employer          *string `json:"employer"`
+		MonthlySalaryKobo *int64  `json:"monthly_salary_kobo"`
+		BiometricsEnabled *bool   `json:"biometrics_enabled"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -230,6 +237,18 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Phone = strings.TrimSpace(req.Phone)
 	req.Country = strings.TrimSpace(req.Country)
+	if req.Employer != nil {
+		value := strings.TrimSpace(*req.Employer)
+		if len(value) > 120 {
+			writeError(w, http.StatusBadRequest, "bad_employer", "employer must be 120 characters or less.")
+			return
+		}
+		req.Employer = &value
+	}
+	if req.MonthlySalaryKobo != nil && *req.MonthlySalaryKobo < 0 {
+		writeError(w, http.StatusBadRequest, "bad_monthly_salary", "monthly_salary_kobo must be zero or more.")
+		return
+	}
 
 	if req.FirstName != "" || req.LastName != "" {
 		firstName, lastName := req.FirstName, req.LastName
@@ -282,6 +301,12 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 	if err := a.db.UpdateProfile(r.Context(), userIDFrom(r), req.FullName, phone, country, req.ExpectedSalaryDay); err != nil {
 		a.fail(w, "update profile", err)
 		return
+	}
+	if req.Employer != nil || req.MonthlySalaryKobo != nil || req.BiometricsEnabled != nil {
+		if err := a.db.UpdateProfileSettings(r.Context(), userIDFrom(r), req.Employer, req.MonthlySalaryKobo, req.BiometricsEnabled); err != nil {
+			a.fail(w, "update profile settings", err)
+			return
+		}
 	}
 	a.audit(r, "profile.update", "user", userIDFrom(r), nil)
 	user, err := a.db.UserByID(r.Context(), userIDFrom(r))
