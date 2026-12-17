@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type { Transaction, Wallet } from '../types'
@@ -14,7 +15,7 @@ import {
   txStatusLabel,
   walletTone,
 } from '../components/adminUi'
-import { IconChevronRight, IconClose, IconSearch } from '../components/AdminIcons'
+import { IconChevronRight, IconClose, IconSearch, IconTransfer } from '../components/AdminIcons'
 
 const categories = ['Savings', 'Rent', 'Utilities', 'Education', 'Emergency', 'Family', 'Personal', 'Other']
 const emptyForm = { name: '', category: 'Savings', target: '', description: '' }
@@ -427,10 +428,109 @@ export function WalletsPage() {
   }
 
   return (
-    <div className="c-page">
-      <div className="c-page-head">
-        <div>
-          <h1>Wallets</h1>
+    <>
+      <div className="c-wallet-mobile">
+        <h1 className="cwm-title">Destination</h1>
+        <div className="cwm-tabs">
+          <Link to="/wallets" className="active">Wallet</Link>
+          <Link to="/beneficiaries">Beneficiary</Link>
+        </div>
+
+        {wallets.length === 0 ? (
+          <div className="adm-empty">
+            <p>No wallets yet. Create a wallet to give part of your salary a purpose.</p>
+            <button type="button" className="adm-btn primary" onClick={openAdd}>
+              Create Wallet
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="cwm-carousel">
+              {wallets.map((wallet) => {
+                const tone = walletTone(wallet.category)
+                const progress =
+                  wallet.target_amount_kobo > 0
+                    ? Math.min(100, Math.round((wallet.balance_kobo / wallet.target_amount_kobo) * 100))
+                    : null
+                return (
+                  <div key={wallet.id} className={`cwm-wallet-card tone-${tone}`}>
+                    <div className="cwm-wallet-top">
+                      <span className={`adm-wallet-tile tone-${tone}`}>
+                        <WalletGlyph category={wallet.category} />
+                      </span>
+                      <div className="cwm-wallet-name">
+                        <strong>{wallet.name}</strong>
+                        <em>{titleCase(wallet.category)}</em>
+                      </div>
+                      <strong className="cwm-wallet-amount">{koboToNaira(wallet.balance_kobo)}</strong>
+                    </div>
+                    <div className="cwm-wallet-meta">
+                      <span>Target: {wallet.target_amount_kobo ? koboToNaira(wallet.target_amount_kobo) : '—'}</span>
+                      <span>{progress !== null ? `${progress}%` : ''}</span>
+                    </div>
+                    {progress !== null ? (
+                      <div className="c-progress small">
+                        <span style={{ width: `${progress}%` }} />
+                      </div>
+                    ) : null}
+                    <div className="cwm-wallet-foot">
+                      <span>Created: {new Date(wallet.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                      <button type="button" className="cwm-view" onClick={() => setSelectedId(wallet.id)}>
+                        View wallet →
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="cwm-dots">
+              {wallets.slice(0, 5).map((_, i) => (
+                <span key={i} className={i === 0 ? 'active' : ''} />
+              ))}
+            </div>
+          </>
+        )}
+
+        <button type="button" className="cwm-create" onClick={openAdd}>
+          + Create Wallet
+        </button>
+
+        <section className="cwm-activity">
+          <div className="cwm-activity-head">
+            <strong>Recent Activity</strong>
+            <Link to="/activity">See all</Link>
+          </div>
+          {allActivity.length === 0 ? (
+            <div className="adm-empty">No wallet activity yet.</div>
+          ) : (
+            allActivity.slice(0, 5).map((tx) => {
+              const status = txStatusLabel(tx.status)
+              const wallet = tx.wallet_id ? wallets.find((w) => w.id === tx.wallet_id) : undefined
+              return (
+                <div key={tx.id} className="cwm-tx">
+                  <span className="cam-icon tone-green">
+                    <IconTransfer size={16} />
+                  </span>
+                  <div className="cwm-tx-text">
+                    <strong>{wallet ? `${wallet.name} Wallet` : titleCase(tx.type)}</strong>
+                    <em>{new Date(tx.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</em>
+                  </div>
+                  <div className="cwm-tx-right">
+                    <strong className="out">-{koboToNaira(tx.amount_kobo)}</strong>
+                    <em className="cam-status success">{status.label}</em>
+                  </div>
+                </div>
+              )
+            })
+          )}
+        </section>
+      </div>
+
+      <div className="c-wallet-desktop">
+        <div className="c-page">
+          <div className="c-page-head">
+            <div>
+              <h1>Wallets</h1>
           <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Wallets' }]} />
         </div>
         <button type="button" className="adm-btn primary" onClick={openAdd}>
@@ -572,5 +672,7 @@ export function WalletsPage() {
       )}
       {sheetNode}
     </div>
+      </div>
+    </>
   )
 }

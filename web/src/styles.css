@@ -12015,3 +12015,227 @@ a.adm-stat-card:hover {
     color: #b42318;
   }
 }
+
+/* Customer mobile wallets */
+.c-wallet-mobile {
+  display: none;
+}
+
+.c-wallet-desktop {
+  display: block;
+}
+
+@media (max-width: 768px) {
+  .c-wallet-mobile {
+    display: block;
+  }
+
+  .c-wallet-desktop {
+    display: none;
+  }
+
+  .cwm-title {
+    text-align: center;
+    font-size: 1.1rem;
+    font-weight: 700;
+    padding: 16px 0 10px;
+  }
+
+  .cwm-tabs {
+    display: flex;
+    gap: 0;
+    background: #eef2f7;
+    border-radius: 999px;
+    padding: 4px;
+    margin: 0 16px 14px;
+  }
+
+  .cwm-tabs a {
+    flex: 1;
+    text-align: center;
+    padding: 8px;
+    border-radius: 999px;
+    color: var(--ink-2);
+    font-weight: 650;
+    font-size: 0.85rem;
+    text-decoration: none;
+  }
+
+  .cwm-tabs a.active {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .cwm-carousel {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding: 0 16px 8px;
+    scroll-snap-type: x mandatory;
+  }
+
+  .cwm-wallet-card {
+    min-width: 88%;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 16px;
+    scroll-snap-align: start;
+    box-shadow: var(--shadow);
+  }
+
+  .cwm-wallet-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .cwm-wallet-name {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cwm-wallet-name strong {
+    font-size: 0.95rem;
+  }
+
+  .cwm-wallet-name em {
+    font-style: normal;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .cwm-wallet-amount {
+    font-size: 1rem;
+    font-weight: 750;
+  }
+
+  .cwm-wallet-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .cwm-wallet-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .cwm-view {
+    border: 0;
+    background: transparent;
+    color: var(--accent-strong);
+    font-weight: 650;
+    font-size: 0.78rem;
+  }
+
+  .cwm-dots {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .cwm-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #d3dae6;
+  }
+
+  .cwm-dots span.active {
+    width: 18px;
+    border-radius: 999px;
+    background: var(--ink);
+  }
+
+  .cwm-create {
+    display: block;
+    width: calc(100% - 32px);
+    margin: 0 16px 16px;
+    background: var(--accent);
+    color: #fff;
+    border: 0;
+    border-radius: 999px;
+    padding: 12px;
+    font-weight: 650;
+    font-size: 0.9rem;
+  }
+
+  .cwm-activity {
+    padding: 0 16px 16px;
+  }
+
+  .cwm-activity-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+
+  .cwm-activity-head strong {
+    font-size: 0.95rem;
+  }
+
+  .cwm-activity-head a {
+    color: var(--accent-strong);
+    font-size: 0.82rem;
+    font-weight: 650;
+  }
+
+  .cwm-tx {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 8px;
+  }
+
+  .cwm-tx-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .cwm-tx-text strong {
+    font-size: 0.86rem;
+  }
+
+  .cwm-tx-text em {
+    font-style: normal;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  .cwm-tx-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+
+  .cwm-tx-right strong {
+    font-size: 0.86rem;
+    color: #d92d20;
+  }
+
+  .cwm-tx-right em {
+    font-style: normal;
+    font-size: 0.68rem;
+    font-weight: 650;
+    color: #087052;
+  }
+}
