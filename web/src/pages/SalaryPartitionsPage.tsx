@@ -116,7 +116,7 @@ export function SalaryPartitionsPage() {
         const rule = rulesRes.rules.find((r) => r.destination === 'save' && r.wallet_id === wallet.id)
         if (rule) wp[wallet.id] = String(rule.value_bps / 100)
       }
-      setWalletPct((prev) => ({ ...wp, ...prev }))
+      setWalletPct(wp)
 
       const bp: Record<string, string> = {}
       for (const b of benRes.beneficiaries) {
@@ -125,7 +125,7 @@ export function SalaryPartitionsPage() {
         )
         if (rule) bp[b.id] = String(rule.value_bps / 100)
       }
-      setBenPct((prev) => ({ ...bp, ...prev }))
+      setBenPct(bp)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load your salary setup.')
     } finally {

@@ -76,6 +76,7 @@ export function BeneficiariesPage() {
     setResolvedName('')
     setEditId(null)
     setError('')
+    setNotice('')
     setSheet('add')
   }
 
@@ -91,6 +92,7 @@ export function BeneficiariesPage() {
     setResolvedName(beneficiary.account_name)
     setEditId(beneficiary.id)
     setError('')
+    setNotice('')
     setSheet('edit')
   }
 
@@ -179,6 +181,8 @@ export function BeneficiariesPage() {
             ×
           </button>
         </div>
+        {notice ? <Alert tone="success">{notice}</Alert> : null}
+        {error ? <Alert tone="danger">{error}</Alert> : null}
         <form className="pf-form" onSubmit={submit}>
           <label className="pf-field">
             <span>Display Name</span>
