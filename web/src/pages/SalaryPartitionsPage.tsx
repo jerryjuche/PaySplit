@@ -7,7 +7,7 @@ import { MobileShell } from '../components/MobileShell'
 import { CopyIcon } from '../components/ProfileIcons'
 import { koboToNaira, nairaToKobo } from '../ui'
 
-const steps = ['Income Source', 'Salary Account', 'Savings Vaults', 'Transfers & Bills', 'Review']
+const steps = ['Income', 'Link Account', 'Wallets', 'Recipients', 'Rules']
 
 const walletCategories = ['Savings', 'Rent', 'Utilities', 'Education', 'Emergency', 'Family', 'Personal', 'Other']
 
@@ -397,15 +397,13 @@ export function SalaryPartitionsPage() {
 
   if (loading) {
     return (
-      <MobileShell title="Salary Partitions" onBack={handleBack}>
-        <div className="pf-empty">Loading your salary setup…</div>
-      </MobileShell>
+      <div className="adm-modal-backdrop"><div className="adm-modal c-setup-modal"><div className="c-setup-body"><div className="adm-loading inline"><span className="adm-spinner" /> Loading your salary setup…</div></div></div></div>
     )
   }
 
   if (activated) {
     return (
-      <MobileShell onBack={handleBack}>
+      <div className="adm-modal-backdrop"><div className="adm-modal c-setup-modal"><div className="c-setup-body">
         <div className="sp-success">
           <div className="sp-success-icon" aria-hidden="true">
             <StepIcon index={4} />
@@ -438,12 +436,12 @@ export function SalaryPartitionsPage() {
             Go to Dashboard
           </button>
         </div>
-      </MobileShell>
+      </div></div></div>
     )
   }
 
   return (
-    <MobileShell onBack={handleBack}>
+    <div className="adm-modal-backdrop"><div className="adm-modal c-setup-modal"><div className="c-setup-body">
       <div className="sp-heading">
         <h1>Configure your Salary Partitions</h1>
         <p>Complete 5 steps to activate automated payroll distribution.</p>
@@ -829,6 +827,6 @@ export function SalaryPartitionsPage() {
           </button>
         </div>
       ) : null}
-    </MobileShell>
+    </div></div></div>
   )
 }

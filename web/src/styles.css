@@ -10929,3 +10929,78 @@ a.adm-stat-card:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Salary partitions modal */
+.c-setup-modal {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.c-setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.c-setup-body .sp-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.c-setup-body .sp-step {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid #d0d5dd;
+  background: #fff;
+  color: #667085;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.c-setup-body .sp-step.active {
+  background: #22a6f2;
+  border-color: #22a6f2;
+  color: #fff;
+}
+
+.c-setup-body .sp-step.done {
+  background: #e7f7ef;
+  border-color: #b7e4cd;
+  color: #2e9e6b;
+}
+
+.c-setup-body .sp-step-line {
+  flex: 1 1 12px;
+  height: 2px;
+  background: #e4e7ec;
+  min-width: 8px;
+}
+
+.c-setup-body .sp-step-line.done {
+  background: #2e9e6b;
+}
+
+.c-setup-body .sp-heading h1 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.c-setup-body .sp-heading p {
+  margin: 0;
+  font-size: 13px;
+  color: #667085;
+}
+
+.c-setup-body .sp-next-btn {
+  width: 100%;
+  justify-content: center;
+}
