@@ -7849,6 +7849,11 @@ a.adm-stat-card:hover {
   cursor: wait;
 }
 
+.adm-eye.danger:hover {
+  background: var(--adm-red-soft);
+  color: var(--adm-red);
+}
+
 .adm-row-actions {
   display: inline-flex;
   align-items: center;

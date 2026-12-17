@@ -52,6 +52,38 @@ func TestAdminSeedAndPayinEligibility(t *testing.T) {
 	}
 }
 
+func TestAdminDeleteBeneficiaryScopesToOwner(t *testing.T) {
+	db, ctx := integrationStore(t)
+	owner := integrationUser(t, db, ctx)
+	other := integrationUser(t, db, ctx)
+
+	b, err := db.CreateBeneficiary(ctx, owner.ID, Beneficiary{
+		Name: "Landlord", Category: "Rent", BankCode: "058", AccountNumber: "0123456789",
+		AccountName: "ADA LANDLORD", RecipientCode: "RCP_admin_del_1",
+	})
+	if err != nil {
+		t.Fatalf("create beneficiary: %v", err)
+	}
+
+	// The admin delete path passes the customer id, so another customer cannot delete it.
+	if err := db.DeleteBeneficiary(ctx, other.ID, b.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete with wrong owner = %v, want ErrNotFound", err)
+	}
+	if err := db.DeleteBeneficiary(ctx, owner.ID, b.ID); err != nil {
+		t.Fatalf("delete beneficiary: %v", err)
+	}
+
+	detail, err := db.AdminUserDetail(ctx, owner.ID)
+	if err != nil {
+		t.Fatalf("admin detail: %v", err)
+	}
+	for _, item := range detail.Beneficiaries {
+		if item.ID == b.ID {
+			t.Fatal("deleted beneficiary still listed")
+		}
+	}
+}
+
 func TestPasswordResetRetiresOlderTokensAndSessions(t *testing.T) {
 	db, ctx := integrationStore(t)
 	user := integrationUser(t, db, ctx)

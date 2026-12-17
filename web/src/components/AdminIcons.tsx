@@ -73,6 +73,27 @@ export function IconChevronDown(props: IconProps) {
   )
 }
 
+export function IconTrash(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 7h16" />
+      <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+      <path d="m6 7 1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </Icon>
+  )
+}
+
+export function IconPencil(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 20h4l10-10-4-4L4 16v4Z" />
+      <path d="m13 7 4 4" />
+    </Icon>
+  )
+}
+
 export function IconEye(props: IconProps) {
   return (
     <Icon {...props}>

@@ -314,6 +314,27 @@ func (a *API) adminUserDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": detail})
 }
 
+// adminDeleteBeneficiary soft-deletes a customer's saved beneficiary and pauses
+// any active split rules linked to its account.
+func (a *API) adminDeleteBeneficiary(w http.ResponseWriter, r *http.Request) {
+	userID := r.PathValue("id")
+	beneficiaryID := r.PathValue("beneficiaryId")
+	err := a.db.DeleteBeneficiary(r.Context(), userID, beneficiaryID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "Beneficiary not found.")
+		return
+	}
+	if err != nil {
+		a.fail(w, "admin delete beneficiary", err)
+		return
+	}
+	a.audit(r, "admin.beneficiary.delete", "beneficiary", beneficiaryID, map[string]any{"user_id": userID})
+	a.publish(r.Context(), userID, "admin", "admin.updated", map[string]any{
+		"reason": "beneficiary_deleted", "user_id": userID, "beneficiary_id": beneficiaryID,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // payinEligibility explains why a customer can or cannot receive a test pay-in.
 func payinEligibility(user store.User, va *store.VirtualAccount) (bool, string) {
 	if !user.EmailVerified {

@@ -32,6 +32,7 @@ import {
   IconChevronRight,
   IconCopy,
   IconEye,
+  IconTrash,
 } from '../components/AdminIcons'
 
 const tabs = [
@@ -438,7 +439,15 @@ function WalletsTab({ detail }: { detail: AdminUserDetail }) {
   )
 }
 
-function BeneficiaryTab({ detail }: { detail: AdminUserDetail }) {
+function BeneficiaryTab({
+  detail,
+  onDelete,
+  deletingId,
+}: {
+  detail: AdminUserDetail
+  onDelete: (beneficiary: Beneficiary) => void
+  deletingId: string
+}) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [expanded, setExpanded] = useState('')
@@ -492,7 +501,9 @@ function BeneficiaryTab({ detail }: { detail: AdminUserDetail }) {
                     key={b.id}
                     beneficiary={b}
                     open={open}
+                    deleting={deletingId === b.id}
                     onToggle={() => setExpanded(open ? '' : b.id)}
+                    onDelete={() => onDelete(b)}
                   />
                 )
               })}
@@ -512,11 +523,15 @@ function BeneficiaryTab({ detail }: { detail: AdminUserDetail }) {
 function BeneficiaryRow({
   beneficiary: b,
   open,
+  deleting,
   onToggle,
+  onDelete,
 }: {
   beneficiary: Beneficiary
   open: boolean
+  deleting: boolean
   onToggle: () => void
+  onDelete: () => void
 }) {
   return (
     <>
@@ -529,9 +544,21 @@ function BeneficiaryRow({
         </td>
         <td className="adm-strong">{b.next_split_date ? dayOfMonth(b.next_split_date) : '—'}</td>
         <td className="right">
-          <button type="button" className="adm-eye" aria-label={`View ${b.name}`} onClick={onToggle}>
-            <IconEye size={18} />
-          </button>
+          <div className="adm-row-actions">
+            <button type="button" className="adm-eye" aria-label={`View ${b.name}`} onClick={onToggle}>
+              <IconEye size={18} />
+            </button>
+            <button
+              type="button"
+              className="adm-eye danger"
+              aria-label={`Delete ${b.name}`}
+              title="Delete beneficiary"
+              disabled={deleting}
+              onClick={onDelete}
+            >
+              <IconTrash size={17} />
+            </button>
+          </div>
         </td>
       </tr>
       {open ? (
@@ -709,6 +736,7 @@ export function AdminUserDetailPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
+  const [deletingId, setDeletingId] = useState('')
 
   async function load() {
     try {
@@ -750,6 +778,29 @@ export function AdminUserDetailPage() {
       setError(err instanceof Error ? err.message : 'Could not approve KYC.')
     } finally {
       setBusy('')
+    }
+  }
+
+  async function deleteBeneficiary(beneficiary: Beneficiary) {
+    if (!detail) return
+    if (
+      !window.confirm(
+        `Delete beneficiary ${beneficiary.name}? Any active split rules linked to this account will be paused.`,
+      )
+    ) {
+      return
+    }
+    setError('')
+    setNotice('')
+    setDeletingId(beneficiary.id)
+    try {
+      await api.adminDeleteBeneficiary(detail.user.id, beneficiary.id)
+      setNotice('Beneficiary deleted.')
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete the beneficiary.')
+    } finally {
+      setDeletingId('')
     }
   }
 
@@ -877,7 +928,9 @@ export function AdminUserDetailPage() {
       {tab === 'transactions' ? <TransactionsTab detail={detail} /> : null}
       {tab === 'split' ? <SplitTab detail={detail} /> : null}
       {tab === 'wallets' ? <WalletsTab detail={detail} /> : null}
-      {tab === 'beneficiary' ? <BeneficiaryTab detail={detail} /> : null}
+      {tab === 'beneficiary' ? (
+        <BeneficiaryTab detail={detail} onDelete={(b) => void deleteBeneficiary(b)} deletingId={deletingId} />
+      ) : null}
       {tab === 'profile' ? (
         <ProfileTab detail={detail} sandbox={sandbox} busy={busy} onApprove={() => void approveKYC()} />
       ) : null}

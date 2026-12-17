@@ -449,6 +449,9 @@ export const api = {
   adminApproveKYC(id: string) {
     return request<{ status: string; user: User }>(`/admin/users/${id}/kyc/approve`, { method: 'POST' })
   },
+  adminDeleteBeneficiary(userId: string, beneficiaryId: string) {
+    return request<void>(`/admin/users/${userId}/beneficiaries/${beneficiaryId}`, { method: 'DELETE' })
+  },
   adminPayins() {
     return request<{ payins: PayinIntent[] }>('/admin/pay-ins')
   },

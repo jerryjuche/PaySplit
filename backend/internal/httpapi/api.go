@@ -178,6 +178,7 @@ func (a *API) routes(prefix string) []route {
 		r("GET", "/admin/users", a.adminAuthed(a.adminUsers)),
 		r("GET", "/admin/users/{id}", a.adminAuthed(a.adminUserDetail)),
 		r("POST", "/admin/users/{id}/kyc/approve", a.adminAuthed(a.adminApproveKYC)),
+		r("DELETE", "/admin/users/{id}/beneficiaries/{beneficiaryId}", a.adminAuthed(a.adminDeleteBeneficiary)),
 		r("GET", "/admin/transactions", a.adminAuthed(a.adminTransactions)),
 		r("GET", "/admin/transactions/{id}", a.adminAuthed(a.adminTransactionDetail)),
 		r("POST", "/admin/pay-ins", a.adminAuthed(a.adminPayInsCreate)),
