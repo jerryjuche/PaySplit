@@ -212,7 +212,7 @@ function PartitionDonut({
   return (
     <div className="c-donut">
       <svg viewBox="0 0 200 200" className="c-donut-svg" aria-hidden="true">
-        <circle cx="100" cy="100" r={radius} fill="none" stroke="#eef1f5" strokeWidth="14" />
+        <circle cx="100" cy="100" r="58" fill="none" stroke="#dbe2ec" strokeWidth="2" strokeDasharray="4 6" />
         {savingsLen > gap ? (
           <circle
             cx="100"
@@ -416,23 +416,22 @@ export function DashboardPage() {
             <span className="cm-avatar">{initials(user?.full_name, user?.email)}</span>
             <div>
               <div className="cm-greeting">Hi, {firstName}!</div>
+              <div className="cm-greeting-date">{fullDate(new Date())}</div>
             </div>
           </div>
           <Link to="/notifications" className="cm-bell" aria-label="Notifications">
             <IconBell size={18} />
           </Link>
         </header>
-        <div className="cm-date">
-          <span className="cm-date-dot" />
-          <span>{fullDate(new Date())}</span>
-        </div>
 
         <section className="cm-card cm-balance">
-          <div className="cm-balance-label">Unallocated Balance</div>
-          <div className="cm-balance-row">
-            <strong className="cm-balance-amount">{koboToNaira(data.salary_balance_kobo || base)}</strong>
-            <Link to="/salary-partitions" className="cm-link">Configure &gt;</Link>
+          <div className="cm-balance-top">
+            <div className="cm-balance-label">Unallocated Balance</div>
+            <Link to="/salary-partitions" className="cm-link cm-link-underline">
+              Configure <IconChevronRight size={14} />
+            </Link>
           </div>
+          <strong className="cm-balance-amount">{koboToNaira(data.salary_balance_kobo || base)}</strong>
           <div className="cm-balance-foot">
             <span>Direct deposit via {bankName}</span>
           </div>
