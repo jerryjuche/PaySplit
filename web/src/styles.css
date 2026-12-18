@@ -11570,7 +11570,7 @@ input, textarea, select {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 28px 8px;
+    padding: 20px 28px 14px;
   }
 
   .cm-user {
@@ -11592,18 +11592,26 @@ input, textarea, select {
   }
 
   .cm-greeting {
-    font-size: 1.35rem;
+    font-size: 1.25rem;
     font-weight: 700;
     color: var(--ink);
     letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  .cm-greeting-date {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 3px;
+    font-weight: 500;
   }
 
   .cm-bell {
-    width: 40px;
-    height: 40px;
+    width: 42px;
+    height: 42px;
     border-radius: 50%;
-    border: 1px solid #cfe7fb;
-    background: #f0f7ff;
+    border: 1px solid #d6e9fb;
+    background: #f3f9ff;
     color: var(--accent-strong);
     display: grid;
     place-items: center;
@@ -11713,20 +11721,21 @@ input, textarea, select {
 
   .cm-plus {
     position: absolute;
-    right: 18%;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 38px;
-    height: 38px;
+    right: 2px;
+    top: 6px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
-    border: 1px solid var(--line);
-    background: #fff;
+    border: 1px solid #d6e9fb;
+    background: #eef7ff;
     color: var(--accent-strong);
     font-size: 1.4rem;
-    font-weight: 700;
+    font-weight: 600;
+    line-height: 1;
     display: grid;
     place-items: center;
-    box-shadow: var(--shadow);
+    box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.22);
+    text-decoration: none;
   }
 
   .cm-partition-legend {
@@ -12755,7 +12764,7 @@ input, textarea, select {
   margin-top: 2px;
 }
 
-.cm-action-rows {
+  .cm-action-rows {
   margin: 0 28px 16px;
   display: flex;
   flex-direction: column;
@@ -12766,16 +12775,20 @@ input, textarea, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #fff;
-  border: 1px solid #e6e9ef;
-  border-radius: 16px;
-  padding: 16px 18px;
+  background: #eef7ff;
+  border: 1px solid #e2f0fd;
+  border-radius: 14px;
+  padding: 15px 18px;
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
   font-size: 0.95rem;
   text-decoration: none;
-  box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.16);
 }
+
+.cm-action-row svg {
+  color: var(--accent-strong);
+}
+
 
 .cm-cashflow-from {
   font-size: 0.78rem;
@@ -12835,10 +12848,22 @@ input, textarea, select {
   border-radius: 999px;
 }
 
+.cm-balance-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
 .cm-balance-label {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: var(--muted);
-  margin-bottom: 6px;
+}
+
+.cm-link-underline {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .cm-balance-row {
@@ -12849,9 +12874,12 @@ input, textarea, select {
 }
 
 .cm-balance-amount {
-  font-size: 2rem;
+  display: block;
+  font-size: 2.1rem;
   font-weight: 750;
   letter-spacing: -0.03em;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .cm-eye {
