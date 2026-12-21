@@ -18,6 +18,8 @@ This repository holds both parts of the product:
 - API health: https://paysplit-api-final-v2.onrender.com/healthz
 - Interactive API docs: https://paysplit-api-final-v2.onrender.com/docs
 - Demo video (walkthrough): https://paysplit.koder.sbs/demo.mp4
+- Intro video page: https://paysplit.koder.sbs/intro
+- Intro video file: https://paysplit.koder.sbs/intro.mp4
 
 ## Tech stack
 
