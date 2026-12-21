@@ -15,6 +15,7 @@ import { BeneficiariesPage } from './pages/BeneficiariesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { NotificationsListPage } from './pages/NotificationsPage'
 import { KYCPage } from './pages/KYCPage'
+import { IntroVideoPage } from './pages/IntroVideoPage'
 import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { OnboardingPage } from './pages/OnboardingPage'
@@ -65,6 +66,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/landing" element={<LandingPage />} />
+          <Route path="/intro" element={<IntroVideoPage />} />
           <Route
             path="/login"
             element={

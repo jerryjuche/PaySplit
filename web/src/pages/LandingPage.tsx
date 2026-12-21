@@ -47,6 +47,9 @@ export function LandingPage() {
           <Link to="/login" className="landing-btn landing-btn-light">
             Login <span aria-hidden="true">→</span>
           </Link>
+          <Link to="/intro" className="landing-btn landing-btn-light">
+            Watch intro <span aria-hidden="true">▶</span>
+          </Link>
         </div>
       </main>
 

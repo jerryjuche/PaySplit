@@ -13,6 +13,14 @@
       "destination": "/demo.mp4"
     },
     {
+      "source": "/intro.mp4",
+      "destination": "/intro.mp4"
+    },
+    {
+      "source": "/intro-poster.jpg",
+      "destination": "/intro-poster.jpg"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

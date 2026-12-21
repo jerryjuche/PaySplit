@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --ground: #070d1a;
+        --ink: #ffffff;
+        --muted: #9fb0c9;
+        --accent: #35a7ff;
+        --accent-2: #7cc4ff;
+        --font-display: "Inter", "Segoe UI", system-ui, sans-serif;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        margin: 0; width: 1920px; height: 1080px; overflow: hidden;
+        background: var(--ground); font-family: var(--font-display); color: var(--ink);
+      }
+      #root {
+        width: 100%; height: 100%; position: relative; overflow: hidden;
+        background:
+          radial-gradient(1100px 700px at 50% -12%, #16233d 0%, #070d1a 62%),
+          #070d1a;
+      }
+      .grid {
+        position: absolute; inset: 0;
+        background-image:
+          linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+        background-size: 72px 72px;
+        mask-image: radial-gradient(1200px 800px at 50% 10%, #000 20%, transparent 78%);
+        -webkit-mask-image: radial-gradient(1200px 800px at 50% 10%, #000 20%, transparent 78%);
+      }
+      .glow {
+        position: absolute; width: 820px; height: 820px; border-radius: 50%;
+        filter: blur(120px); opacity: 0.5; pointer-events: none;
+        background: radial-gradient(circle, rgba(53,167,255,0.55) 0%, rgba(53,167,255,0) 70%);
+      }
+      .vignette {
+        position: absolute; inset: 0; pointer-events: none;
+        background: radial-gradient(1400px 900px at 50% 45%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.55) 100%);
+      }
+      .scene { position: absolute; inset: 0; opacity: 0; }
+      .inner { position: absolute; inset: 0; }
+
+      /* title + outro */
+      .titlecard .inner { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+      .brandmark { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
+      .brandmark svg { width: 44px; height: 44px; }
+      .brandmark span { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+      .eyebrow {
+        font-size: 20px; letter-spacing: 0.18em; text-transform: uppercase;
+        color: var(--accent-2); font-weight: 700; margin-bottom: 22px;
+      }
+      .title { font-size: 128px; font-weight: 900; letter-spacing: -0.045em; line-height: 1; }
+      .title .thin { color: var(--accent-2); }
+      .underline { width: 220px; height: 6px; border-radius: 9px; margin: 34px auto 0;
+        background: linear-gradient(90deg, var(--accent) 0%, rgba(53,167,255,0) 100%); }
+      .sub { font-size: 34px; color: var(--muted); margin-top: 26px; font-weight: 400; }
+      .providers { display: flex; gap: 18px; margin-top: 44px; }
+      .providers span {
+        font-size: 28px; color: #cfe0f5; padding: 12px 24px;
+        border: 1px solid rgba(124,196,255,0.28); border-radius: 999px;
+        background: rgba(53,167,255,0.07);
+      }
+      .outro-url { font-size: 28px; color: var(--accent-2); letter-spacing: 0.14em; margin-top: 40px; font-weight: 700; }
+
+      /* product scenes */
+      .header {
+        position: absolute; left: 120px; top: 46px; right: 120px;
+        display: flex; align-items: center; justify-content: space-between;
+      }
+      .header .left { display: flex; align-items: center; gap: 12px; }
+      .header .left svg { width: 26px; height: 26px; }
+      .header .left b { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+      .header .step { font-size: 24px; color: #7f92ad; letter-spacing: 0.16em; font-weight: 600; }
+
+      .frame {
+        position: absolute; left: 120px; top: 106px; width: 1680px; height: 744px;
+        border-radius: 22px; overflow: hidden;
+        border: 1px solid rgba(255,255,255,0.14);
+        background: #0c1526;
+        box-shadow: 0 50px 120px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.03) inset;
+      }
+      .chrome {
+        position: absolute; left: 0; top: 0; width: 1680px; height: 46px;
+        display: flex; align-items: center; gap: 10px; padding: 0 22px;
+        background: #0e1728; border-bottom: 1px solid rgba(255,255,255,0.08);
+      }
+      .dot { width: 12px; height: 12px; border-radius: 50%; background: #2b3b58; }
+      .dot.on { background: #3f5b86; }
+      .urlbar {
+        margin-left: 18px; font-size: 24px; color: #8ea3c2;
+        background: #16233a; border-radius: 8px; padding: 6px 16px;
+        border: 1px solid rgba(255,255,255,0.06);
+      }
+      .viewport {
+        position: absolute; left: 0; top: 46px; width: 1680px; height: 698px;
+        overflow: hidden; background: #ffffff;
+      }
+      .stage { position: absolute; left: 0; top: 0; width: 1680px; transform-origin: 0 0; }
+      .stage > img { position: absolute; left: 0; top: 0; width: 1680px; height: auto; display: block; }
+
+      .bracket {
+        position: absolute; border: 3px solid var(--accent); border-radius: 16px;
+        box-shadow: 0 0 0 9999px rgba(5,11,22,0.3), 0 0 30px rgba(53,167,255,0.35) inset;
+        opacity: 0;
+      }
+      .bracket .tag {
+        position: absolute; top: 12px; left: 12px;
+        font-size: 28px; font-weight: 700; color: #04121f;
+        background: var(--accent-2); padding: 9px 16px; border-radius: 10px;
+        letter-spacing: -0.01em; white-space: nowrap;
+      }
+      .cursor {
+        position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+        border-radius: 50%; background: #ffffff; opacity: 0;
+        box-shadow: 0 0 0 4px rgba(53,167,255,0.85), 0 6px 18px rgba(0,0,0,0.45);
+      }
+      .ripple {
+        position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+        border-radius: 50%; border: 3px solid var(--accent-2); opacity: 0;
+      }
+
+      .caption { position: absolute; left: 120px; top: 892px; }
+      .kicker { font-size: 28px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-2); font-weight: 700; }
+      .ctitle { font-size: 54px; font-weight: 800; letter-spacing: -0.035em; margin-top: 6px; }
+      .csub { font-size: 28px; color: var(--muted); margin-top: 6px; }
+
+      .progress {
+        position: absolute; left: 0; bottom: 0; width: 1920px; height: 5px;
+        transform-origin: 0 50%;
+        background: linear-gradient(90deg, rgba(53,167,255,0.25), var(--accent));
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="24.5" data-width="1920" data-height="1080">
+
+      <div class="grid"></div>
+      <div class="glow" id="glow" style="left: 520px; top: -260px;"></div>
+      <div class="vignette"></div>
+
+      <!-- 1 · Title -->
+      <div class="scene titlecard clip" id="s1" data-start="0" data-duration="4" data-track-index="0" style="opacity:1;">
+        <div class="inner">
+          <div class="brandmark" id="t-brand">
+            <svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="12" fill="#35a7ff"/><path d="M13 30 L31 14" stroke="#04121f" stroke-width="4.5" stroke-linecap="round"/><path d="M13 14 L31 30" stroke="#04121f" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/></svg>
+            <span>PaySplit</span>
+          </div>
+          <div class="eyebrow" id="t-eyebrow" data-layout-ignore>Salary automation</div>
+          <div class="title" id="t-title">PaySplit</div>
+          <div class="underline" id="t-line"></div>
+          <div class="sub" id="t-sub">Your salary, split by your rules.</div>
+        </div>
+      </div>
+
+      <!-- 2 · Landing -->
+      <div class="scene clip" id="s2" data-start="4" data-duration="2.3" data-track-index="0">
+        <div class="inner">
+          <div class="header" id="h2">
+            <div class="left">
+              <svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="12" fill="#35a7ff"/><path d="M13 30 L31 14" stroke="#04121f" stroke-width="4.5" stroke-linecap="round"/><path d="M13 14 L31 30" stroke="#04121f" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/></svg>
+              <b>PaySplit</b>
+            </div>
+            <div class="step" data-layout-ignore>01 / 05</div>
+          </div>
+          <div class="frame" id="f2">
+            <div class="chrome">
+              <span class="dot on"></span><span class="dot"></span><span class="dot"></span>
+              <span class="urlbar" data-layout-ignore>paysplit.app</span>
+            </div>
+            <div class="viewport">
+              <div class="stage" id="stage2">
+                <img src="assets/landing.jpg" alt="PaySplit landing page" />
+              </div>
+            </div>
+          </div>
+          <div class="caption" id="c2">
+            <div class="kicker">Get started</div>
+            <div class="ctitle">One account, then automation</div>
+            <div class="csub">Sign up and link the salary account.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 · Dashboard -->
+      <div class="scene clip" id="s3" data-start="6.3" data-duration="3" data-track-index="0">
+        <div class="inner">
+          <div class="header" id="h3">
+            <div class="left">
+              <svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="12" fill="#35a7ff"/><path d="M13 30 L31 14" stroke="#04121f" stroke-width="4.5" stroke-linecap="round"/><path d="M13 14 L31 30" stroke="#04121f" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/></svg>
+              <b>PaySplit</b>
+            </div>
+            <div class="step" data-layout-ignore>02 / 05</div>
+          </div>
+          <div class="frame" id="f3">
+            <div class="chrome">
+              <span class="dot on"></span><span class="dot"></span><span class="dot"></span>
+              <span class="urlbar" data-layout-ignore>paysplit.app/dashboard</span>
+            </div>
+            <div class="viewport">
+              <div class="stage" id="stage3">
+                <img src="assets/dashboard.png" alt="PaySplit dashboard" />
+                <div class="bracket" data-layout-allow-overflow id="b3" style="left:560px; top:700px; width:1108px; height:190px;">
+                </div>
+                <div class="ripple" id="r3" style="left:1120px; top:795px;"></div>
+                <div class="cursor" id="cur3" style="left:1120px; top:795px;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="caption" id="c3">
+            <div class="kicker">02 · Dashboard</div>
+            <div class="ctitle">See the whole month</div>
+            <div class="csub">Balance, wallets and cash flow in one view.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 · Wallets -->
+      <div class="scene clip" id="s4" data-start="9.3" data-duration="3.3" data-track-index="0">
+        <div class="inner">
+          <div class="header" id="h4">
+            <div class="left">
+              <svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="12" fill="#35a7ff"/><path d="M13 30 L31 14" stroke="#04121f" stroke-width="4.5" stroke-linecap="round"/><path d="M13 14 L31 30" stroke="#04121f" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/></svg>
+              <b>PaySplit</b>
+            </div>
+            <div class="step" data-layout-ignore>03 / 05</div>
+          </div>
+          <div class="frame" id="f4">
+            <div class="chrome">
+              <span class="dot on"></span><span class="dot"></span><span class="dot"></span>
+              <span class="urlbar" data-layout-ignore>paysplit.app/destinations</span>
+            </div>
+            <div class="viewport">
+              <div class="stage" id="stage4">
+                <img src="assets/wallets.png" alt="PaySplit wallets" />
+                <div class="bracket" data-layout-allow-overflow id="b4" style="left:1226px; top:264px; width:418px; height:182px;">
+                </div>
+                <div class="ripple" id="r4" style="left:1505px; top:408px;"></div>
+                <div class="cursor" id="cur4" style="left:1505px; top:408px;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="caption" id="c4">
+            <div class="kicker">03 · Wallets</div>
+            <div class="ctitle">Wallets with targets</div>
+            <div class="csub">Watch each goal fill up.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5 · Split rules -->
+      <div class="scene clip" id="s5" data-start="12.6" data-duration="3.6" data-track-index="0">
+        <div class="inner">
+          <div class="header" id="h5">
+            <div class="left">
+              <svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="12" fill="#35a7ff"/><path d="M13 30 L31 14" stroke="#04121f" stroke-width="4.5" stroke-linecap="round"/><path d="M13 14 L31 30" stroke="#04121f" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/></svg>
+              <b>PaySplit</b>
+            </div>
+            <div class="step" data-layout-ignore>04 / 05</div>
+          </div>
+          <div class="frame" id="f5">
+            <div class="chrome">
+              <span class="dot on"></span><span class="dot"></span><span class="dot"></span>
+              <span class="urlbar" data-layout-ignore>paysplit.app/split-rules</span>
+            </div>
+            <div class="viewport">
+              <div class="stage" id="stage5">
+                <img src="assets/splitrules.png" alt="PaySplit split rules" />
+                <div class="bracket" data-layout-allow-overflow id="b5" style="left:60px; top:236px; width:1080px; height:250px;">
+                </div>
+                <div class="ripple" id="r5" style="left:700px; top:371px;"></div>
+                <div class="cursor" id="cur5" style="left:700px; top:371px;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="caption" id="c5">
+            <div class="kicker">04 · Split rules</div>
+            <div class="ctitle">Rules, in your order</div>
+            <div class="csub">Fixed amount or percentage, priority first.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6 · Activity -->
+      <div class="scene clip" id="s6" data-start="16.2" data-duration="3.6" data-track-index="0">
+        <div class="inner">
+          <div class="header" id="h6">
+            <div class="left">
+              <svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="12" fill="#35a7ff"/><path d="M13 30 L31 14" stroke="#04121f" stroke-width="4.5" stroke-linecap="round"/><path d="M13 14 L31 30" stroke="#04121f" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/></svg>
+              <b>PaySplit</b>
+            </div>
+            <div class="step" data-layout-ignore>05 / 05</div>
+          </div>
+          <div class="frame" id="f6">
+            <div class="chrome">
+              <span class="dot on"></span><span class="dot"></span><span class="dot"></span>
+              <span class="urlbar" data-layout-ignore>paysplit.app/transactions</span>
+            </div>
+            <div class="viewport">
+              <div class="stage" id="stage6">
+                <img src="assets/transactions.png" alt="PaySplit transactions" />
+                <div class="bracket" data-layout-allow-overflow id="b6" style="left:400px; top:250px; width:1200px; height:320px;">
+                </div>
+                <div class="ripple" id="r6" style="left:760px; top:410px;"></div>
+                <div class="cursor" id="cur6" style="left:760px; top:410px;"></div>
+              </div>
+            </div>
+          </div>
+          <div class="caption" id="c6">
+            <div class="kicker">05 · Activity</div>
+            <div class="ctitle">Every split, tracked</div>
+            <div class="csub">Salary in, wallets and payouts out.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7 · Outro -->
+      <div class="scene titlecard clip" id="s7" data-start="19.8" data-duration="4.7" data-track-index="0">
+        <div class="inner">
+          <div class="brandmark" id="o-brand">
+            <svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="12" fill="#35a7ff"/><path d="M13 30 L31 14" stroke="#04121f" stroke-width="4.5" stroke-linecap="round"/><path d="M13 14 L31 30" stroke="#04121f" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/></svg>
+            <span>PaySplit</span>
+          </div>
+          <div class="title" id="o-title">Split by <span class="thin">your rules</span></div>
+          <div class="sub" id="o-sub">Salary automated. Money in the right place.</div>
+          <div class="providers" id="o-chips">
+            <span data-layout-ignore>Paystack</span>
+            <span data-layout-ignore>Monnify</span>
+            <span data-layout-ignore>Dojah</span>
+            <span data-layout-ignore>ZeptoMail</span>
+          </div>
+          <div class="outro-url" id="o-url">PAYSPLIT.APP</div>
+        </div>
+      </div>
+
+      <div class="progress" id="progress" style="transform: scaleX(0);"></div>
+
+      <!-- Audio: music bed -->
+      <audio id="music" data-start="0" data-duration="24.5" data-track-index="10" data-volume="0.2" data-fade-in="1" data-fade-out="1.6"
+        src="assets/music/happy-beats-business-moves-vol-1-by-ende-dot-app.mp3"></audio>
+
+      <!-- Audio: voiceover (one lane, no overlaps) -->
+      <audio id="vo1" data-start="0.2" data-duration="3.63" data-track-index="11" data-volume="1" data-fade-in="0.05" src="assets/vo/vo1.wav"></audio>
+      <audio id="vo2" data-start="4.2" data-duration="1.45" data-track-index="11" data-volume="1" data-fade-in="0.05" src="assets/vo/vo2.wav"></audio>
+      <audio id="vo3" data-start="6.5" data-duration="2.56" data-track-index="11" data-volume="1" data-fade-in="0.05" src="assets/vo/vo3.wav"></audio>
+      <audio id="vo4" data-start="9.5" data-duration="2.77" data-track-index="11" data-volume="1" data-fade-in="0.05" src="assets/vo/vo4.wav"></audio>
+      <audio id="vo5" data-start="12.8" data-duration="3.14" data-track-index="11" data-volume="1" data-fade-in="0.05" src="assets/vo/vo5.wav"></audio>
+      <audio id="vo6" data-start="16.4" data-duration="3.14" data-track-index="11" data-volume="1" data-fade-in="0.05" src="assets/vo/vo6.wav"></audio>
+      <audio id="vo7" data-start="20" data-duration="2.79" data-track-index="11" data-volume="1" data-fade-in="0.05" src="assets/vo/vo7.wav"></audio>
+
+      <!-- Audio: sfx (own lane, no overlaps) -->
+      <audio id="sfx-open" data-start="0.35" data-duration="0.12" data-track-index="12" data-volume="0.5" src="assets/sfx/impactSoft_medium_000.ogg"></audio>
+      <audio id="sfx-c1" data-start="6.9" data-duration="0.11" data-track-index="13" data-volume="0.7" src="assets/sfx/drop_001.ogg"></audio>
+      <audio id="sfx-c2" data-start="9.95" data-duration="0.11" data-track-index="13" data-volume="0.7" src="assets/sfx/drop_001.ogg"></audio>
+      <audio id="sfx-c3" data-start="13.3" data-duration="0.11" data-track-index="13" data-volume="0.7" src="assets/sfx/drop_001.ogg"></audio>
+      <audio id="sfx-c4" data-start="16.9" data-duration="0.11" data-track-index="13" data-volume="0.7" src="assets/sfx/drop_001.ogg"></audio>
+      <audio id="sfx-out" data-start="19.9" data-duration="0.11" data-track-index="14" data-volume="0.6" src="assets/sfx/drop_001.ogg"></audio>
+
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      const scenes = [
+        { id: "s1", start: 0,    dur: 4.0 },
+        { id: "s2", start: 4.0,  dur: 2.3 },
+        { id: "s3", start: 6.3,  dur: 3.0 },
+        { id: "s4", start: 9.3,  dur: 3.3 },
+        { id: "s5", start: 12.6, dur: 3.6 },
+        { id: "s6", start: 16.2, dur: 3.6 },
+        { id: "s7", start: 19.8, dur: 4.7 }
+      ];
+
+      // scene in / out
+      scenes.forEach((s, i) => {
+        const el = document.getElementById(s.id);
+        if (i > 0) {
+          tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.34, ease: "power2.out" }, s.start);
+        }
+        if (i < scenes.length - 1) {
+          tl.to(el, { opacity: 0, duration: 0.3, ease: "power2.in" }, s.start + s.dur - 0.3);
+        }
+      });
+
+      // 1 · title card
+      tl.fromTo("#s1 .inner", { scale: 1.025 }, { scale: 1, duration: 2.4, ease: "power2.out" }, 0);
+      tl.fromTo("#t-line", { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: "power2.inOut" }, 0.35);
+      tl.fromTo("#glow", { opacity: 0.3 }, { opacity: 0.6, duration: 2.2, ease: "sine.inOut" }, 0.1);
+
+      // 2 · landing (slow push in)
+      tl.fromTo("#h2", { y: -14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4 }, 4.05);
+      tl.fromTo("#f2", { y: 26, scale: 0.985, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.55, ease: "power3.out" }, 4.0);
+      tl.fromTo("#c2", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }, 4.15);
+      tl.fromTo("#stage2", { scale: 1, x: 0, y: 0 }, { scale: 1.09, x: -76, y: -150, duration: 2.1, ease: "power1.inOut" }, 4.05);
+
+      // zoom scenes: cursor arrives, clicks, then the frame pushes into the component
+      const zooms = [
+        { n: 3, at: 6.3,  dur: 3.0, click: 6.9,  to: [1.3, -608, -683] },
+        { n: 4, at: 9.3,  dur: 3.3, click: 9.95, to: [1.75, -1671, -271] },
+        { n: 5, at: 12.6, dur: 3.6, click: 13.3, to: [1.5, -60, -192] },
+        { n: 6, at: 16.2, dur: 3.6, click: 16.9, to: [1.25, -410, -162] }
+      ];
+
+      zooms.forEach((z) => {
+        const n = z.n;
+        const frame = `#f${n}`, head = `#h${n}`, cap = `#c${n}`;
+        const stage = `#stage${n}`, br = `#b${n}`, ri = `#r${n}`, cu = `#cur${n}`;
+
+        tl.fromTo(head, { y: -14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35 }, z.at + 0.02);
+        tl.fromTo(frame, { y: 26, scale: 0.985, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.5, ease: "power3.out" }, z.at);
+        tl.fromTo(cap, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }, z.at + 0.12);
+
+        tl.fromTo(br, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power1.out" }, z.at + 0.2);
+        tl.fromTo(cu, { x: -70, y: -54, opacity: 0 }, { x: 0, y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }, z.click - 0.45);
+        tl.fromTo(ri, { scale: 0.6, opacity: 0.85 }, { scale: 2.8, opacity: 0, duration: 0.55, ease: "power2.out" }, z.click);
+        tl.fromTo(stage, { scale: 1, x: 0, y: 0 }, { scale: z.to[0], x: z.to[1], y: z.to[2], duration: 1.7, ease: "power2.inOut" }, z.click + 0.15);
+        tl.to(br, { opacity: 0, duration: 0.3 }, z.at + z.dur - 0.45);
+        tl.to(cu, { opacity: 0, duration: 0.3 }, z.at + z.dur - 0.45);
+      });
+
+      // 7 · outro
+      tl.fromTo("#o-brand", { y: 14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, 20.0);
+      tl.fromTo("#o-title", { scale: 0.94, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.65, ease: "power3.out" }, 20.1);
+      tl.fromTo("#o-sub", { y: 12, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 }, 20.5);
+      tl.fromTo("#o-chips span", { y: 14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, stagger: 0.08, ease: "power2.out" }, 20.85);
+      tl.fromTo("#o-url", { y: 10, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45 }, 21.5);
+
+      // progress line
+      tl.fromTo("#progress", { scaleX: 0 }, { scaleX: 1, duration: 24.2, ease: "none" }, 0.15);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
