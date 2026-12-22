@@ -413,7 +413,9 @@ export function DashboardPage() {
       <div className="c-dash-mobile">
         <header className="cm-topbar">
           <div className="cm-user">
-            <span className="cm-avatar">{initials(user?.full_name, user?.email)}</span>
+            <Link to="/profile" className="cm-avatar" aria-label="Profile and settings">
+              {initials(user?.full_name, user?.email)}
+            </Link>
             <div>
               <div className="cm-greeting">Hi, {firstName}!</div>
               <div className="cm-greeting-date">{fullDate(new Date())}</div>
