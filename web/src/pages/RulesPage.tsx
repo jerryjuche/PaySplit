@@ -836,9 +836,9 @@ export function RulesPage() {
         </ol>
       </section>
 
-      {sheetNode}
     </div>
       </div>
+      {sheetNode}
     </>
   )
 }

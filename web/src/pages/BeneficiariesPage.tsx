@@ -482,6 +482,9 @@ export function BeneficiariesPage() {
           </div>
         </section>
       )}
+    </div>
+      </div>
+
       {sheetNode}
 
       {viewing ? (
@@ -540,8 +543,6 @@ export function BeneficiariesPage() {
           </div>
         </div>
       ) : null}
-    </div>
-      </div>
     </>
   )
 }

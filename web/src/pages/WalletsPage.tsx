@@ -670,9 +670,9 @@ export function WalletsPage() {
           </section>
         </>
       )}
-      {sheetNode}
     </div>
       </div>
+      {sheetNode}
     </>
   )
 }
