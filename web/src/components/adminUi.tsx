@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError, api } from '../api'
-import type { AdminUserListItem, Transaction } from '../types'
+import type { AdminUserListItem, PayinIntent, Transaction } from '../types'
 import { koboToNaira, nairaToKobo } from '../ui'
 import {
   IconCheck,
@@ -265,6 +265,19 @@ export function isPaidThisMonth(value?: string): boolean {
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()
 }
 
+export function ineligibleLabel(reason?: string): string {
+  switch (reason) {
+    case 'email_not_verified':
+      return 'Email not verified'
+    case 'kyc_not_verified':
+      return 'KYC not approved'
+    case 'va_not_active':
+      return 'No active salary account'
+    default:
+      return reason ? reason.replace(/_/g, ' ') : 'not eligible for a pay-in'
+  }
+}
+
 export function PaySalaryModal({
   user,
   onClose,
@@ -272,18 +285,29 @@ export function PaySalaryModal({
 }: {
   user: AdminUserListItem
   onClose: () => void
-  onDone: () => void
+  onDone: (message: string) => void
 }) {
+  const eligible = user.payin_eligible
   const suggested = user.user.monthly_salary_kobo ? String(user.user.monthly_salary_kobo / 100) : ''
   const [amount, setAmount] = useState(suggested)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [created, setCreated] = useState<{ id: string; reference?: string; amount_kobo: number; checkoutUrl: string } | null>(null)
+  const [pending, setPending] = useState<PayinIntent[]>([])
   const [sandbox, setSandbox] = useState(false)
 
   useEffect(() => {
     api.systemStatus().then((s) => setSandbox(Boolean(s.sandbox_tools_enabled))).catch(() => undefined)
-  }, [])
+    api.adminPayins()
+      .then((res) => {
+        setPending(
+          res.payins.filter(
+            (p) => p.user_id === user.user.id && p.status !== 'paid' && p.status !== 'failed',
+          ),
+        )
+      })
+      .catch(() => undefined)
+  }, [user.user.id])
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -293,6 +317,32 @@ export function PaySalaryModal({
     return () => document.removeEventListener('keydown', onKey)
   }, [busy, onClose])
 
+  async function creditPayin(id: string, doneMessage: string) {
+    setError('')
+    setBusy(id)
+    try {
+      await api.adminSimulatePayin(id)
+      setCreated(null)
+      setPending((list) => list.filter((p) => p.id !== id))
+      onDone(doneMessage)
+      onClose()
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'sandbox_disabled') {
+        setSandbox(false)
+        setError('Sandbox tools are off on this API, so the salary cannot be credited here.')
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not credit the pay-in.')
+      }
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function simulate(id: string) {
+    if (!window.confirm('Credit this salary now? The money is added to the customer account.')) return
+    await creditPayin(id, 'Salary seeded. The customer account is credited.')
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     const kobo = nairaToKobo(amount)
@@ -300,17 +350,29 @@ export function PaySalaryModal({
       setError('Enter an amount greater than zero.')
       return
     }
+    if (sandbox) {
+      const label = koboToNaira(kobo)
+      const who = user.user.full_name || user.user.email || 'this customer'
+      if (!window.confirm(`Seed ${label} into ${who}'s salary account now?`)) return
+    }
     setError('')
     setBusy('create')
     try {
       const res = await api.adminCreatePayin(user.user.id, kobo, crypto.randomUUID())
-      setCreated({
+      const next = {
         id: res.payin.id,
         reference: res.payin.reference,
         amount_kobo: res.payin.amount_kobo,
         checkoutUrl: res.checkout_url || res.payin.checkout_url || '',
-      })
-      onDone()
+      }
+      setCreated(next)
+      setPending((list) => [res.payin, ...list.filter((p) => p.id !== res.payin.id)])
+      if (sandbox) {
+        setBusy(res.payin.id)
+        await creditPayin(res.payin.id, 'Salary seeded. The customer account is credited.')
+        return
+      }
+      onDone('Pay-in created. Open the checkout link to finish the payment.')
     } catch (err) {
       if (err instanceof ApiError && err.code === 'provider_unconfigured') {
         setError('Paystack is not configured on the API, so no pay-in was created.')
@@ -322,28 +384,13 @@ export function PaySalaryModal({
     }
   }
 
-  async function simulate() {
-    if (!created) return
-    if (!window.confirm('Simulate a successful Paystack payment for this pay-in? This will credit salary.')) return
-    setError('')
-    setBusy('simulate')
-    try {
-      await api.adminSimulatePayin(created.id)
-      setCreated(null)
-      onDone()
-      onClose()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not simulate the pay-in.')
-    } finally {
-      setBusy('')
-    }
-  }
+  const showCreated = created && !sandbox
 
   return (
     <div className="adm-modal-backdrop" role="presentation" onMouseDown={() => !busy && onClose()}>
       <div className="adm-modal" role="dialog" aria-modal="true" aria-label="Pay salary" onMouseDown={(e) => e.stopPropagation()}>
         <div className="adm-modal-head">
-          <h2>Pay salary</h2>
+          <h2>Seed money</h2>
           <button type="button" className="adm-icon-btn" aria-label="Close" onClick={() => !busy && onClose()}>
             <IconClose size={16} />
           </button>
@@ -356,13 +403,38 @@ export function PaySalaryModal({
               <span>{user.user.email}</span>
             </div>
           </div>
-          {!user.payin_eligible ? (
+          {!eligible ? (
             <div className="adm-alert warning">
-              Pay-in unavailable. The customer needs a verified email, approved KYC and an active salary account.
+              Pay-in unavailable: {ineligibleLabel(user.ineligible_reason)}. The customer needs a verified email, approved KYC and an active salary account.
             </div>
           ) : null}
           {error ? <div className="adm-alert danger">{error}</div> : null}
-          {created ? (
+          {pending.length > 0 ? (
+            <div className="adm-pending-payins">
+              <span className="adm-subhead"><strong>Unfinished pay-ins</strong><span>Finish one to credit the customer.</span></span>
+              {pending.map((payin) => (
+                <div className="adm-pending-row" key={payin.id}>
+                  <div>
+                    <strong>{koboToNaira(payin.amount_kobo)}</strong>
+                    <em>{payin.reference || payin.id.slice(0, 8)}</em>
+                  </div>
+                  <div className="adm-modal-actions">
+                    {payin.checkout_url ? (
+                      <a className="adm-btn secondary sm" href={payin.checkout_url} target="_blank" rel="noreferrer">
+                        Open checkout
+                      </a>
+                    ) : null}
+                    {sandbox ? (
+                      <button type="button" className="adm-btn primary sm" disabled={busy !== ''} onClick={() => void simulate(payin.id)}>
+                        {busy === payin.id ? 'Crediting…' : 'Credit now'}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {showCreated ? (
             <div className="adm-created-payin">
               <div>
                 <span className="adm-muted">Pay-in created</span>
@@ -376,8 +448,8 @@ export function PaySalaryModal({
                   </a>
                 ) : null}
                 {sandbox ? (
-                  <button type="button" className="adm-btn primary" disabled={busy !== ''} onClick={() => void simulate()}>
-                    {busy === 'simulate' ? 'Simulating…' : 'Simulate paid'}
+                  <button type="button" className="adm-btn primary" disabled={busy !== ''} onClick={() => void simulate(created.id)}>
+                    {busy === created.id ? 'Crediting…' : 'Credit now'}
                   </button>
                 ) : null}
               </div>
@@ -392,18 +464,23 @@ export function PaySalaryModal({
                 <input
                   inputMode="decimal"
                   value={amount}
-                  disabled={!user.payin_eligible || busy !== ''}
+                  disabled={!eligible || busy !== ''}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="250,000"
                   required
                 />
               </label>
+              {sandbox ? (
+                <p className="adm-muted adm-modal-note">
+                  Sandbox tools are on. The money is test money. The salary is credited to the customer account at once.
+                </p>
+              ) : null}
               <div className="adm-modal-actions">
                 <button type="button" className="adm-btn secondary" onClick={onClose} disabled={busy !== ''}>
                   Cancel
                 </button>
-                <button type="submit" className="adm-btn primary" disabled={!user.payin_eligible || busy !== ''}>
-                  {busy === 'create' ? 'Creating…' : 'Create pay-in'}
+                <button type="submit" className="adm-btn primary" disabled={!eligible || busy !== ''}>
+                  {busy === 'create' ? 'Creating…' : busy ? 'Crediting…' : sandbox ? 'Seed salary' : 'Create pay-in'}
                 </button>
               </div>
             </form>

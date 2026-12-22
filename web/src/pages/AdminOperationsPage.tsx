@@ -244,17 +244,17 @@ export function AdminOperationsPage() {
                     const rowBusy = busy === payin.id
                     return (
                       <tr key={payin.id}>
-                        <td className="adm-mono" title={payin.reference || payin.id}>{shortId(payin.reference || payin.id, 14)}</td>
-                        <td>
+                        <td data-label="" className="adm-mono" title={payin.reference || payin.id}>{shortId(payin.reference || payin.id, 14)}</td>
+                        <td data-label="Customer">
                           <strong>{payin.user_name || payin.user_id.slice(0, 8)}</strong>
                           <div className="adm-sub">{payin.user_email}</div>
                         </td>
-                        <td>
+                        <td data-label="Status">
                           <Pill tone={status.tone}>{status.label}</Pill>
                         </td>
-                        <td className="right adm-strong">{koboToNaira(payin.amount_kobo)}</td>
-                        <td className="right">{dateTimeRows(payin.created_at)}</td>
-                        <td className="right">
+                        <td data-label="Amount" className="right adm-strong">{koboToNaira(payin.amount_kobo)}</td>
+                        <td data-label="Created" className="right">{dateTimeRows(payin.created_at)}</td>
+                        <td data-label="Actions" className="right">
                           {payin.status === 'paid' ? (
                             <span className="adm-muted">Completed</span>
                           ) : payin.status === 'failed' ? (
@@ -320,26 +320,26 @@ export function AdminOperationsPage() {
                   const status = txStatusLabel(payout.status)
                   return (
                     <tr key={payout.id}>
-                      <td>
+                      <td data-label="">
                         <span className="adm-mono" title={payout.reference}>{shortId(payout.reference, 16)}</span>
                         <div className="adm-sub">{dateTimeRows(payout.created_at)}</div>
                       </td>
-                      <td>
+                      <td data-label="Customer">
                         <strong>{payout.user_name || payout.user_id.slice(0, 8)}</strong>
                         <div className="adm-sub">{payout.user_email}</div>
                       </td>
-                      <td>
+                      <td data-label="Destination">
                         <strong>{payout.account_name || 'Beneficiary'}</strong>
                         <div className="adm-sub">
                           {payout.bank_code} · {payout.account_number}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <Pill tone={status.tone}>{status.label}</Pill>
                         {payout.attempts > 0 ? <div className="adm-sub">Attempts: {payout.attempts}</div> : null}
                         {payout.failure_reason ? <div className="adm-sub danger">{payout.failure_reason}</div> : null}
                       </td>
-                      <td className="right adm-strong">{koboToNaira(payout.amount_kobo)}</td>
+                      <td data-label="Amount" className="right adm-strong">{koboToNaira(payout.amount_kobo)}</td>
                     </tr>
                   )
                 })}
@@ -427,22 +427,22 @@ export function AdminOperationsPage() {
                   const status = txStatusLabel(tx.status)
                   return (
                     <tr key={tx.id}>
-                      <td>
+                      <td data-label="">
                         <strong>{titleCase(tx.type)}</strong>
                         <div className="adm-sub" title={tx.memo || ''}>{tx.memo ? shortId(tx.memo, 32) : '—'}</div>
                         <div className="adm-sub adm-mono" title={tx.reference}>{shortId(tx.reference, 16)}</div>
                         {tx.provider_ref ? <div className="adm-sub" title={tx.provider_ref}>Provider ref: {shortId(tx.provider_ref, 16)}</div> : null}
                       </td>
-                      <td>
+                      <td data-label="Customer">
                         <strong>{tx.user_name || '—'}</strong>
                         <div className="adm-sub">{tx.user_email}</div>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <Pill tone={status.tone}>{status.label}</Pill>
                         {tx.fee_kobo ? <div className="adm-sub">Fee {koboToNaira(tx.fee_kobo)}</div> : null}
                       </td>
-                      <td className="right adm-strong">{koboToNaira(tx.amount_kobo)}</td>
-                      <td className="right">{dateTimeRows(tx.created_at)}</td>
+                      <td data-label="Amount" className="right adm-strong">{koboToNaira(tx.amount_kobo)}</td>
+                      <td data-label="Date" className="right">{dateTimeRows(tx.created_at)}</td>
                     </tr>
                   )
                 })}
@@ -476,28 +476,28 @@ function RunRows({
   return (
     <>
       <tr>
-        <td>
+        <td data-label="">
           <span className="adm-mono">{run.id.slice(0, 8)}</span>
           <div className="adm-sub">{dateTimeRows(run.created_at)}</div>
           {run.provider_ref ? <div className="adm-sub">Ref: {run.provider_ref}</div> : null}
         </td>
-        <td>
+        <td data-label="Customer">
           <strong>{run.user_name || run.user_id.slice(0, 8)}</strong>
           <div className="adm-sub">{run.user_email}</div>
         </td>
-        <td>
+        <td data-label="Source">
           {titleCase(run.source)}
           {run.admin_email ? <div className="adm-sub">Admin: {run.admin_email}</div> : null}
         </td>
-        <td>
+        <td data-label="Status">
           <Pill tone={status.tone}>{status.label}</Pill>
         </td>
-        <td className="right">{koboToNaira(run.total_kobo)}</td>
-        <td className="right adm-strong">
+        <td data-label="Salary" className="right">{koboToNaira(run.total_kobo)}</td>
+        <td data-label="Allocated" className="right adm-strong">
           {koboToNaira(run.allocated_kobo)}
           <div className="adm-sub">Left {koboToNaira(run.remainder_kobo)}</div>
         </td>
-        <td className="right">
+        <td data-label="Actions" className="right">
           <button type="button" className="adm-eye" aria-label={open ? 'Hide allocations' : 'View allocations'} onClick={onToggle} disabled={loading}>
             <IconEye size={18} />
           </button>

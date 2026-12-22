@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useLiveEvent } from '../live'
 import type {
   AdminUserDetail,
+  AdminUserListItem,
   Beneficiary,
   SplitRule,
   Transaction,
@@ -16,12 +17,14 @@ import {
   AdminStatCard,
   FilterTabs,
   Pagination,
+  PaySalaryModal,
   Pill,
   SearchBox,
   WalletGlyph,
   copyText,
   dateTimeRows,
   dayOfMonth,
+  ineligibleLabel,
   isIncome,
   ordinal,
   shortId,
@@ -202,21 +205,21 @@ function FragmentRow({
   return (
     <>
       <tr className="adm-clickable-row" onClick={onToggle}>
-        <td className="adm-mono">{row.reference}</td>
-        <td>
+        <td data-label="" className="adm-mono">{row.reference}</td>
+        <td data-label="Destination">
           <span className={`adm-dest-dot tone-${row.destinationTone}`}>
             <IconChevronRight size={11} />
           </span>
           {row.destination}
         </td>
-        <td>
+        <td data-label="Category">
           <span className="adm-cat-pill">{row.category}</span>
         </td>
-        <td>{dateTimeRows(row.tx.created_at)}</td>
-        <td>
+        <td data-label="Date">{dateTimeRows(row.tx.created_at)}</td>
+        <td data-label="Status">
           <Pill tone={status.tone}>{status.label}</Pill>
         </td>
-        <td className={`right adm-amount ${row.income ? 'in' : 'out'}`}>
+        <td data-label="Amount" className={`right adm-amount ${row.income ? 'in' : 'out'}`}>
           {row.income ? '' : '-'}
           {koboToNaira(row.tx.amount_kobo)}
         </td>
@@ -349,16 +352,16 @@ function SplitTab({ detail }: { detail: AdminUserDetail }) {
             <tbody>
               {filtered.map((rule) => (
                 <tr key={rule.id}>
-                  <td className="adm-strong">{rule.name}</td>
-                  <td>
+                  <td data-label="" className="adm-strong">{rule.name}</td>
+                  <td data-label="Destination">
                     {ruleDestination(rule, detail)}
                     {rule.status !== 'active' ? (
                       <span className="adm-sub">{titleCase(rule.status)}</span>
                     ) : null}
                   </td>
-                  <td>{ruleMethod(rule)}</td>
-                  <td>{dateTimeRows(rule.created_at)}</td>
-                  <td className="right adm-strong">
+                  <td data-label="Method">{ruleMethod(rule)}</td>
+                  <td data-label="Date created">{dateTimeRows(rule.created_at)}</td>
+                  <td data-label="Allocated this month" className="right adm-strong">
                     {allocated[rule.id] != null ? koboToNaira(allocated[rule.id]) : '—'}
                   </td>
                 </tr>
@@ -539,14 +542,14 @@ function BeneficiaryRow({
   return (
     <>
       <tr>
-        <td className="adm-strong">{b.name}</td>
-        <td>{b.bank_name || '—'}</td>
-        <td className="adm-mono">{b.account_number || '—'}</td>
-        <td>
+        <td data-label="" className="adm-strong">{b.name}</td>
+        <td data-label="Bank name">{b.bank_name || '—'}</td>
+        <td data-label="Account number" className="adm-mono">{b.account_number || '—'}</td>
+        <td data-label="Category">
           <span className="adm-cat-pill">{titleCase(b.category)}</span>
         </td>
-        <td className="adm-strong">{b.next_split_date ? dayOfMonth(b.next_split_date) : '—'}</td>
-        <td className="right">
+        <td data-label="Next split" className="adm-strong">{b.next_split_date ? dayOfMonth(b.next_split_date) : '—'}</td>
+        <td data-label="Action" className="right">
           <div className="adm-row-actions">
             <button type="button" className="adm-eye" aria-label={`View ${b.name}`} onClick={onToggle}>
               <IconEye size={18} />
@@ -741,6 +744,7 @@ export function AdminUserDetailPage() {
   const [busy, setBusy] = useState('')
   const [deletingId, setDeletingId] = useState('')
   const [deletingUser, setDeletingUser] = useState(false)
+  const [seedOpen, setSeedOpen] = useState(false)
   const navigate = useNavigate()
 
   async function load() {
@@ -877,10 +881,28 @@ export function AdminUserDetailPage() {
   const walletTotal = detail.wallets.reduce((sum, w) => sum + (w.balance_kobo ?? 0), 0)
   const categories = new Set(detail.beneficiaries.map((b) => b.category).filter(Boolean))
   const activeRules = detail.split_rules.filter((rule) => rule.status === 'active').length
+  const vaStatus = detail.virtual_account?.status ?? 'none'
+  const ineligibleReason =
+    user.kyc_status !== 'approved'
+      ? 'kyc_not_verified'
+      : vaStatus !== 'active'
+        ? 'va_not_active'
+        : !user.email_verified
+          ? 'email_not_verified'
+          : ''
+  const seedUser: AdminUserListItem = {
+    user,
+    va_status: vaStatus,
+    virtual_account_number: detail.virtual_account?.account_number,
+    virtual_bank_name: detail.virtual_account?.bank_name,
+    payin_eligible: ineligibleReason === '',
+    ineligible_reason: ineligibleReason,
+    last_salary_paid_at: detail.salary_payments[0]?.received_at,
+  }
 
   return (
     <div className="adm-page">
-      <div className="adm-page-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div className="adm-page-title adm-page-title-row">
         <div>
           <h1>Users</h1>
           <AdminBreadcrumb
@@ -891,14 +913,28 @@ export function AdminUserDetailPage() {
             ]}
           />
         </div>
-        <button
-          type="button"
-          className="adm-btn danger sm"
-          disabled={deletingUser}
-          onClick={() => void deleteUser()}
-        >
-          {deletingUser ? 'Deleting…' : 'Delete user'}
-        </button>
+        <div className="adm-title-actions">
+          {!seedUser.payin_eligible ? (
+            <span className="adm-seed-hint">Seed money needs: {ineligibleLabel(seedUser.ineligible_reason)}</span>
+          ) : null}
+          <button
+            type="button"
+            className="adm-btn primary sm"
+            disabled={!seedUser.payin_eligible}
+            title={seedUser.payin_eligible ? 'Seed salary for this customer' : ineligibleLabel(seedUser.ineligible_reason)}
+            onClick={() => setSeedOpen(true)}
+          >
+            Seed money
+          </button>
+          <button
+            type="button"
+            className="adm-btn danger sm"
+            disabled={deletingUser}
+            onClick={() => void deleteUser()}
+          >
+            {deletingUser ? 'Deleting…' : 'Delete user'}
+          </button>
+        </div>
       </div>
 
       {notice ? <div className="adm-alert success">{notice}</div> : null}
@@ -975,6 +1011,16 @@ export function AdminUserDetailPage() {
         <ProfileTab detail={detail} sandbox={sandbox} busy={busy} onApprove={() => void approveKYC()} />
       ) : null}
 
+      {seedOpen ? (
+        <PaySalaryModal
+          user={seedUser}
+          onClose={() => setSeedOpen(false)}
+          onDone={(message) => {
+            setNotice(message)
+            void load()
+          }}
+        />
+      ) : null}
     </div>
   )
 }

@@ -13,6 +13,7 @@ import {
   Pill,
   SearchBox,
   dateTimeRows,
+  ineligibleLabel,
   isPaidThisMonth,
   maskNumber,
   ordinal,
@@ -26,19 +27,6 @@ const filterTabs = [
   { key: 'verified', label: 'Verified' },
   { key: 'unverified', label: 'Unverified' },
 ]
-
-function ineligibleText(reason?: string) {
-  switch (reason) {
-    case 'email_not_verified':
-      return 'Email not verified'
-    case 'kyc_not_verified':
-      return 'KYC not approved'
-    case 'va_not_active':
-      return 'No active salary account'
-    default:
-      return reason ? titleCase(reason) : 'Not eligible for pay-in'
-  }
-}
 
 export function AdminUsersPage() {
   const [params, setParams] = useSearchParams()
@@ -198,7 +186,7 @@ export function AdminUsersPage() {
                   const paid = isPaidThisMonth(item.last_salary_paid_at)
                   return (
                     <tr key={item.user.id}>
-                      <td>
+                      <td data-label="">
                         <div className="adm-person">
                           <div>
                             <strong>{item.user.full_name || 'Unnamed'}</strong>
@@ -206,9 +194,9 @@ export function AdminUsersPage() {
                           </div>
                         </div>
                       </td>
-                      <td>{item.user.country || '—'}</td>
-                      <td>{dateTimeRows(item.user.created_at)}</td>
-                      <td>
+                      <td data-label="Country">{item.user.country || '—'}</td>
+                      <td data-label="Date joined">{dateTimeRows(item.user.created_at)}</td>
+                      <td data-label="KYC verification">
                         {approved ? (
                           <>
                             <span className="adm-green-text">Verified</span>
@@ -221,7 +209,7 @@ export function AdminUsersPage() {
                           </>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Salary account">
                         {item.virtual_account_number ? (
                           <>
                             <div>{item.virtual_bank_name || 'Providus Bank'} / PaySplit</div>
@@ -234,29 +222,26 @@ export function AdminUsersPage() {
                           </>
                         )}
                       </td>
-                      <td className="right adm-strong">{koboToNaira(item.total_salary_paid_kobo ?? 0)}</td>
-                      <td>{item.user.expected_salary_day ? ordinal(item.user.expected_salary_day) : '—'}</td>
-                      <td className="right adm-strong">
+                      <td data-label="Total amount paid" className="right adm-strong">{koboToNaira(item.total_salary_paid_kobo ?? 0)}</td>
+                      <td data-label="Pay date">{item.user.expected_salary_day ? ordinal(item.user.expected_salary_day) : '—'}</td>
+                      <td data-label="Salary amount" className="right adm-strong">
                         {item.user.monthly_salary_kobo ? koboToNaira(item.user.monthly_salary_kobo) : '—'}
                       </td>
-                      <td className="right">
-                        <div className="adm-row-actions">
-                          {paid ? (
-                            <Pill tone="success">Paid</Pill>
-                          ) : (
-                            <button
-                              type="button"
-                              className="adm-btn primary sm"
-                              disabled={!item.payin_eligible}
-                              title={item.payin_eligible ? 'Create a salary pay-in' : ineligibleText(item.ineligible_reason)}
-                              onClick={() => {
-                                setNotice('')
-                                setPayUser(item)
-                              }}
-                            >
-                              Pay salary
-                            </button>
-                          )}
+                      <td data-label="Action" className="right">
+                        <div className="adm-row-actions adm-row-actions-wrap">
+                          {paid ? <Pill tone="success">Paid this month</Pill> : null}
+                          <button
+                            type="button"
+                            className="adm-btn primary sm"
+                            disabled={!item.payin_eligible}
+                            title={item.payin_eligible ? 'Seed salary for this customer' : ineligibleLabel(item.ineligible_reason)}
+                            onClick={() => {
+                              setNotice('')
+                              setPayUser(item)
+                            }}
+                          >
+                            Seed money
+                          </button>
                           <Link
                             to={`/admin/users/${item.user.id}`}
                             className="adm-eye"
@@ -275,6 +260,9 @@ export function AdminUsersPage() {
                             <IconTrash size={17} />
                           </button>
                         </div>
+                        {!item.payin_eligible ? (
+                          <div className="adm-sub">{ineligibleLabel(item.ineligible_reason)}</div>
+                        ) : null}
                       </td>
                     </tr>
                   )
@@ -296,8 +284,8 @@ export function AdminUsersPage() {
         <PaySalaryModal
           user={payUser}
           onClose={() => setPayUser(null)}
-          onDone={() => {
-            setNotice('Pay-in created.')
+          onDone={(message) => {
+            setNotice(message)
             void load(query)
           }}
         />

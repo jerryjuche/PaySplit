@@ -172,7 +172,7 @@ export function AdminPage() {
                 <tbody>
                   {recentUsers.map((item) => (
                     <tr key={item.user.id}>
-                      <td>
+                      <td data-label="">
                         <div className="adm-person">
                           <div>
                             <strong>{item.user.full_name || 'Unnamed'}</strong>
@@ -180,14 +180,14 @@ export function AdminPage() {
                           </div>
                         </div>
                       </td>
-                      <td>{new Date(item.user.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
-                      <td>{item.user.kyc_status === 'approved' ? 'Verified' : titleCase(item.user.kyc_status || 'Unverified')}</td>
-                      <td>
+                      <td data-label="Joined">{new Date(item.user.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+                      <td data-label="Verification">{item.user.kyc_status === 'approved' ? 'Verified' : titleCase(item.user.kyc_status || 'Unverified')}</td>
+                      <td data-label="Status">
                         <Pill tone={item.va_status === 'active' ? 'success' : 'neutral'}>
                           {item.va_status === 'active' ? 'Active' : 'Pending'}
                         </Pill>
                       </td>
-                      <td className="right">
+                      <td data-label="Action" className="right">
                         <Link to={`/admin/users/${item.user.id}`} className="adm-eye" aria-label={`View ${item.user.full_name || item.user.email}`}>
                           <IconEye size={18} />
                         </Link>
@@ -235,7 +235,7 @@ export function AdminPage() {
                     const status = txStatusLabel(payin.status)
                     return (
                       <tr key={payin.id}>
-                        <td>
+                        <td data-label="">
                           <div className="adm-person">
                             <AdminAvatar name={name} email={email} size="sm" />
                             <div>
@@ -244,14 +244,14 @@ export function AdminPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="adm-mono" title={payin.reference || payin.id}>
+                        <td data-label="Pay ID" className="adm-mono" title={payin.reference || payin.id}>
                           {payin.reference ? shortId(payin.reference, 16) : `pay-${payin.id.slice(0, 4)}`}
                         </td>
-                        <td>
+                        <td data-label="Status">
                           <Pill tone={status.tone}>{status.label}</Pill>
                         </td>
-                        <td className="right adm-amount">-{koboToNaira(payin.amount_kobo)}</td>
-                        <td className="right">
+                        <td data-label="Amount" className="right adm-amount">-{koboToNaira(payin.amount_kobo)}</td>
+                        <td data-label="Action" className="right">
                           <Link
                             to={`/admin/users/${payin.user_id}`}
                             className="adm-eye"
