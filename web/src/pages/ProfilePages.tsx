@@ -20,6 +20,7 @@ import {
 } from '../components/ProfileIcons'
 import type { User, VirtualAccount, Wallet } from '../types'
 import { AdminBreadcrumb, WalletGlyph, walletTone } from '../components/adminUi'
+import { goBackSafe } from '../nav'
 import { koboToNaira, titleCase } from '../ui'
 
 const AVATAR_KEY = 'paysplit.avatar'
@@ -90,7 +91,7 @@ function ProfileShell({
     <div className="phone-stage profile-stage">
       <div className="phone-frame profile-frame">
         <div className={`pf-top ${centered ? 'centered' : ''}`}>
-          <button type="button" className="circle-back" aria-label="Go back" onClick={() => navigate(backTo)}>
+          <button type="button" className="circle-back" aria-label="Go back" onClick={() => goBackSafe(navigate, backTo)}>
             <BackIcon />
           </button>
           <h1 className="pf-top-title">{title}</h1>
@@ -355,7 +356,7 @@ export function ProfilePage() {
     <>
       <div className="c-profile-mobile">
         <header className="cpm-header">
-          <button type="button" className="circle-back" aria-label="Go back" onClick={() => navigate('/dashboard')}>
+          <button type="button" className="circle-back" aria-label="Go back" onClick={() => goBackSafe(navigate, '/dashboard')}>
             <BackIcon />
           </button>
           <h1>Profile</h1>

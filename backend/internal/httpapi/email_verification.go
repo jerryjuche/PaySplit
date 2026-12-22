@@ -166,16 +166,46 @@ func (a *API) resendVerification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
-
-	// Same response whether the account is unknown, verified or throttled.
-	if a.db != nil {
-		if user, err := a.db.UserByEmail(r.Context(), req.Email); err == nil && !user.EmailVerified {
-			if _, err := a.startEmailVerification(r.Context(), user); err != nil {
-				a.log.Error("resend verification", "user", user.ID, "error", err)
-			}
-		}
+	if req.Email == "" {
+		writeError(w, http.StatusBadRequest, "bad_email", "Enter your email address.")
+		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "sent"})
+	if a.db == nil {
+		writeError(w, http.StatusServiceUnavailable, "database_unconfigured", "DATABASE_URL is not set.")
+		return
+	}
+
+	user, err := a.db.UserByEmail(r.Context(), req.Email)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			// Keep the same answer for unknown accounts.
+			writeJSON(w, http.StatusAccepted, map[string]string{"status": "sent"})
+			return
+		}
+		a.fail(w, "find user", err)
+		return
+	}
+	if user.EmailVerified {
+		// Nothing to send for an account that is already verified.
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "sent"})
+		return
+	}
+	if (a.mail == nil || !a.mail.Enabled()) && a.cfg.IsProduction() {
+		writeError(w, http.StatusServiceUnavailable, "email_unavailable", "We cannot send email right now. Try again later.")
+		return
+	}
+
+	created, err := a.startEmailVerification(r.Context(), user)
+	if err != nil {
+		a.log.Error("resend verification", "user", user.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "internal", "Could not send a new code. Try again.")
+		return
+	}
+	if !created {
+		writeError(w, http.StatusTooManyRequests, "resend_too_soon", "Wait 60 seconds before you ask for another code.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }
 
 // requireEmailVerified loads the caller and enforces FR-01 gating.

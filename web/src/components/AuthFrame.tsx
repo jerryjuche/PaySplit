@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { m } from 'motion/react'
+import { canGoBack } from '../nav'
 import { fadeUp, stagger } from '../motion'
 
 type BackTarget = string | (() => void)
@@ -28,6 +29,10 @@ export function AuthFrame({
 
   function handleClose() {
     if (onClose) return onClose()
+    if (canGoBack()) {
+      navigate(-1)
+      return
+    }
     if (backTo) return goBack()
     navigate('/')
   }

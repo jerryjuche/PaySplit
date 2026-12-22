@@ -85,9 +85,26 @@ func (c *Client) Send(ctx context.Context, to, subject, html string) error {
 	}
 	defer res.Body.Close()
 
+	bodyOut, _ := io.ReadAll(io.LimitReader(res.Body, 8192))
 	if res.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-		return fmt.Errorf("mailer: %d: %s", res.StatusCode, bytes.TrimSpace(msg))
+		return fmt.Errorf("mailer: %d: %s", res.StatusCode, bytes.TrimSpace(bodyOut))
+	}
+
+	// ZeptoMail answers 201 for an accepted request. Only the EM_104 code
+	// means the message entered the delivery queue. Any other body is a
+	// failure, even when the HTTP status is 2xx.
+	var reply struct {
+		Data []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"data"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(bodyOut, &reply); err != nil {
+		return fmt.Errorf("mailer: unexpected response: %s", bytes.TrimSpace(bodyOut))
+	}
+	if len(reply.Data) == 0 || reply.Data[0].Code != "EM_104" {
+		return fmt.Errorf("mailer: request not accepted: %s", bytes.TrimSpace(bodyOut))
 	}
 
 	return nil

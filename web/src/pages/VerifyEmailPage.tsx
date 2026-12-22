@@ -4,11 +4,12 @@ import { m } from 'motion/react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { AuthBlock, AuthFrame } from '../components/AuthFrame'
+import { canGoBack } from '../nav'
 
 export function VerifyEmailPage() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { user, refreshUser } = useAuth()
+  const { user, refreshUser, logout } = useAuth()
   const initialEmail = (location.state as { email?: string } | null)?.email ?? user?.email ?? ''
   const [email, setEmail] = useState(initialEmail)
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', ''])
@@ -22,6 +23,19 @@ export function VerifyEmailPage() {
   useEffect(() => {
     if (!email && user?.email) setEmail(user.email)
   }, [email, user?.email])
+
+  async function closeVerify() {
+    // A signed-in account that is not verified cannot reach /login or any
+    // other page, so sign out before we leave this screen.
+    if (user) {
+      await logout()
+    }
+    if (canGoBack()) {
+      navigate(-1)
+    } else {
+      navigate('/login', { replace: true })
+    }
+  }
 
   function setDigit(index: number, raw: string) {
     const value = raw.replace(/\D/g, '')
@@ -109,7 +123,7 @@ export function VerifyEmailPage() {
     setResending(true)
     try {
       await api.resendVerification(address)
-      setNotice(`A fresh code was requested for ${address}. Check your inbox.`)
+      setNotice(`A fresh code was sent to ${address}. Check your inbox and spam folder.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not resend the code.')
     } finally {
@@ -118,7 +132,7 @@ export function VerifyEmailPage() {
   }
 
   return (
-    <AuthFrame backTo="/login">
+    <AuthFrame backTo="/login" onClose={() => void closeVerify()}>
       <AuthBlock className="p-heading">
         <h1 className="p-title">Check Your Email</h1>
         <p className="p-sub">

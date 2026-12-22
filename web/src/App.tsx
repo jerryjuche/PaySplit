@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth'
 import { LiveUpdatesProvider } from './live'
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/Protected'
@@ -50,9 +50,9 @@ function NotFound() {
       <div className="auth-card">
         <h2>Page not found</h2>
         <p className="muted">That page does not exist in the console.</p>
-        <a href="/" className="btn btn-primary">
+        <Link to="/" className="btn btn-primary">
           Go home
-        </a>
+        </Link>
       </div>
     </div>
   )

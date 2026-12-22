@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { goBackSafe } from '../nav'
 import { BackIcon } from './ProfileIcons'
 import { MobileTabBar } from './MobileTabBar'
 
@@ -26,7 +27,7 @@ export function MobileShell({
 
   function goBack() {
     if (onBack) onBack()
-    else navigate(backTo)
+    else goBackSafe(navigate, backTo)
   }
 
   return (
