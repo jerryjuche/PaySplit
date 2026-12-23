@@ -10325,7 +10325,7 @@ input, textarea, select {
 
 .c-donut {
   position: relative;
-  width: 210px;
+  width: 220px;
   margin: 6px auto 14px;
 }
 
@@ -10343,14 +10343,14 @@ input, textarea, select {
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 20px;
+  padding: 0;
   gap: 2px;
 }
 
 .c-donut-inner span {
   font-size: 11px;
   color: #667085;
-  max-width: 110px;
+  max-width: 60%;
   line-height: 1.25;
 }
 
@@ -10358,6 +10358,8 @@ input, textarea, select {
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  line-height: 1.15;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -10365,6 +10367,8 @@ input, textarea, select {
   font-style: normal;
   font-size: 11px;
   color: #667085;
+  max-width: 60%;
+  line-height: 1.25;
 }
 
 .c-partition-legend {
@@ -12433,8 +12437,17 @@ input, textarea, select {
   }
 
   .cm-donut-wrap .c-donut {
-    width: 160px;
-    height: 160px;
+    width: 230px;
+    height: 230px;
+  }
+
+  .cm-donut-wrap .c-donut-inner strong {
+    font-size: clamp(16px, 5vw, 21px);
+  }
+
+  .cm-donut-wrap .c-donut-inner span,
+  .cm-donut-wrap .c-donut-inner em {
+    font-size: 11.5px;
   }
 
   .cm-plus {
