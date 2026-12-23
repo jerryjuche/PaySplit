@@ -292,7 +292,9 @@ export function AdminShell() {
       </header>
 
       <main className="adm-main">
-        <Outlet />
+        <div key={location.pathname} className="route-enter">
+          <Outlet />
+        </div>
       </main>
       <LiveToasts />
     </div>

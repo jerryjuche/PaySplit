@@ -256,6 +256,43 @@ func (a *API) getNotifications(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"notifications": notificationView(user)})
 }
 
+// markNotificationsRead stores or clears read state for dashboard notifications.
+func (a *API) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs  []string `json:"ids"`
+		Read *bool    `json:"read"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > 100 {
+		writeError(w, http.StatusBadRequest, "bad_request", "ids must contain between 1 and 100 notification ids")
+		return
+	}
+	ids := make([]string, 0, len(req.IDs))
+	for _, raw := range req.IDs {
+		id := strings.TrimSpace(raw)
+		if id == "" || len(id) > 120 {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "no valid notification ids")
+		return
+	}
+	read := true
+	if req.Read != nil {
+		read = *req.Read
+	}
+	if err := a.db.MarkNotificationsRead(r.Context(), userIDFrom(r), ids, read); err != nil {
+		a.fail(w, "mark notifications read", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "read": read})
+}
+
 func (a *API) updateNotifications(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireEmailVerified(w, r); !ok {
 		return

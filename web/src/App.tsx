@@ -1,4 +1,5 @@
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth'
 import { LiveUpdatesProvider } from './live'
 import { GuestOnly, RequireAdmin, RequireAuth } from './components/Protected'
@@ -37,6 +38,20 @@ import { WalletsPage } from './pages/WalletsPage'
 import { WelcomePage } from './pages/WelcomePage'
 import { Loading } from './ui'
 
+function RouteScrollReset() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual'
+    window.scrollTo(0, 0)
+    document.documentElement.scrollTop = 0
+    document.body.scrollTop = 0
+    document.querySelectorAll<HTMLElement>('.m-body, .adm-main, .c-main, .adm-modal-body').forEach((el) => {
+      el.scrollTop = 0
+    })
+  }, [pathname])
+  return null
+}
+
 function HomeRedirect() {
   const { user, loading } = useAuth()
   if (loading) return <Loading />
@@ -63,6 +78,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <LiveUpdatesProvider>
+        <RouteScrollReset />
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/landing" element={<LandingPage />} />

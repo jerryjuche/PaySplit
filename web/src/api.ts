@@ -431,6 +431,12 @@ export const api = {
       body: JSON.stringify(input),
     })
   },
+  markNotificationsRead(ids: string[], read = true) {
+    return request<{ ok: boolean; read: boolean }>('/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ ids, read }),
+    })
+  },
   adminOverview() {
     return request<{ overview: AdminOverview }>('/admin/overview')
   },

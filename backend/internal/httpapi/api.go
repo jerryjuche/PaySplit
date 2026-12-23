@@ -121,6 +121,7 @@ func (a *API) routes(prefix string) []route {
 		r("PATCH", "/users/password", authed(a.changePassword)),
 		r("GET", "/users/notifications", authed(a.getNotifications)),
 		r("PATCH", "/users/notifications", authed(a.updateNotifications)),
+		r("POST", "/notifications/read", authed(a.markNotificationsRead)),
 		r("GET", "/events", authOnly(a.events)),
 
 		// KYC and salary account

@@ -52,6 +52,7 @@ type DashboardNotification struct {
 	Title     string    `json:"title"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
+	Read      bool      `json:"read"`
 }
 
 // DashboardForUser builds the home view from the ledger.
@@ -240,6 +241,15 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 	if len(notes) > 3 {
 		notes = notes[:3]
 	}
+	if len(notes) > 0 {
+		readIDs, err := s.notificationReadIDs(ctx, userID)
+		if err != nil {
+			return Dashboard{}, err
+		}
+		for i := range notes {
+			notes[i].Read = readIDs[notes[i].ID]
+		}
+	}
 	d.Notifications = notes
 
 	if user.ExpectedSalaryDay >= 1 && user.ExpectedSalaryDay <= 31 {
@@ -269,6 +279,46 @@ func (s *Store) DashboardForUser(ctx context.Context, userID string) (Dashboard,
 	}
 
 	return d, nil
+}
+
+// notificationReadIDs returns the set of notification ids the user has read.
+func (s *Store) notificationReadIDs(ctx context.Context, userID string) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT notification_id FROM notification_reads WHERE user_id = $1::uuid`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// MarkNotificationsRead stores or clears read state for the given notifications.
+func (s *Store) MarkNotificationsRead(ctx context.Context, userID string, ids []string, read bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if read {
+		for _, id := range ids {
+			if _, err := s.pool.Exec(ctx, `
+				INSERT INTO notification_reads (user_id, notification_id)
+				VALUES ($1::uuid, $2)
+				ON CONFLICT (user_id, notification_id) DO NOTHING`, userID, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM notification_reads
+		WHERE user_id = $1::uuid AND notification_id = ANY($2::text[])`, userID, ids)
+	return err
 }
 
 // formatNaira renders kobo as a naira amount with thousands separators.

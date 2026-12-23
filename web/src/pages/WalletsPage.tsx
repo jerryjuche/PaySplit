@@ -16,6 +16,7 @@ import {
   walletTone,
 } from '../components/adminUi'
 import { IconChevronRight, IconClose, IconSearch, IconTransfer } from '../components/AdminIcons'
+import { CountUp } from '../components/CountUp'
 
 const categories = ['Savings', 'Rent', 'Utilities', 'Education', 'Emergency', 'Family', 'Personal', 'Other']
 const emptyForm = { name: '', category: 'Savings', target: '', description: '' }
@@ -462,7 +463,9 @@ export function WalletsPage() {
                         <strong>{wallet.name}</strong>
                         <em>{titleCase(wallet.category)}</em>
                       </div>
-                      <strong className="cwm-wallet-amount">{koboToNaira(wallet.balance_kobo)}</strong>
+                      <strong className="cwm-wallet-amount">
+                        <CountUp value={wallet.balance_kobo} />
+                      </strong>
                     </div>
                     <div className="cwm-wallet-meta">
                       <span>Target: {wallet.target_amount_kobo ? koboToNaira(wallet.target_amount_kobo) : '—'}</span>
@@ -555,7 +558,9 @@ export function WalletsPage() {
               <h2>Total in wallets</h2>
             </div>
             <div className="c-wallet-summary">
-              <strong>{koboToNaira(totalKobo)}</strong>
+              <strong>
+                <CountUp value={totalKobo} />
+              </strong>
               <span>
                 {wallets.length} wallet{wallets.length === 1 ? '' : 's'}
               </span>
@@ -601,7 +606,9 @@ export function WalletsPage() {
                     </span>
                   </div>
                   <div className="c-wallet-card-side">
-                    <strong>{koboToNaira(wallet.balance_kobo)}</strong>
+                    <strong>
+                      <CountUp value={wallet.balance_kobo} />
+                    </strong>
                     <IconChevronRight size={16} />
                   </div>
                 </button>

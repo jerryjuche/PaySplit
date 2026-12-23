@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { AnimatePresence, m } from 'motion/react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { LiveToasts } from '../live'
-import type { Dashboard, SplitRule, Transaction, Wallet } from '../types'
+import { useNotifications } from '../notifications'
+import type { SplitRule, Transaction, Wallet } from '../types'
 import { formatDate, koboToNaira, titleCase } from '../ui'
 import {
   AdminLogoMark,
   IconBell,
+  IconCheck,
   IconChevronDown,
   IconClose,
   IconLogout,
@@ -42,8 +45,14 @@ export function CustomerShell() {
   const [searching, setSearching] = useState(false)
   const [bellOpen, setBellOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [notifications, setNotifications] = useState<Dashboard['notifications']>([])
-  const [notifLoading, setNotifLoading] = useState(false)
+  const {
+    notifications,
+    loading: notifLoading,
+    refresh: refreshNotifications,
+    toggleRead,
+    markAllRead,
+  } = useNotifications()
+  const unreadCount = notifications.filter((n) => !n.read).length
   const headerRef = useRef<HTMLElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
@@ -124,22 +133,12 @@ export function CustomerShell() {
     }
   }, [searchText, searchOpen])
 
-  async function toggleBell() {
+  function toggleBell() {
     const next = !bellOpen
     setBellOpen(next)
     setMenuOpen(false)
     setSearchOpen(false)
-    if (next && notifications.length === 0) {
-      setNotifLoading(true)
-      try {
-        const res = await api.dashboard()
-        setNotifications(res.dashboard.notifications ?? [])
-      } catch {
-        setNotifications([])
-      } finally {
-        setNotifLoading(false)
-      }
-    }
+    if (next) void refreshNotifications()
   }
 
   async function signOut() {
@@ -198,28 +197,64 @@ export function CustomerShell() {
                 onClick={() => void toggleBell()}
               >
                 <IconBell size={18} />
+                {unreadCount > 0 ? (
+                  <span className="c-bell-badge" aria-label={`${unreadCount} unread notifications`}>
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                ) : null}
               </button>
-              {bellOpen ? (
-                <div className="adm-popover c-notif-pop" role="dialog" aria-label="Notifications">
-                  <div className="adm-pop-title">Notifications</div>
-                  {notifLoading ? (
-                    <div className="adm-pop-empty">Loading…</div>
-                  ) : notifications.length === 0 ? (
-                    <div className="adm-pop-empty">No notifications yet.</div>
-                  ) : (
-                    notifications.slice(0, 5).map((note) => (
-                      <div key={note.id} className="c-notif-row">
-                        <strong>{note.title}</strong>
-                        <span>{note.body}</span>
-                        <em>{formatDate(note.created_at)}</em>
-                      </div>
-                    ))
-                  )}
-                  <Link to="/profile/notifications" className="adm-pop-row adm-pop-link">
-                    Notification settings
-                  </Link>
-                </div>
-              ) : null}
+              <AnimatePresence>
+                {bellOpen ? (
+                  <m.div
+                    className="adm-popover c-notif-pop"
+                    role="dialog"
+                    aria-label="Notifications"
+                    initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <div className="c-notif-pop-head">
+                      <div className="adm-pop-title">Notifications</div>
+                      {unreadCount > 0 ? (
+                        <button type="button" className="c-notif-pop-mark" onClick={() => void markAllRead()}>
+                          <IconCheck size={13} /> Mark all read
+                        </button>
+                      ) : null}
+                    </div>
+                    {notifLoading && notifications.length === 0 ? (
+                      <div className="adm-pop-empty">Loading…</div>
+                    ) : notifications.length === 0 ? (
+                      <div className="adm-pop-empty">No notifications yet.</div>
+                    ) : (
+                      notifications.slice(0, 5).map((note) => (
+                        <button
+                          type="button"
+                          key={note.id}
+                          className={`c-notif-row ${note.read ? 'is-read' : 'is-unread'}`}
+                          onClick={() => void toggleRead(note.id)}
+                          aria-label={`${note.title}. ${note.read ? 'Mark as unread' : 'Mark as read'}`}
+                        >
+                          <span className="c-notif-row-top">
+                            <strong>{note.title}</strong>
+                            {note.read ? null : <span className="c-notif-unread-dot" />}
+                          </span>
+                          <span>{note.body}</span>
+                          <em>
+                            {formatDate(note.created_at)} · {note.read ? 'Read' : 'Unread'}
+                          </em>
+                        </button>
+                      ))
+                    )}
+                    <Link to="/notifications" className="adm-pop-row adm-pop-link">
+                      View all notifications
+                    </Link>
+                    <Link to="/profile/notifications" className="adm-pop-row">
+                      Notification settings
+                    </Link>
+                  </m.div>
+                ) : null}
+              </AnimatePresence>
             </div>
 
             <div className="adm-pop-anchor">
@@ -322,7 +357,9 @@ export function CustomerShell() {
       </header>
 
       <main className="c-main">
-        <Outlet />
+        <div key={location.pathname} className="route-enter">
+          <Outlet />
+        </div>
       </main>
 
       <nav className="c-bottom-nav" aria-label="Mobile navigation">

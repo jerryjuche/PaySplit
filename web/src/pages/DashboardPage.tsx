@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Link, useLocation } from 'react-router-dom'
+import { m } from 'motion/react'
 import { api } from '../api'
 import { CompleteSetupModal } from '../components/CompleteSetupModal'
+import { CountUp, useCountUp } from '../components/CountUp'
+import { setNotificationCache } from '../notifications'
 import { useAuth } from '../auth'
 import { useLiveEvent } from '../live'
 import type { CashflowMonth, Dashboard, SplitRunSummary, Transaction, Wallet } from '../types'
@@ -318,26 +321,53 @@ function CashflowBars({ months }: { months: CashflowMonth[] }) {
         const hasTransfers = month.transfers_kobo > 0
         const groupWidth = hasSavings && hasTransfers ? barWidth * 2 + barGap : barWidth
         let cursor = center - groupWidth / 2
+        const delay = 0.08 + Math.min(index * 0.07, 0.5)
+        const barMotion = {
+          initial: { scaleY: 0, opacity: 0.4 },
+          animate: { scaleY: 1, opacity: 1 },
+          transition: { duration: 0.62, delay, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] },
+          style: { transformBox: 'fill-box' as const, transformOrigin: '50% 100%' },
+        }
         return (
-          <g key={month.month}>
+          <g key={`${month.month}-${month.savings_kobo}-${month.transfers_kobo}`}>
             {hasSavings ? (
               <g>
-                <path d={barPath(cursor, baseline - Math.max(savingsHeight, 4), barWidth, Math.max(savingsHeight, 4), 10)} fill="#22a6f2" />
+                <m.path d={barPath(cursor, baseline - Math.max(savingsHeight, 4), barWidth, Math.max(savingsHeight, 4), 10)} fill="#22a6f2" {...barMotion} />
                 {showLabels ? (
-                  <text x={cursor + barWidth / 2} y={baseline - Math.max(savingsHeight, 4) - 7} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0b7dc4">
+                  <m.text
+                    x={cursor + barWidth / 2}
+                    y={baseline - Math.max(savingsHeight, 4) - 7}
+                    textAnchor="middle"
+                    fontSize="13"
+                    fontWeight="700"
+                    fill="#0b7dc4"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.35, delay: delay + 0.35 }}
+                  >
                     {compactNairaShort(month.savings_kobo)}
-                  </text>
+                  </m.text>
                 ) : null}
               </g>
             ) : null}
             {hasSavings ? (cursor += barWidth + barGap) : null}
             {hasTransfers ? (
               <g>
-                <path d={barPath(cursor, baseline - Math.max(transfersHeight, 4), barWidth, Math.max(transfersHeight, 4), 10)} fill="#0d1726" />
+                <m.path d={barPath(cursor, baseline - Math.max(transfersHeight, 4), barWidth, Math.max(transfersHeight, 4), 10)} fill="#0d1726" {...barMotion} />
                 {showLabels ? (
-                  <text x={cursor + barWidth / 2} y={baseline - Math.max(transfersHeight, 4) - 7} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0d1726">
+                  <m.text
+                    x={cursor + barWidth / 2}
+                    y={baseline - Math.max(transfersHeight, 4) - 7}
+                    textAnchor="middle"
+                    fontSize="13"
+                    fontWeight="700"
+                    fill="#0d1726"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.35, delay: delay + 0.35 }}
+                  >
                     {compactNairaShort(month.transfers_kobo)}
-                  </text>
+                  </m.text>
                 ) : null}
               </g>
             ) : null}
@@ -366,9 +396,12 @@ function PartitionDonut({
 }) {
   const radius = 74
   const circumference = 2 * Math.PI * radius
-  const savingsLen = total > 0 ? Math.min(1, savings / total) * circumference : 0
-  const transfersLen = total > 0 ? Math.min(1, transfers / total) * circumference : 0
-  const gap = total > 0 ? 10 : 0
+  const animatedSavings = useCountUp(savings, 1000)
+  const animatedTransfers = useCountUp(transfers, 1000)
+  const animatedTotal = useCountUp(total, 1000)
+  const savingsLen = animatedTotal > 0 ? Math.min(1, animatedSavings / animatedTotal) * circumference : 0
+  const transfersLen = animatedTotal > 0 ? Math.min(1, animatedTransfers / animatedTotal) * circumference : 0
+  const gap = animatedTotal > 0 ? 10 : 0
   return (
     <div className="c-donut">
       <svg viewBox="0 0 200 200" className="c-donut-svg" aria-hidden="true">
@@ -403,7 +436,9 @@ function PartitionDonut({
       </svg>
       <div className="c-donut-inner">
         <span>Spend Account Remainder</span>
-        <strong>{koboToNaira(remainder)}</strong>
+        <strong>
+          <CountUp value={remainder} duration={1000} />
+        </strong>
         <em>{percentLeft}% Left for Living</em>
       </div>
     </div>
@@ -489,6 +524,7 @@ export function DashboardPage() {
     try {
       const res = await api.dashboard()
       setData(res.dashboard)
+      setNotificationCache(res.dashboard.notifications ?? [])
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load your dashboard.')
@@ -558,6 +594,7 @@ export function DashboardPage() {
   const remainder = base > 0 ? Math.max(base - savings - transfers, 0) : Math.max(data.salary_balance_kobo, 0)
   const percentLeft = base > 0 ? Math.min(100, Math.max(0, Math.round((remainder / base) * 100))) : 0
   const notifications = data.notifications ?? []
+  const unreadCount = notifications.filter((n) => !n.read).length
   const activeNote = notifications[Math.min(noticeIndex, Math.max(notifications.length - 1, 0))]
   const flow = data.cashflow ?? []
   const flowMonths = flow.map((m) => m.month).sort()
@@ -588,8 +625,9 @@ export function DashboardPage() {
               <div className="cm-greeting-date">{fullDate(new Date())}</div>
             </div>
           </div>
-          <Link to="/notifications" className="cm-bell" aria-label="Notifications">
+          <Link to="/notifications" className="cm-bell" aria-label={`Notifications, ${unreadCount} unread`}>
             <IconBell size={18} />
+            {unreadCount > 0 ? <span className="c-bell-badge">{unreadCount > 9 ? '9+' : unreadCount}</span> : null}
           </Link>
         </header>
 
@@ -600,7 +638,9 @@ export function DashboardPage() {
               Configure <IconChevronRight size={14} />
             </Link>
           </div>
-          <strong className="cm-balance-amount">{koboToNaira(data.salary_balance_kobo || base)}</strong>
+          <strong className="cm-balance-amount">
+            <CountUp value={data.salary_balance_kobo || base} />
+          </strong>
           <div className="cm-balance-foot">
             <span>Direct deposit via {bankName}</span>
           </div>
@@ -642,7 +682,9 @@ export function DashboardPage() {
             <Link to="/wallets" className="cm-legend-item">
               <span className="cm-pill blue" />
               <span>
-                <strong>{koboToNaira(savings)}</strong>
+                <strong>
+                  <CountUp value={savings} />
+                </strong>
                 <em>Savings Vaults</em>
               </span>
               <IconChevronRight size={15} />
@@ -651,7 +693,9 @@ export function DashboardPage() {
             <Link to="/rules" className="cm-legend-item">
               <span className="cm-pill dark" />
               <span>
-                <strong>{koboToNaira(transfers)}</strong>
+                <strong>
+                  <CountUp value={transfers} />
+                </strong>
                 <em>Transfers &amp; Bills</em>
               </span>
               <IconChevronRight size={15} />
@@ -662,7 +706,9 @@ export function DashboardPage() {
         <section className="cm-card cm-cashflow">
           <h2>Salary Allocation &amp; Split Cash Flow</h2>
           <div className="cm-cashflow-head">
-            <strong>{koboToNaira(flowTotal)}</strong>
+            <strong>
+              <CountUp value={flowTotal} />
+            </strong>
             {showChange ? <span className="cm-badge">+{Math.round(change)}%</span> : null}
             {showChange ? <span className="cm-cashflow-from">from last month</span> : null}
           </div>
@@ -727,7 +773,9 @@ export function DashboardPage() {
               {data ? (
                 <div className="c-hero-revenue">
                   <span className="c-hero-revenue-label">Total Revenue</span>
-                  <strong className="c-hero-revenue-value">{koboToNaira(data.total_salary_received_kobo)}</strong>
+                  <strong className="c-hero-revenue-value">
+                    <CountUp value={data.total_salary_received_kobo} />
+                  </strong>
                   <span className="c-hero-revenue-meta">
                     Direct deposit via {data.virtual_account?.bank_name || 'your bank'}{' '}
                     <Link to="/profile" className="c-hero-revenue-link">
@@ -776,7 +824,9 @@ export function DashboardPage() {
               <span>Total Revenue</span>
               <IconChevronRight size={16} />
             </div>
-            <strong className="c-stat-value">{koboToNaira(base)}</strong>
+            <strong className="c-stat-value">
+              <CountUp value={base} />
+            </strong>
             <div className="c-stat-note">
               <span>Direct deposit via {bankName}</span>
               <Link to="/salary-partitions">Configure</Link>
@@ -787,7 +837,9 @@ export function DashboardPage() {
               <span>Total In Wallets</span>
               <IconChevronRight size={16} />
             </div>
-            <strong className="c-stat-value">{koboToNaira(data.total_wallet_kobo)}</strong>
+            <strong className="c-stat-value">
+              <CountUp value={data.total_wallet_kobo} />
+            </strong>
             <div className="c-stat-note">
               <span>
                 {data.wallets.length} wallet{data.wallets.length === 1 ? '' : 's'}
@@ -800,7 +852,9 @@ export function DashboardPage() {
               <span>Salary Remaining</span>
               <IconChevronRight size={16} />
             </div>
-            <strong className="c-stat-value">{koboToNaira(data.salary_balance_kobo)}</strong>
+            <strong className="c-stat-value">
+              <CountUp value={data.salary_balance_kobo} />
+            </strong>
             <div className="c-stat-note">
               <span>Unallocated salary balance</span>
               <Link to="/rules">See rules</Link>
@@ -825,7 +879,9 @@ export function DashboardPage() {
               <h2>Salary Allocation &amp; Split Cash Flow</h2>
             </div>
             <div className="c-flow-total">
-              <strong>{koboToNaira(flowTotal)}</strong>
+              <strong>
+                <CountUp value={flowTotal} />
+              </strong>
               {showChange ? (
                 <span className={`c-flow-change ${change < 0 ? 'down' : ''}`}>
                   <IconTrend size={13} /> {change >= 0 ? '+' : ''}
@@ -875,7 +931,9 @@ export function DashboardPage() {
                 <span className="c-legend-bar blue" />
                 <span>
                   <em>Wallets &amp; Vaults</em>
-                  <strong>{koboToNaira(savings)}</strong>
+                  <strong>
+                    <CountUp value={savings} />
+                  </strong>
                 </span>
                 <IconChevronRight size={15} />
               </Link>
@@ -883,7 +941,9 @@ export function DashboardPage() {
                 <span className="c-legend-bar dark" />
                 <span>
                   <em>Transfers &amp; Bills</em>
-                  <strong>{koboToNaira(transfers)}</strong>
+                  <strong>
+                    <CountUp value={transfers} />
+                  </strong>
                 </span>
                 <IconChevronRight size={15} />
               </Link>

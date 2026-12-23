@@ -205,6 +205,7 @@ export type DashboardNotification = {
   title: string
   body: string
   created_at: string
+  read: boolean
 }
 
 export type Dashboard = {
