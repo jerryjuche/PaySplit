@@ -5,63 +5,20 @@ import { useAuth } from '../auth'
 import type { Beneficiary, SplitPreview, SplitRule, VirtualAccount, Wallet } from '../types'
 import { MobileShell } from '../components/MobileShell'
 import { CopyIcon } from '../components/ProfileIcons'
+import { IconBank, IconBanknote, IconCheck, IconSliders, IconUsers, IconWallet } from '../components/AdminIcons'
 import { koboToNaira, nairaToKobo } from '../ui'
 
 const steps = ['Income', 'Link Account', 'Wallets', 'Recipients', 'Rules']
 
 const walletCategories = ['Savings', 'Rent', 'Utilities', 'Education', 'Emergency', 'Family', 'Personal', 'Other']
 
-function StepIcon({ index }: { index: number }) {
-  const props = {
-    width: 17,
-    height: 17,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.8,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-  }
-  if (index === 0) {
-    return (
-      <svg {...props}>
-        <rect x="3" y="7" width="18" height="12" rx="2.5" />
-        <path d="M3 11h18" />
-        <path d="M16 15h2" />
-      </svg>
-    )
-  }
-  if (index === 1) {
-    return (
-      <svg {...props}>
-        <path d="m3 9 9-5 9 5" />
-        <path d="M5 10v7M9 10v7M15 10v7M19 10v7" />
-        <path d="M3 20h18" />
-      </svg>
-    )
-  }
-  if (index === 2) {
-    return (
-      <svg {...props}>
-        <rect x="4" y="10" width="16" height="10" rx="2" />
-        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-      </svg>
-    )
-  }
-  if (index === 3) {
-    return (
-      <svg {...props}>
-        <path d="M4 12h14" />
-        <path d="m13 7 5 5-5 5" />
-        <path d="M20 5v14" />
-      </svg>
-    )
-  }
-  return (
-    <svg {...props}>
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  )
+function StepIcon({ index, done = false }: { index: number; done?: boolean }) {
+  if (done) return <IconCheck size={18} strokeWidth={2.4} />
+  if (index === 0) return <IconBanknote size={18} />
+  if (index === 1) return <IconBank size={18} />
+  if (index === 2) return <IconWallet size={18} />
+  if (index === 3) return <IconUsers size={18} />
+  return <IconSliders size={18} />
 }
 
 export function SalaryPartitionsPage() {
@@ -406,7 +363,7 @@ export function SalaryPartitionsPage() {
       <div className="adm-modal-backdrop"><div className="adm-modal c-setup-modal"><div className="c-setup-body">
         <div className="sp-success">
           <div className="sp-success-icon" aria-hidden="true">
-            <StepIcon index={4} />
+            <StepIcon index={4} done />
           </div>
           <h1>Salary Partitions Active</h1>
           <p>Your salary will now be split automatically each time it lands in your salary account.</p>
@@ -454,7 +411,7 @@ export function SalaryPartitionsPage() {
           return (
             <Fragment key={label}>
               <span className={`sp-step ${state}`} role="listitem" aria-label={`Step ${number}: ${label}`} title={label}>
-                {number < step ? <StepIcon index={4} /> : <StepIcon index={index} />}
+                {number < step ? <StepIcon index={index} done /> : <StepIcon index={index} />}
               </span>
               {index < steps.length - 1 ? <span className={`sp-step-line ${number < step ? 'done' : ''}`} /> : null}
             </Fragment>

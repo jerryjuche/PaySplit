@@ -13,7 +13,17 @@ import {
   dateTimeRows,
   txStatusLabel,
 } from '../components/adminUi'
-import { IconChevronRight, IconClose, IconDownload, IconSearch, IconTransfer } from '../components/AdminIcons'
+import { useAuth } from '../auth'
+import {
+  IconArrowDownLeft,
+  IconChevronRight,
+  IconClose,
+  IconDownload,
+  IconReceipt,
+  IconSearch,
+  IconSend,
+  IconWallet,
+} from '../components/AdminIcons'
 
 type DownloadKey = 'csv' | 'receipt' | null
 
@@ -87,6 +97,13 @@ function buildRows(
   })
 }
 
+function RowIcon({ row, size = 16 }: { row: Row; size?: number }) {
+  if (row.income) return <IconArrowDownLeft size={size} />
+  if (row.destinationType === 'Wallet') return <IconWallet size={size} />
+  if (row.destinationType === 'Beneficiary') return <IconSend size={size} />
+  return <IconReceipt size={size} />
+}
+
 function formatTimestamp(value: string) {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return value
@@ -112,6 +129,8 @@ export function ActivityPage() {
   const [selectedRun, setSelectedRun] = useState<SplitRun | null>(null)
   const [downloading, setDownloading] = useState<DownloadKey>(null)
   const [exporting, setExporting] = useState(false)
+  const [receiptView, setReceiptView] = useState(false)
+  const { user } = useAuth()
 
   async function refresh() {
     try {
@@ -204,6 +223,7 @@ export function ActivityPage() {
 
   function openTx(row: Row) {
     setActionError('')
+    setReceiptView(false)
     setSelectedTx(row.tx)
     const next = new URLSearchParams(params)
     next.set('tx', row.tx.id)
@@ -212,6 +232,7 @@ export function ActivityPage() {
 
   function closeTx() {
     setSelectedTx(null)
+    setReceiptView(false)
     setActionError('')
     const next = new URLSearchParams(params)
     next.delete('tx')
@@ -233,8 +254,8 @@ export function ActivityPage() {
     setError('')
     setExporting(true)
     try {
-      const blob = await api.exportStatement('csv')
-      triggerDownload(blob, `paysplit-statement-${new Date().toISOString().slice(0, 10)}.csv`)
+      const blob = await api.exportStatement('pdf')
+      triggerDownload(blob, `paysplit-statement-${new Date().toISOString().slice(0, 10)}.pdf`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not export the statement.')
     } finally {
@@ -331,7 +352,7 @@ export function ActivityPage() {
                     onClick={() => openTx(row)}
                   >
                     <span className={`cam-icon tone-${row.tone}`}>
-                      <IconTransfer size={16} />
+                      <RowIcon row={row} size={17} />
                     </span>
                     <span className="cam-tx-text">
                       <strong>{row.destination}</strong>
@@ -360,7 +381,7 @@ export function ActivityPage() {
           <AdminBreadcrumb items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Transactions' }]} />
         </div>
         <button type="button" className="adm-btn primary" onClick={() => void exportStatement()} disabled={exporting}>
-          <IconDownload size={16} /> {exporting ? 'Exporting…' : 'Export Statement CSV'}
+          <IconDownload size={16} /> {exporting ? 'Exporting…' : 'Export Statement PDF'}
         </button>
       </div>
 
@@ -470,7 +491,7 @@ export function ActivityPage() {
                       <td className="adm-mono">{row.reference}</td>
                       <td>
                         <span className={`c-dest-icon tone-${row.tone}`}>
-                          <IconChevronRight size={11} />
+                          <RowIcon row={row} size={12} />
                         </span>
                         {row.destination}
                       </td>
@@ -508,6 +529,8 @@ export function ActivityPage() {
           </div>
         ) : null}
       </section>
+      </div>
+    </div>
 
       {selectedTx ? (
         <div className="adm-modal-backdrop" role="presentation" onMouseDown={closeTx}>
@@ -519,63 +542,123 @@ export function ActivityPage() {
             onMouseDown={(e) => e.stopPropagation()}
           >
             <div className="adm-modal-head">
-              <h2>Transaction Details</h2>
+              <h2>{receiptView ? 'Payment Receipt' : 'Transaction Details'}</h2>
               <button type="button" className="adm-icon-btn" aria-label="Close" onClick={closeTx}>
                 <IconClose size={16} />
               </button>
             </div>
             <div className="c-tx-modal-body">
-              <div className="c-tx-amount-box">
-                <span>{selectedRow?.income ? 'Total Received Amount' : 'Total Disbursed Amount'}</span>
-                <strong>{koboToNaira(selectedTx.amount_kobo)}</strong>
-                <Pill tone={detailStatus.tone}>{detailStatus.label}</Pill>
-              </div>
               {actionError ? <div className="adm-alert danger">{actionError}</div> : null}
-              <div className="c-tx-kv">
-                <div>
-                  <span>Recipient / Destination</span>
-                  <strong>{detailDestination}</strong>
-                </div>
-                <div>
-                  <span>Destination Type</span>
-                  <strong>{detailType}</strong>
-                </div>
-                <div>
-                  <span>Timestamp</span>
-                  <strong>{formatTimestamp(selectedTx.created_at)}</strong>
-                </div>
-                <div>
-                  <span>Settlement Reference</span>
-                  <strong>Ref: {selectedTx.reference || '—'}</strong>
-                </div>
-                {selectedTx.provider_ref ? (
-                  <div>
-                    <span>Provider Reference</span>
-                    <strong>{selectedTx.provider_ref}</strong>
+              {receiptView ? (
+                <div className="c-receipt">
+                  <div className="c-receipt-top">
+                    <div>
+                      <strong>PaySplit</strong>
+                      <span>Payment Receipt</span>
+                    </div>
+                    <em className={`c-receipt-badge ${detailStatus.tone}`}>{detailStatus.label}</em>
                   </div>
-                ) : null}
-                <div>
-                  <span>Fee</span>
-                  <strong>{koboToNaira(selectedTx.fee_kobo ?? 0)}</strong>
-                </div>
-                {selectedTx.failure_reason ? (
-                  <div>
-                    <span>Failure Reason</span>
-                    <strong>{selectedTx.failure_reason}</strong>
+                  <div className="c-receipt-amount">
+                    <span>Amount Paid</span>
+                    <strong>{koboToNaira(selectedTx.amount_kobo)}</strong>
+                    <small>{formatTimestamp(selectedTx.created_at)}</small>
                   </div>
-                ) : null}
-              </div>
+                  <div className="c-receipt-rows">
+                    <div>
+                      <span>Receipt number</span>
+                      <strong>{selectedTx.reference || selectedTx.id}</strong>
+                    </div>
+                    <div>
+                      <span>Paid by</span>
+                      <strong>{user?.full_name || user?.email || '—'}</strong>
+                    </div>
+                    <div>
+                      <span>Paid to</span>
+                      <strong>{detailDestination}</strong>
+                    </div>
+                    <div>
+                      <span>Type</span>
+                      <strong>{detailType}</strong>
+                    </div>
+                    <div>
+                      <span>Fee</span>
+                      <strong>{koboToNaira(selectedTx.fee_kobo ?? 0)}</strong>
+                    </div>
+                    {selectedTx.memo ? (
+                      <div>
+                        <span>Description</span>
+                        <strong>{selectedTx.memo}</strong>
+                      </div>
+                    ) : null}
+                  </div>
+                  <p className="c-receipt-note">Generated from PaySplit ledger entries. Keep it for your records.</p>
+                </div>
+              ) : (
+                <>
+                  <div className="c-tx-amount-box">
+                    <span>{selectedRow?.income ? 'Total Received Amount' : 'Total Disbursed Amount'}</span>
+                    <strong>{koboToNaira(selectedTx.amount_kobo)}</strong>
+                    <Pill tone={detailStatus.tone}>{detailStatus.label}</Pill>
+                  </div>
+                  <div className="c-tx-kv">
+                    <div>
+                      <span>Recipient / Destination</span>
+                      <strong>{detailDestination}</strong>
+                    </div>
+                    <div>
+                      <span>Destination Type</span>
+                      <strong>{detailType}</strong>
+                    </div>
+                    <div>
+                      <span>Timestamp</span>
+                      <strong>{formatTimestamp(selectedTx.created_at)}</strong>
+                    </div>
+                    <div>
+                      <span>Settlement Reference</span>
+                      <strong>Ref: {selectedTx.reference || '—'}</strong>
+                    </div>
+                    {selectedTx.provider_ref ? (
+                      <div>
+                        <span>Provider Reference</span>
+                        <strong>{selectedTx.provider_ref}</strong>
+                      </div>
+                    ) : null}
+                    <div>
+                      <span>Fee</span>
+                      <strong>{koboToNaira(selectedTx.fee_kobo ?? 0)}</strong>
+                    </div>
+                    {selectedTx.failure_reason ? (
+                      <div>
+                        <span>Failure Reason</span>
+                        <strong>{selectedTx.failure_reason}</strong>
+                      </div>
+                    ) : null}
+                  </div>
+                </>
+              )}
             </div>
             <div className="c-tx-modal-foot">
+              {receiptView ? (
+                <button type="button" className="adm-btn secondary sm" onClick={() => setReceiptView(false)}>
+                  Back to details
+                </button>
+              ) : (
+                <button type="button" className="adm-btn secondary sm" onClick={() => setReceiptView(true)}>
+                  <IconReceipt size={15} /> View receipt
+                </button>
+              )}
               <button
                 type="button"
-                className="c-export-link"
+                className="adm-btn primary sm"
                 onClick={() => void downloadReceipt(selectedTx)}
-                disabled={downloading === 'receipt'}
+                disabled={downloading === 'receipt' || selectedTx.status !== 'success'}
               >
-                <IconDownload size={16} /> {downloading === 'receipt' ? 'Exporting…' : 'Export'}
+                <IconDownload size={15} /> {downloading === 'receipt' ? 'Exporting…' : 'Download PDF'}
               </button>
             </div>
+            {selectedTx.status !== 'success' ? (
+              <p className="c-receipt-hint">A PDF receipt is available for successful transactions only.</p>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -641,8 +724,6 @@ export function ActivityPage() {
           </div>
         </div>
       ) : null}
-    </div>
-      </div>
     </>
   )
 }

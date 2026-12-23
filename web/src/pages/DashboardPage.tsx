@@ -18,11 +18,17 @@ import {
   walletTone,
 } from '../components/adminUi'
 import {
+  IconArrowDownLeft,
   IconBell,
+  IconCalendar,
+  IconChevronDown,
   IconChevronRight,
+  IconClose,
   IconDownload,
-  IconEye,
+  IconReceipt,
+  IconSend,
   IconTrend,
+  IconWallet,
 } from '../components/AdminIcons'
 
 const nextSteps: Record<string, { title: string; body: string; cta: string; to: string }> = {
@@ -109,79 +115,233 @@ function triggerDownload(blob: Blob, filename: string) {
 
 function compactNaira(kobo: number) {
   const naira = kobo / 100
+  if (naira >= 1_000_000_000) return `₦${(naira / 1_000_000_000).toFixed(1)}b`
   if (naira >= 1_000_000) return `₦${(naira / 1_000_000).toFixed(1)}m`
   if (naira >= 1_000) return `₦${Math.round(naira / 1_000)}k`
   return `₦${Math.round(naira)}`
 }
 
-function CashflowBars({ months }: { months: CashflowMonth[] }) {
-  const width = 620
-  const height = 250
-  const left = 56
-  const right = 16
-  const top = 20
-  const mid = 125
-  const halfHeight = mid - top
-  const baseline = mid
-  const plotWidth = width - left - right
-  const maxValue = Math.max(...months.map((m) => Math.max(m.savings_kobo, m.transfers_kobo)), 1)
-  const slot = plotWidth / Math.max(months.length, 1)
-  const barWidth = Math.min(18, slot / 3.4)
+function compactNairaShort(kobo: number) {
+  const naira = kobo / 100
+  if (naira >= 1_000_000_000) return `₦${(naira / 1_000_000_000).toFixed(1)}b`
+  if (naira >= 1_000_000) return `₦${Math.round(naira / 1_000_000)}m`
+  if (naira >= 1_000) return `₦${Math.round(naira / 1_000)}k`
+  return `₦${Math.round(naira)}`
+}
 
-  function signedCompact(kobo: number) {
-    const sign = kobo < 0 ? '-' : ''
-    return `${sign}${compactNaira(Math.abs(kobo))}`
+function niceCeil(value: number) {
+  if (value <= 0) return 1
+  const exp = Math.floor(Math.log10(value))
+  const base = Math.pow(10, exp)
+  const n = value / base
+  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10
+  return step * base
+}
+
+function shiftMonth(month: string, delta: number) {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(y, m - 1 + delta, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+function monthSequence(from: string, to: string) {
+  if (!from || !to || from > to) return []
+  const out: string[] = []
+  let [y, m] = from.split('-').map(Number)
+  const [ty, tm] = to.split('-').map(Number)
+  let guard = 0
+  while ((y < ty || (y === ty && m <= tm)) && guard < 24) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`)
+    m += 1
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
+    guard += 1
+  }
+  return out
+}
+
+function buildFlowMonths(flow: CashflowMonth[], from: string, to: string): CashflowMonth[] {
+  const months = monthSequence(from, to)
+  if (months.length === 0) return flow
+  const map = new Map(flow.map((m) => [m.month, m]))
+  return months.map((month) => map.get(month) ?? { month, savings_kobo: 0, transfers_kobo: 0, total_kobo: 0 })
+}
+
+function rangeLabel(from: string, to: string) {
+  if (!from || !to) return 'All months'
+  const [fy, fm] = from.split('-').map(Number)
+  const [ty, tm] = to.split('-').map(Number)
+  const start = new Date(fy, fm - 1, 1).toLocaleDateString('en-US', {
+    month: 'short',
+    year: fy === ty ? undefined : 'numeric',
+  })
+  const end = new Date(ty, tm - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+  return from === to ? end : `${start} – ${end}`
+}
+
+function FlowRangeModal({
+  from,
+  to,
+  min,
+  max,
+  onApply,
+  onClose,
+}: {
+  from: string
+  to: string
+  min: string
+  max: string
+  onApply: (from: string, to: string) => void
+  onClose: () => void
+}) {
+  const [start, setStart] = useState(from)
+  const [end, setEnd] = useState(to)
+  const valid = Boolean(start && end) && start >= min && end <= max && start <= end
+  const presets = [
+    { label: 'This month', from: max, to: max },
+    { label: 'Last 3 months', from: shiftMonth(max, -2) < min ? min : shiftMonth(max, -2), to: max },
+    { label: 'All months', from: min, to: max },
+  ]
+  return (
+    <div className="adm-modal-backdrop" role="presentation" onMouseDown={onClose}>
+      <div
+        className="adm-modal c-range-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Cashflow date range"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="adm-modal-head">
+          <h2>Cashflow date range</h2>
+          <button type="button" className="adm-icon-btn" aria-label="Close" onClick={onClose}>
+            <IconClose size={16} />
+          </button>
+        </div>
+        <div className="adm-modal-body">
+          <div className="c-range-presets">
+            {presets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className={start === preset.from && end === preset.to ? 'active' : ''}
+                onClick={() => {
+                  setStart(preset.from)
+                  setEnd(preset.to)
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div className="c-range-fields">
+            <label className="pf-field">
+              <span>From month</span>
+              <input type="month" value={start} min={min} max={max} onChange={(e) => setStart(e.target.value)} />
+            </label>
+            <label className="pf-field">
+              <span>To month</span>
+              <input type="month" value={end} min={min} max={max} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+          </div>
+          {!valid ? <p className="c-range-error">Pick a valid range. The end month must come after the start month.</p> : null}
+          <div className="adm-modal-actions">
+            <button type="button" className="adm-btn secondary sm" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="adm-btn primary sm"
+              disabled={!valid}
+              onClick={() => {
+                onApply(start, end)
+                onClose()
+              }}
+            >
+              Apply range
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CashflowBars({ months }: { months: CashflowMonth[] }) {
+  const width = 420
+  const height = 250
+  const left = 62
+  const right = 10
+  const top = 40
+  const bottom = 38
+  const plotWidth = width - left - right
+  const plotHeight = height - top - bottom
+  const baseline = height - bottom
+  const rawMax = Math.max(...months.map((m) => Math.max(m.savings_kobo, m.transfers_kobo)), 1)
+  const maxValue = niceCeil(rawMax)
+  const slot = plotWidth / Math.max(months.length, 1)
+  const barWidth = Math.min(32, Math.max(12, slot * 0.22))
+  const barGap = Math.min(9, barWidth * 0.3)
+  const showLabels = months.length <= 3
+
+  function barPath(x: number, y: number, w: number, h: number, r: number) {
+    const rr = Math.min(r, w / 2, h)
+    return `M ${x} ${y + h} L ${x} ${y + rr} Q ${x} ${y} ${x + rr} ${y} L ${x + w - rr} ${y} Q ${x + w} ${y} ${x + w} ${y + rr} L ${x + w} ${y + h} Z`
   }
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="c-flow-svg" role="img" aria-label="Salary allocation and split cash flow chart">
-      {[-3, -2, -1, 0, 1, 2, 3].map((step) => {
-        const part = step / 3
-        const y = baseline - halfHeight * part
+      {[0, 0.25, 0.5, 0.75, 1].map((part) => {
+        const y = baseline - plotHeight * part
         return (
-          <g key={step}>
+          <g key={part}>
             <line
               x1={left}
               y1={y}
               x2={width - right}
               y2={y}
-              stroke={step === 0 ? '#b9c2cf' : '#eef1f5'}
-              strokeDasharray={step === 0 ? '5 5' : undefined}
-              strokeWidth="1"
+              stroke={part === 0 ? '#cbd5e1' : '#e9eef5'}
+              strokeWidth="1.5"
             />
-            <text x={left - 10} y={y + 4} textAnchor="end" fontSize="11" fill="#98a2b3">
-              {signedCompact(maxValue * part)}
+            <text x={left - 9} y={y + 5} textAnchor="end" fontSize="12.5" fill="#667085">
+              {compactNaira(maxValue * part)}
             </text>
           </g>
         )
       })}
       {months.map((month, index) => {
         const center = left + slot * index + slot / 2
-        const savingsHeight = (month.savings_kobo / maxValue) * halfHeight
-        const transfersHeight = (month.transfers_kobo / maxValue) * halfHeight
+        const savingsHeight = (month.savings_kobo / maxValue) * plotHeight
+        const transfersHeight = (month.transfers_kobo / maxValue) * plotHeight
+        const hasSavings = month.savings_kobo > 0
+        const hasTransfers = month.transfers_kobo > 0
+        const groupWidth = hasSavings && hasTransfers ? barWidth * 2 + barGap : barWidth
+        let cursor = center - groupWidth / 2
         return (
           <g key={month.month}>
-            {savingsHeight > 0 ? (
-              <rect
-                x={center - barWidth - 2}
-                y={baseline - savingsHeight}
-                width={barWidth}
-                height={Math.max(savingsHeight, 3)}
-                rx="5"
-                fill="#22a6f2"
-              />
+            {hasSavings ? (
+              <g>
+                <path d={barPath(cursor, baseline - Math.max(savingsHeight, 4), barWidth, Math.max(savingsHeight, 4), 10)} fill="#22a6f2" />
+                {showLabels ? (
+                  <text x={cursor + barWidth / 2} y={baseline - Math.max(savingsHeight, 4) - 7} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0b7dc4">
+                    {compactNairaShort(month.savings_kobo)}
+                  </text>
+                ) : null}
+              </g>
             ) : null}
-            {transfersHeight > 0 ? (
-              <rect
-                x={center + 2}
-                y={baseline}
-                width={barWidth}
-                height={Math.max(transfersHeight, 3)}
-                rx="5"
-                fill="#0d1726"
-              />
+            {hasSavings ? (cursor += barWidth + barGap) : null}
+            {hasTransfers ? (
+              <g>
+                <path d={barPath(cursor, baseline - Math.max(transfersHeight, 4), barWidth, Math.max(transfersHeight, 4), 10)} fill="#0d1726" />
+                {showLabels ? (
+                  <text x={cursor + barWidth / 2} y={baseline - Math.max(transfersHeight, 4) - 7} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0d1726">
+                    {compactNairaShort(month.transfers_kobo)}
+                  </text>
+                ) : null}
+              </g>
             ) : null}
-            <text x={center} y={baseline + halfHeight + 18} textAnchor="middle" fontSize="11" fill="#98a2b3">
+            <text x={center} y={baseline + 22} textAnchor="middle" fontSize="13.5" fontWeight="600" fill="#475467">
               {monthLabel(month.month)}
             </text>
           </g>
@@ -317,7 +477,8 @@ export function DashboardPage() {
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [noticeIndex, setNoticeIndex] = useState(0)
-  const [range, setRange] = useState<'3' | '6'>('6')
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null)
+  const [rangeOpen, setRangeOpen] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
   const [activitySearch, setActivitySearch] = useState('')
   const [activityFilter, setActivityFilter] = useState('all')
@@ -346,8 +507,8 @@ export function DashboardPage() {
   async function exportStatement() {
     setExporting(true)
     try {
-      const blob = await api.exportStatement('csv')
-      triggerDownload(blob, 'paysplit-statement.csv')
+      const blob = await api.exportStatement('pdf')
+      triggerDownload(blob, `paysplit-statement-${new Date().toISOString().slice(0, 10)}.pdf`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not export your statement.')
     } finally {
@@ -399,9 +560,15 @@ export function DashboardPage() {
   const notifications = data.notifications ?? []
   const activeNote = notifications[Math.min(noticeIndex, Math.max(notifications.length - 1, 0))]
   const flow = data.cashflow ?? []
-  const visibleFlow = range === '3' ? flow.slice(-3) : flow
+  const flowMonths = flow.map((m) => m.month).sort()
+  const minMonth = flowMonths[0] ?? ''
+  const maxMonth = flowMonths[flowMonths.length - 1] ?? ''
+  const rangeFrom = customRange && customRange.from >= minMonth ? customRange.from : minMonth
+  const rangeTo = customRange && customRange.to <= maxMonth && customRange.to >= rangeFrom ? customRange.to : maxMonth
+  const visibleFlow = buildFlowMonths(flow, rangeFrom, rangeTo)
   const hasFlow = visibleFlow.some((month) => month.total_kobo > 0)
-  const flowTotal = base || flow.reduce((sum, month) => sum + month.total_kobo, 0)
+  const rangeTotal = visibleFlow.reduce((sum, month) => sum + month.total_kobo, 0)
+  const flowTotal = customRange ? rangeTotal : base || rangeTotal
   const change = data.salary_change_percent || 0
   const showChange = data.last_month_salary_kobo > 0 && Math.abs(change) >= 0.5
   const nextSplit = longDate(data.next_split_date)
@@ -507,8 +674,8 @@ export function DashboardPage() {
               <i className="dark" /> Transfers &amp; Bills
             </span>
           </div>
-          <button type="button" className="cm-date-filter">
-            Dec 01 - Dec 09 <span>▾</span>
+          <button type="button" className="cm-date-filter" onClick={() => setRangeOpen(true)} disabled={!minMonth}>
+            <IconCalendar size={14} /> {rangeLabel(rangeFrom, rangeTo)} <IconChevronDown size={14} />
           </button>
           {hasFlow ? (
             <CashflowBars months={visibleFlow} />
@@ -675,14 +842,9 @@ export function DashboardPage() {
                   <i className="dark" /> Transfers &amp; Bills
                 </span>
               </div>
-              <FilterTabs
-                tabs={[
-                  { key: '3', label: '3 months' },
-                  { key: '6', label: '6 months' },
-                ]}
-                value={range}
-                onChange={(key) => setRange(key as '3' | '6')}
-              />
+              <button type="button" className="c-range-btn" onClick={() => setRangeOpen(true)} disabled={!minMonth}>
+                <IconCalendar size={14} /> {rangeLabel(rangeFrom, rangeTo)} <IconChevronDown size={14} />
+              </button>
             </div>
             {hasFlow ? (
               <CashflowBars months={visibleFlow} />
@@ -765,8 +927,20 @@ export function DashboardPage() {
                     {filteredRows.slice(0, 5).map((row) => (
                       <tr key={row.id}>
                         <td>
-                          <span className="c-dest-icon">
-                            <IconEye size={12} />
+                          <span
+                            className={`c-dest-icon tone-${
+                              row.income ? 'green' : row.group === 'vault' ? 'blue' : row.group === 'transfer' ? 'orange' : 'neutral'
+                            }`}
+                          >
+                            {row.income ? (
+                              <IconArrowDownLeft size={12} />
+                            ) : row.group === 'vault' ? (
+                              <IconWallet size={12} />
+                            ) : row.group === 'transfer' ? (
+                              <IconSend size={12} />
+                            ) : (
+                              <IconReceipt size={12} />
+                            )}
                           </span>
                           {row.name}
                         </td>
@@ -784,7 +958,11 @@ export function DashboardPage() {
                           {koboToNaira(row.amountKobo)}
                         </td>
                         <td className="right">
-                          <Link to="/activity" className="adm-eye" aria-label="View transaction">
+                          <Link
+                            to={row.id.startsWith('run-') ? '/activity' : `/activity?tx=${row.id}`}
+                            className="adm-eye"
+                            aria-label="View transaction receipt"
+                          >
                             <IconChevronRight size={16} />
                           </Link>
                         </td>
@@ -842,6 +1020,16 @@ export function DashboardPage() {
       </div>
     </div>
     </div>
+      {rangeOpen && minMonth ? (
+        <FlowRangeModal
+          from={rangeFrom}
+          to={rangeTo}
+          min={minMonth}
+          max={maxMonth}
+          onApply={(from, to) => setCustomRange({ from, to })}
+          onClose={() => setRangeOpen(false)}
+        />
+      ) : null}
       {setupOpen && step ? (
         <CompleteSetupModal
           progress={50}

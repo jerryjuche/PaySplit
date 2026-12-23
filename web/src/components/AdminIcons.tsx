@@ -270,3 +270,70 @@ export function IconTransfer(props: IconProps) {
     </Icon>
   )
 }
+
+export function IconArrowDownLeft(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M7 7l10 10" />
+      <path d="M17 8v9H8" />
+    </Icon>
+  )
+}
+
+export function IconSend(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M21 3 3 10.5l6.5 2.5L12 20l9-17Z" />
+      <path d="m9.5 13 5-5" />
+    </Icon>
+  )
+}
+
+export function IconBank(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m3 9 9-5 9 5" />
+      <path d="M5 10v7M9.5 10v7M14.5 10v7M19 10v7" />
+      <path d="M3 20h18" />
+    </Icon>
+  )
+}
+
+export function IconBanknote(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M6 9.5v.01M18 14.5v.01" />
+    </Icon>
+  )
+}
+
+export function IconSliders(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="18" cy="18" r="2" />
+    </Icon>
+  )
+}
+
+export function IconReceipt(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M5 3h14v18l-2.5-1.6L14 21l-2-1.6L10 21l-2.5-1.6L5 21V3Z" />
+      <path d="M9 8h6M9 12h6M9 16h3" />
+    </Icon>
+  )
+}
+
+export function IconCalendar(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3.5" y="5" width="17" height="16" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </Icon>
+  )
+}

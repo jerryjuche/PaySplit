@@ -6872,18 +6872,28 @@ svg {
 
 /* Salary partitions stepper: keep all 5 steps inside narrow phones */
 @media (max-width: 600px) {
-  .sp-stepper {
+  .sp-stepper,
+  .c-setup-body .sp-stepper {
+    flex-wrap: nowrap;
     gap: 4px;
     padding: 9px 10px;
   }
 
-  .sp-step {
+  .sp-step,
+  .c-setup-body .sp-step {
     width: 34px;
     height: 34px;
     border-radius: 10px;
   }
 
-  .sp-step-line {
+  .sp-step svg,
+  .c-setup-body .sp-step svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .sp-step-line,
+  .c-setup-body .sp-step-line {
     min-width: 4px;
   }
 }
@@ -13525,6 +13535,226 @@ input, textarea, select {
   font-size: 0.78rem;
   color: var(--muted);
   font-weight: 500;
+}
+
+/* Cashflow date range */
+.c-range-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid #e4e9f0;
+  border-radius: 10px;
+  background: #fff;
+  color: #344054;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.c-range-btn:hover:not(:disabled) {
+  border-color: #bfe3fb;
+  color: #0b7dc4;
+  background: #f5fbff;
+}
+
+.c-range-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cm-date-filter {
+  cursor: pointer;
+}
+
+.cm-date-filter:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.c-range-modal {
+  max-width: 420px;
+}
+
+.c-range-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.c-range-presets button {
+  border: 1px solid #e4e9f0;
+  background: #fff;
+  color: #344054;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.c-range-presets button.active {
+  background: #eaf6fe;
+  border-color: #bfe3fb;
+  color: #0b7dc4;
+}
+
+.c-range-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.c-range-error {
+  margin: 0;
+  font-size: 12px;
+  color: #b42318;
+}
+
+/* In-app receipt view */
+.c-receipt {
+  border: 1px solid #e4e9f0;
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.c-receipt-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #0d1726;
+  color: #fff;
+}
+
+.c-receipt-top strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.c-receipt-top span {
+  display: block;
+  font-size: 11px;
+  color: #9fc9ea;
+  margin-top: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.c-receipt-badge {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #e7f7ef;
+  color: #1c8c5a;
+}
+
+.c-receipt-badge.warning {
+  background: #fff4e5;
+  color: #935100;
+}
+
+.c-receipt-badge.danger {
+  background: #fdecec;
+  color: #b42318;
+}
+
+.c-receipt-badge.neutral {
+  background: #eef1f5;
+  color: #475467;
+}
+
+.c-receipt-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 18px 16px;
+  background: #f5fbff;
+  border-bottom: 1px dashed #d6e9fb;
+  text-align: center;
+}
+
+.c-receipt-amount span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #667085;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.c-receipt-amount strong {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0d1726;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-receipt-amount small {
+  font-size: 11.5px;
+  color: #667085;
+}
+
+.c-receipt-rows {
+  padding: 6px 16px;
+}
+
+.c-receipt-rows > div {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f2f6;
+}
+
+.c-receipt-rows > div:last-child {
+  border-bottom: 0;
+}
+
+.c-receipt-rows span {
+  font-size: 12px;
+  color: #667085;
+  flex: 0 0 auto;
+}
+
+.c-receipt-rows strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0d1726;
+  text-align: right;
+  word-break: break-word;
+}
+
+.c-receipt-note {
+  margin: 0;
+  padding: 12px 16px 14px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #98a2b3;
+  border-top: 1px dashed #e4e9f0;
+  text-align: center;
+}
+
+.c-receipt-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #667085;
+  text-align: right;
+}
+
+.c-tx-modal-foot .adm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .cm-notif-banner {

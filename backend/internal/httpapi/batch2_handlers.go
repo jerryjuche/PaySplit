@@ -599,5 +599,11 @@ func (a *API) exportStatement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeStatementPDF(w, from, to, rows)
+	user, err := a.db.UserByID(r.Context(), userIDFrom(r))
+	if err != nil {
+		a.fail(w, "load user", err)
+		return
+	}
+
+	writeStatementPDF(w, from, to, rows, user)
 }
