@@ -12,6 +12,7 @@ import (
 type Config struct {
 	AppEnv              string
 	AppBaseURL          string
+	WebBaseURL          string // public frontend URL used in email links
 	Port                string
 	DatabaseURL         string
 	JWTSecret           string
@@ -69,9 +70,15 @@ type Email struct {
 // Load reads the environment. A missing database is allowed so the service can
 // boot and report its state; money endpoints return 503 until it is set.
 func Load() (Config, error) {
+	appEnv := env("APP_ENV", "development")
+	defaultWebBase := "http://localhost:3000"
+	if appEnv == "production" {
+		defaultWebBase = "https://paysplit.koder.sbs"
+	}
 	c := Config{
-		AppEnv:              env("APP_ENV", "development"),
+		AppEnv:              appEnv,
 		AppBaseURL:          strings.TrimRight(env("APP_BASE_URL", "http://localhost:8080"), "/"),
+		WebBaseURL:          strings.TrimRight(env("WEB_BASE_URL", defaultWebBase), "/"),
 		Port:                env("PORT", "8080"),
 		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		JWTSecret:           os.Getenv("JWT_SECRET"),

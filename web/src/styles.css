@@ -3008,6 +3008,40 @@ input::placeholder {
   padding-top: 18px;
 }
 
+.p-rules {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.p-rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #6b7280;
+}
+
+.p-rule::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d0d5dd;
+}
+
+.p-rule.met {
+  color: #17679f;
+}
+
+.p-rule.met::before {
+  background: #34a7f5;
+}
+
 .p-notice {
   background: #eaf6fe;
   border: 1px solid #c9e6fb;

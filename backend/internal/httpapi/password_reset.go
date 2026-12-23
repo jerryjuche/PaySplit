@@ -103,13 +103,19 @@ func (a *API) resetPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "password_reset"})
 }
 
-func (a *API) enqueuePasswordResetEmail(ctx context.Context, user store.User, token string, admin bool) error {
-	link := strings.TrimRight(a.cfg.AppBaseURL, "/") + "/auth-test?reset_token=" + url.QueryEscape(token)
+// passwordResetLink builds the web link that opens the reset page.
+func passwordResetLink(baseURL, token string, admin bool) string {
+	link := strings.TrimRight(baseURL, "/") + "/reset-password?token=" + url.QueryEscape(token)
 	if admin {
 		link += "&admin=1"
 	}
-	if a.cfg.IsProduction() && strings.Contains(link, "localhost") {
-		a.log.Error("password reset link uses localhost; set APP_BASE_URL", "user", user.ID)
+	return link
+}
+
+func (a *API) enqueuePasswordResetEmail(ctx context.Context, user store.User, token string, admin bool) error {
+	link := passwordResetLink(a.cfg.WebBaseURL, token, admin)
+	if a.cfg.IsProduction() && (strings.Contains(link, "localhost") || strings.Contains(link, "127.0.0.1")) {
+		a.log.Error("password reset link uses localhost; set WEB_BASE_URL", "user", user.ID)
 	}
 
 	body := passwordResetEmailBody(link, token, user.FullName)
@@ -131,10 +137,12 @@ func passwordResetEmailBody(link, token, fullName string) string {
 	}
 	return fmt.Sprintf(
 		"<p>Hi %s,</p>"+
-			"<p>We received a request to reset your PaySplit password.</p>"+
-			"<p><a href=\"%s\">Choose a new password</a></p>"+
-			"<p>If the button does not work, paste this token into the reset form:</p>"+
+			"<p>We received a request to reset your PaySplit password. Select the button below to choose a new password.</p>"+
+			"<p style=\"margin:22px 0\"><a href=\"%s\" style=\"display:inline-block;background:#1a8fe2;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px\">Choose a new password</a></p>"+
+			"<p>If the button does not work, copy this link into your browser:</p>"+
+			"<p style=\"font-size:13px;word-break:break-all\">%s</p>"+
+			"<p>Or paste this code into the reset page:</p>"+
 			"<p style=\"font-family:monospace;font-size:14px;word-break:break-all\">%s</p>"+
 			"<p>This link expires in 1 hour. If you did not request it, ignore this email.</p>",
-		html.EscapeString(name), html.EscapeString(link), html.EscapeString(token))
+		html.EscapeString(name), html.EscapeString(link), html.EscapeString(link), html.EscapeString(token))
 }

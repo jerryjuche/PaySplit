@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { AdminLogoMark } from '../components/AdminIcons'
@@ -7,6 +7,8 @@ import { AdminLogoMark } from '../components/AdminIcons'
 export function AdminLoginPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const notice = (location.state as { notice?: string } | null)?.notice
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(true)
@@ -59,6 +61,11 @@ export function AdminLoginPage() {
           <h1>Welcome back!</h1>
           <p>Please enter your details, to log in to your account</p>
 
+          {notice ? (
+            <div className="adm-alert success" role="status">
+              {notice}
+            </div>
+          ) : null}
           {error ? (
             <div className="adm-alert danger" role="alert">
               {error}
