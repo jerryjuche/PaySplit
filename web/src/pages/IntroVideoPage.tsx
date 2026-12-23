@@ -1,5 +1,20 @@
 import { Link } from 'react-router-dom'
 
+const steps = [
+  {
+    title: 'Check your salary',
+    text: 'See your salary account and the money that arrived.',
+  },
+  {
+    title: 'Set your split rules',
+    text: 'Choose where each part of your salary goes.',
+  },
+  {
+    title: 'Follow every payout',
+    text: 'Open the activity log to see each transfer.',
+  },
+]
+
 export function IntroVideoPage() {
   return (
     <div className="intro-page">
@@ -7,8 +22,8 @@ export function IntroVideoPage() {
         <Link to="/" className="intro-brand" aria-label="Paysplit home">
           <span className="intro-brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-              <rect x="2" y="2" width="20" height="20" rx="6" fill="#35a7ff" />
-              <path d="M7 17 L17 7" stroke="#04121f" strokeWidth="2.4" strokeLinecap="round" />
+              <rect x="2" y="2" width="20" height="20" rx="6" fill="#2f6fed" />
+              <path d="M7 17 L17 7" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
             </svg>
           </span>
           <span className="intro-brand-name">Paysplit</span>
@@ -28,7 +43,7 @@ export function IntroVideoPage() {
         <p className="intro-eyebrow">Product intro</p>
         <h1 className="intro-title">Your salary, split by your rules</h1>
         <p className="intro-subtitle">
-          A 24 second walkthrough of the dashboard, wallets, split rules and activity log in Paysplit.
+          Watch the 24 second video to see how Paysplit works.
         </p>
 
         <div className="intro-player">
@@ -45,6 +60,15 @@ export function IntroVideoPage() {
           </video>
         </div>
 
+        <ul className="intro-steps">
+          {steps.map((step) => (
+            <li key={step.title} className="intro-step">
+              <strong>{step.title}</strong>
+              <span>{step.text}</span>
+            </li>
+          ))}
+        </ul>
+
         <div className="intro-actions">
           <Link to="/register" className="intro-btn intro-btn-primary">
             Create an account <span aria-hidden="true">→</span>
@@ -53,10 +77,6 @@ export function IntroVideoPage() {
             Sign in
           </Link>
         </div>
-
-        <p className="intro-credit">
-          Video length 24s, 1080p. Music: Sascha Ende, ende.app (CC BY 4.0).
-        </p>
       </main>
     </div>
   )
